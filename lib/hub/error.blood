@@ -32,6 +32,10 @@ namespace bt.hub
     BadConfig { field: str, detail: str }
     /// A known configuration field has a value this loader does not support.
     UnsupportedConfig { field: str, value: str }
+    /// The tokenizer vocabulary or merges are invalid.
+    BadTokenizer { detail: str }
+    /// A tokenizer component or flag is not supported.
+    UnsupportedTokenizer { component: str, value: str }
 }
 
 /// Stable code of `e`, of the form `load.<variant>`.
@@ -52,6 +56,8 @@ pub fn LoadError.code(e: LoadError) -> str {
         .ShapeMismatch { .. } => "load.shape_mismatch"
         .BadConfig { .. } => "load.bad_config"
         .UnsupportedConfig { .. } => "load.unsupported_config"
+        .BadTokenizer { .. } => "load.bad_tokenizer"
+        .UnsupportedTokenizer { .. } => "load.unsupported_tokenizer"
     }
 }
 
@@ -88,5 +94,9 @@ pub fn LoadError.message(e: LoadError) -> str {
             "Configuration field ${bt.escape_name(field)} is invalid: ${bt.escape_name(detail)}.\n  Pass a config.json and generation_config.json that match the supported Llama and Qwen2 fields."
         .UnsupportedConfig { field, value } =>
             "Configuration field ${bt.escape_name(field)} has unsupported value ${bt.escape_name(value)}.\n  Use a Llama or Qwen2 checkpoint whose configuration this loader supports."
+        .BadTokenizer { detail } =>
+            "The tokenizer is invalid: ${bt.escape_name(detail)}.\n  Pass a tokenizer.json whose vocabulary and merges name known tokens."
+        .UnsupportedTokenizer { component, value } =>
+            "Tokenizer component ${bt.escape_name(component)} has unsupported value ${bt.escape_name(value)}.\n  Use a byte-level BPE tokenizer this loader supports."
     }
 }

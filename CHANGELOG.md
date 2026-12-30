@@ -35,6 +35,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bt.models.Session` for pull-based generation with EOS, token-limit, and context-full stops.
 - `bt.hub.sha256` for streaming SHA-256 of a `HubIO` file.
 - `bt.host.HubDir` and `bt.host.resolve_model` for local directories and the Hugging Face cache.
+- `bt.hub.BpeModel` for byte-level BPE vocabulary, both merge formats, and heap merging.
 
 ### Numerics
 

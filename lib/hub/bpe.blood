@@ -1,0 +1,494 @@
+// Byte-level BPE vocabulary and merging. See RFC-0010.
+namespace bt.hub
+
+priv const TOKENIZER_LIMIT: u64 = 64000000
+priv const TOKENIZER_NESTING: u64 = 64
+priv const ID_LIMIT: u64 = 1000000
+
+/// `ranks` maps a pair of ids to (rank << 32) | merged id.
+pub struct BpeModel {
+    priv vocab: std.SecureMap<str, u32>
+    priv pieces: Vec<Vec<u8>>
+    priv ranks: std.SecureMap<u64, u64>
+}
+
+@derive(Copy) priv struct Node {
+    id: u32
+    prev: u64
+    next: u64
+    gen: u64
+    alive: bool
+}
+
+@derive(Copy, Eq, Ord) priv struct Pair {
+    rank: u32
+    pos: u64
+    left: u32
+    right: u32
+    left_gen: u64
+    right_gen: u64
+}
+
+/// Loads vocabulary and merges from `tokenizer.json` or a bare BPE model object.
+pub fn BpeModel.from_json(text: str) -> BpeModel fails { LoadError } {
+    let bytes = std.bytes.of_str(text)
+    if bytes.len() > TOKENIZER_LIMIT {
+        fail .BadTokenizer { detail: "tokenizer.json exceeds 64 MB" }
+    }
+    check_tokenizer_nesting(bytes.view_of())?
+    let root = tokenizer_root(bytes.view_of())?
+    let model = load_model(root)?
+    let fields = root
+    while (bpe_field(mut fields)?) is .Some(_) {}
+    check_tokenizer_trailing(bytes.view_of(), fields.offset())?
+    model
+}
+
+/// Merges the bytes of one pre-tokenized piece. Lowest rank first, leftmost on ties.
+pub fn BpeModel.merge(m: BpeModel, bytes: [u8]) -> Vec<u32> fails { LoadError } {
+    if bytes.len() == 0 { return [] }
+    let nodes = start_nodes(m, bytes)?
+    let heap = start_heap(m, nodes)
+    apply_merges(m, mut nodes, mut heap)
+    collect_ids(nodes)
+}
+
+priv fn map_key() -> std.crypto.SipKey {
+    std.crypto.SipKey.from_bytes([
+        0x42, 0x54, 0x42, 0x50, 0x45, 0x4d, 0x41, 0x50,
+        0x53, 0x45, 0x43, 0x55, 0x52, 0x45, 0x4b, 0x59
+    ])
+}
+
+priv fn empty_maps() -> (std.SecureMap<str, u32>, std.SecureMap<u64, u64>) {
+    (std.SecureMap.with_key(map_key()), std.SecureMap.with_key(map_key()))
+}
+
+priv fn byte_scalar(b: u8) -> u32 {
+    if byte_direct(b) { return b.to_u32() }
+    let n: u32 = 0
+    for i in 0..b.to_u64() {
+        if !byte_direct(i.to_u8()) { n += 1 }
+    }
+    256 + n
+}
+
+priv fn byte_direct(b: u8) -> bool {
+    (b >= 33 && b <= 126) || (b >= 161 && b <= 172) || (b >= 174)
+}
+
+priv fn byte_token(b: u8) -> str {
+    std.text.from_scalar(byte_scalar(b))
+}
+
+priv fn scalar_byte(c: u32) -> Option<u8> {
+    for i in 0..256 {
+        if byte_scalar(i.to_u8()) == c { return .Some(i.to_u8()) }
+    }
+    .None
+}
+
+priv fn token_bytes(token: str) -> Vec<u8> fails { LoadError } {
+    let out: Vec<u8> = []
+    for c in token.chars() {
+        let u: u32 = c
+        let .Some(b) = scalar_byte(u) else {
+            fail .BadTokenizer { detail: "vocabulary token is not a byte-level string" }
+        }
+        out.push(b)
+    }
+    out
+}
+
+priv fn pair_key(left: u32, right: u32) -> u64 {
+    (left.to_u64() << 32) | right.to_u64()
+}
+
+priv fn rank_value(rank: u32, merged: u32) -> u64 {
+    (rank.to_u64() << 32) | merged.to_u64()
+}
+
+priv fn rank_of(packed: u64) -> u32 {
+    (packed >> 32).to_u32()
+}
+
+priv fn merged_of(packed: u64) -> u32 {
+    packed.to_u32()
+}
+
+priv fn start_nodes(m: BpeModel, bytes: [u8]) -> Vec<Node> fails { LoadError } {
+    let table = byte_table(m)?
+    let nodes: Vec<Node> = []
+    let n = bytes.len()
+    for i in 0..n {
+        let id = table[bytes[i].to_u64()]
+        let prev = if i == 0 { n } else { i - 1 }
+        let next = if i + 1 == n { n } else { i + 1 }
+        nodes.push(Node { id, prev, next, gen: 0, alive: true })
+    }
+    nodes
+}
+
+priv fn byte_table(m: BpeModel) -> Vec<u32> fails { LoadError } {
+    let table: Vec<u32> = []
+    for i in 0..256 {
+        table.push(byte_id(m, i.to_u8())?)
+    }
+    table
+}
+
+priv fn byte_id(m: BpeModel, b: u8) -> u32 fails { LoadError } {
+    let token = byte_token(b)
+    let .Some(id) = m.vocab.get_cloned_str(token) else {
+        fail .BadTokenizer { detail: "vocabulary is missing a byte token" }
+    }
+    id
+}
+
+priv fn start_heap(m: BpeModel, nodes: Vec<Node>) -> std.BinaryHeap<std.Reverse<Pair>> {
+    let heap: std.BinaryHeap<std.Reverse<Pair>> = std.BinaryHeap.new()
+    for i in 0..nodes.len() {
+        push_pair(m, nodes, mut heap, i)
+    }
+    heap
+}
+
+priv fn push_pair(m: BpeModel, nodes: Vec<Node>, mut heap: std.BinaryHeap<std.Reverse<Pair>>, pos: u64) -> () {
+    if pos >= nodes.len() { return }
+    let left = nodes[pos]
+    if !left.alive { return }
+    if left.next >= nodes.len() { return }
+    let right = nodes[left.next]
+    if !right.alive { return }
+    let .Some(packed) = m.ranks.get_cloned(pair_key(left.id, right.id)) else { return }
+    heap.push(std.Reverse.new(Pair {
+        rank: rank_of(packed),
+        pos,
+        left: left.id,
+        right: right.id,
+        left_gen: left.gen,
+        right_gen: right.gen
+    }))
+}
+
+priv fn apply_merges(
+    m: BpeModel,
+    mut nodes: Vec<Node>,
+    mut heap: std.BinaryHeap<std.Reverse<Pair>>
+) -> () {
+    while heap.pop() is .Some(item) {
+        let pair = item.into_inner()
+        if stale(nodes, pair) { continue }
+        merge_pair(m, mut nodes, mut heap, pair)
+    }
+}
+
+priv fn stale(nodes: Vec<Node>, pair: Pair) -> bool {
+    if pair.pos >= nodes.len() { return true }
+    let left = nodes[pair.pos]
+    if !left.alive || left.id != pair.left || left.gen != pair.left_gen { return true }
+    if left.next >= nodes.len() { return true }
+    let right = nodes[left.next]
+    !right.alive || right.id != pair.right || right.gen != pair.right_gen
+}
+
+priv fn merge_pair(
+    m: BpeModel,
+    mut nodes: Vec<Node>,
+    mut heap: std.BinaryHeap<std.Reverse<Pair>>,
+    pair: Pair
+) -> () {
+    let packed = m.ranks.get_cloned(pair_key(pair.left, pair.right)) ?? 0
+    let merged = merged_of(packed)
+    let left_next = nodes[pair.pos].next
+    let right_next = nodes[left_next].next
+    let left_prev = nodes[pair.pos].prev
+    nodes[pair.pos].id = merged
+    nodes[pair.pos].gen += 1
+    nodes[pair.pos].next = right_next
+    nodes[left_next].alive = false
+    if right_next < nodes.len() { nodes[right_next].prev = pair.pos }
+    if left_prev < nodes.len() { push_pair(m, nodes, mut heap, left_prev) }
+    push_pair(m, nodes, mut heap, pair.pos)
+}
+
+priv fn collect_ids(nodes: Vec<Node>) -> Vec<u32> {
+    let ids: Vec<u32> = []
+    if nodes.len() == 0 { return ids }
+    let i: u64 = 0
+    while i < nodes.len() && !nodes[i].alive { i += 1 }
+    while i < nodes.len() {
+        ids.push(nodes[i].id)
+        i = nodes[i].next
+    }
+    ids
+}
+
+priv fn tokenizer_root(bytes: [u8]) -> std.json.Cursor fails { LoadError } {
+    let cursor = std.json.Cursor.new(bytes)
+    if bpe_kind(cursor)? != .Object {
+        fail .BadTokenizer { detail: "root is not an object" }
+    }
+    cursor
+}
+
+priv fn load_model(root: std.json.Cursor) -> BpeModel fails { LoadError } {
+    let model = select_model(root)?
+    check_model_header(model)?
+    let vocab = read_named_vocab(model)?
+    let pieces = decode_pieces(vocab)?
+    check_byte_alphabet(vocab)?
+    let ranks = read_named_merges(model, vocab)?
+    BpeModel { vocab, pieces, ranks }
+}
+
+priv fn select_model(root: std.json.Cursor) -> std.json.Cursor fails { LoadError } {
+    let model = root.get_field("model") catch {
+        e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+    }
+    if model is .Some(cursor) {
+        if bpe_kind(cursor)? != .Object {
+            fail .BadTokenizer { detail: "model is not an object" }
+        }
+        return cursor
+    }
+    let vocab = root.get_field("vocab") catch {
+        e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+    }
+    if vocab is .Some(_) { return root }
+    fail .BadTokenizer { detail: "missing model" }
+}
+
+priv fn check_model_header(model: std.json.Cursor) -> () fails { LoadError } {
+    let kind: Option<str> = .None
+    let fields = model
+    while (bpe_field(mut fields)?) is .Some(field) {
+        if field.key_eq("type") {
+            set_bpe_str(mut kind, "type", field.value)?
+        } else if field.key_eq("dropout") {
+            check_dropout_value(field.value)?
+        } else if field.key_eq("byte_fallback") {
+            check_byte_fallback_value(field.value)?
+        }
+    }
+    let name = need_kind(kind)?
+    if name != "BPE" { fail .UnsupportedTokenizer { component: "type", value: name } }
+}
+
+priv fn read_named_vocab(model: std.json.Cursor) -> std.SecureMap<str, u32> fails { LoadError } {
+    let fields = model
+    while (bpe_field(mut fields)?) is .Some(field) {
+        if field.key_eq("vocab") { return read_vocab(field.value)? }
+    }
+    fail .BadTokenizer { detail: "missing model.vocab" }
+}
+
+priv fn read_named_merges(model: std.json.Cursor, vocab: std.SecureMap<str, u32>) -> std.SecureMap<u64, u64> fails { LoadError } {
+    let fields = model
+    while (bpe_field(mut fields)?) is .Some(field) {
+        if field.key_eq("merges") { return read_merges(field.value, vocab)? }
+    }
+    fail .BadTokenizer { detail: "missing model.merges" }
+}
+
+priv fn read_vocab(cursor: std.json.Cursor) -> std.SecureMap<str, u32> fails { LoadError } {
+    if bpe_kind(cursor)? != .Object {
+        fail .BadTokenizer { detail: "vocab is not an object" }
+    }
+    let (vocab, _) = empty_maps()
+    let seen: std.SecureMap<u32, bool> = std.SecureMap.with_key(map_key())
+    let fields = cursor
+    let max_id: u64 = 0
+    while (bpe_field(mut fields)?) is .Some(field) {
+        let token = field.key_str() catch {
+            e => fail .BadTokenizer { detail: "vocab key is not a string" }
+        }
+        let id = token_id(field.value)?
+        if vocab.contains(token.clone()) {
+            fail .BadTokenizer { detail: "duplicate vocabulary token" }
+        }
+        if seen.contains(id) { fail .BadTokenizer { detail: "vocabulary ids are not unique" } }
+        vocab.insert(move token, id)
+        seen.insert(id, true)
+        if id.to_u64() > max_id { max_id = id.to_u64() }
+    }
+    if vocab.len() == 0 { fail .BadTokenizer { detail: "vocab is empty" } }
+    if max_id >= ID_LIMIT { fail .BadTokenizer { detail: "vocabulary id is too large" } }
+    vocab
+}
+
+priv fn token_id(cursor: std.json.Cursor) -> u32 fails { LoadError } {
+    let n = cursor.as_u64() catch {
+        e => fail .BadTokenizer { detail: "vocabulary id is not a non-negative integer" }
+    }
+    if n > std.u32.MAX.to_u64() { fail .BadTokenizer { detail: "vocabulary id does not fit in u32" } }
+    n.to_u32()
+}
+
+priv fn decode_pieces(vocab: std.SecureMap<str, u32>) -> Vec<Vec<u8>> fails { LoadError } {
+    let max_id = max_vocab_id(vocab)
+    let pieces: Vec<Vec<u8>> = []
+    for _ in 0..(max_id + 1) { pieces.push([]) }
+    let keys = vocab.keys()
+    for token in keys {
+        let id = vocab.get_cloned_str(token.clone()) ?? 0
+        pieces[id.to_u64()] = token_bytes(token)?
+    }
+    pieces
+}
+
+priv fn max_vocab_id(vocab: std.SecureMap<str, u32>) -> u64 {
+    let max_id: u64 = 0
+    for id in vocab.values() {
+        if id.to_u64() > max_id { max_id = id.to_u64() }
+    }
+    max_id
+}
+
+priv fn check_byte_alphabet(vocab: std.SecureMap<str, u32>) -> () fails { LoadError } {
+    for i in 0..256 {
+        if !vocab.contains(byte_token(i.to_u8())) {
+            fail .BadTokenizer { detail: "vocabulary is missing a byte token" }
+        }
+    }
+}
+
+priv fn read_merges(cursor: std.json.Cursor, vocab: std.SecureMap<str, u32>) -> std.SecureMap<u64, u64> fails { LoadError } {
+    if bpe_kind(cursor)? != .Array {
+        fail .BadTokenizer { detail: "merges is not an array" }
+    }
+    let (_, ranks) = empty_maps()
+    let elems = cursor
+    let rank: u32 = 0
+    while (bpe_elem(mut elems)?) is .Some(elem) {
+        add_merge(mut ranks, vocab, elem, rank)?
+        rank += 1
+    }
+    ranks
+}
+
+priv fn add_merge(
+    mut ranks: std.SecureMap<u64, u64>,
+    vocab: std.SecureMap<str, u32>,
+    elem: std.json.Cursor,
+    rank: u32
+) -> () fails { LoadError } {
+    let (left, right) = merge_pair_tokens(elem)?
+    let left_id = need_token(vocab, left)?
+    let right_id = need_token(vocab, right)?
+    let merged = left.clone()
+    merged.push(right)
+    let merged_id = need_token(vocab, merged)?
+    let key = pair_key(left_id, right_id)
+    if ranks.contains(key) { fail .BadTokenizer { detail: "duplicate merge pair" } }
+    ranks.insert(key, rank_value(rank, merged_id))
+}
+
+priv fn merge_pair_tokens(elem: std.json.Cursor) -> (str, str) fails { LoadError } {
+    let kind = bpe_kind(elem)?
+    if kind == .Str { return split_merge(bpe_str(elem)?)? }
+    if kind != .Array { fail .BadTokenizer { detail: "merge is not a string or a pair" } }
+    let left: Option<str> = .None
+    let right: Option<str> = .None
+    let extra = false
+    let elems = elem
+    while (bpe_elem(mut elems)?) is .Some(part) {
+        let token = bpe_str(part)?
+        if left is .None { left = .Some(token) }
+        else if right is .None { right = .Some(token) }
+        else { extra = true }
+    }
+    if extra || left is .None || right is .None {
+        fail .BadTokenizer { detail: "merge pair must have two tokens" }
+    }
+    (left ?? "", right ?? "")
+}
+
+priv fn split_merge(text: str) -> (str, str) fails { LoadError } {
+    let at = text.find(" ") catch {
+        e => fail .BadTokenizer { detail: "merge string must contain one space" }
+    }
+    if at == 0 || at + 1 >= text.len() {
+        fail .BadTokenizer { detail: "merge string must contain one space" }
+    }
+    let left = text[0..at].clone()
+    let right = text[(at + 1)..text.len()].clone()
+    if right.contains(" ") { fail .BadTokenizer { detail: "merge string must contain one space" } }
+    (left, right)
+}
+
+priv fn need_token(vocab: std.SecureMap<str, u32>, token: str) -> u32 fails { LoadError } {
+    let .Some(id) = vocab.get_cloned_str(token) else {
+        fail .BadTokenizer { detail: "merge names an unknown token" }
+    }
+    id
+}
+
+priv fn need_kind(kind: Option<str>) -> str fails { LoadError } {
+    let .Some(value) = kind else { fail .BadTokenizer { detail: "missing model.type" } }
+    value.clone()
+}
+
+priv fn check_dropout_value(cursor: std.json.Cursor) -> () fails { LoadError } {
+    if bpe_kind(cursor)? == .Null { return }
+    fail .UnsupportedTokenizer { component: "dropout", value: "set" }
+}
+
+priv fn check_byte_fallback_value(cursor: std.json.Cursor) -> () fails { LoadError } {
+    let flag = cursor.as_bool() catch {
+        e => fail .BadTokenizer { detail: "byte_fallback is not a boolean" }
+    }
+    if flag { fail .UnsupportedTokenizer { component: "byte_fallback", value: "true" } }
+}
+
+priv fn check_tokenizer_trailing(json: [u8], at: u64) -> () fails { LoadError } {
+    for i in at..json.len() {
+        let b = json[i]
+        if b != ' ' && b != '\t' && b != '\n' && b != '\r' {
+            fail .BadTokenizer { detail: "trailing bytes after the tokenizer object" }
+        }
+    }
+}
+
+priv fn check_tokenizer_nesting(json: [u8]) -> () fails { LoadError } {
+    let depth: u64 = 0
+    let in_str = false
+    let escape = false
+    for i in 0..json.len() {
+        let b = json[i]
+        if in_str {
+            if escape { escape = false }
+            else if b == '\\' { escape = true }
+            else if b == '"' { in_str = false }
+        } else if b == '"' { in_str = true }
+        else if b == '{' || b == '[' {
+            depth += 1
+            if depth > TOKENIZER_NESTING {
+                fail .BadTokenizer { detail: "nesting exceeds 64" }
+            }
+        } else if (b == '}' || b == ']') && depth > 0 { depth -= 1 }
+    }
+}
+
+priv fn bpe_kind(cursor: std.json.Cursor) -> std.json.Kind fails { LoadError } {
+    cursor.kind() catch { e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" } }
+}
+
+priv fn bpe_field(mut cursor: std.json.Cursor) -> Option<std.json.Field> fails { LoadError } {
+    cursor.next_field() catch { e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" } }
+}
+
+priv fn bpe_elem(mut cursor: std.json.Cursor) -> Option<std.json.Cursor> fails { LoadError } {
+    cursor.next_elem() catch { e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" } }
+}
+
+priv fn bpe_str(cursor: std.json.Cursor) -> str fails { LoadError } {
+    cursor.as_str() catch { e => fail .BadTokenizer { detail: "expected a string" } }
+}
+
+priv fn set_bpe_str(mut slot: Option<str>, field: str, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadTokenizer { detail: "duplicate field $field" } }
+    if bpe_kind(value)? != .Str { fail .BadTokenizer { detail: "$field is not a string" } }
+    slot = .Some(bpe_str(value)?)
+}
+

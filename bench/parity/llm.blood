@@ -13,7 +13,8 @@ pub fn compare_llm_case(c: TraceCase, tolerance: Tolerance, mut lines: Vec<str>)
         | bt.hub.LoadError.DuplicateTensor { .. } | bt.hub.LoadError.MissingTensor { .. }
         | bt.hub.LoadError.UnexpectedTensor { .. } | bt.hub.LoadError.BadIndex { .. }
         | bt.hub.LoadError.UnsafePath { .. } | bt.hub.LoadError.ShapeMismatch { .. }
-        | bt.hub.LoadError.BadConfig { .. } | bt.hub.LoadError.UnsupportedConfig { .. } => {
+        | bt.hub.LoadError.BadConfig { .. } | bt.hub.LoadError.UnsupportedConfig { .. }
+        | bt.hub.LoadError.BadTokenizer { .. } | bt.hub.LoadError.UnsupportedTokenizer { .. } => {
             return .Some("the configuration is malformed")
         }
         bt.nn.ParamError.UnknownName { .. } | bt.nn.ParamError.ShapeMismatch { .. } => {
