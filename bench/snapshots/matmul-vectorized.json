@@ -1,0 +1,96 @@
+{
+  "schema": "bloodtorch.bench.v1",
+  "protocol": "v0.1",
+  "created": "2026-12-30T12:15:13.471667Z",
+  "source": {
+    "commit": "491bf3715bef5080158eac6fc98606b4df1ffd93",
+    "dirty": false
+  },
+  "toolchain": {
+    "blood": "0.0.28",
+    "cpu_target": "default",
+    "flags": [
+      "--release"
+    ]
+  },
+  "target": "aarch64-apple-darwin",
+  "host": {
+    "cpu": "Apple M4 Max",
+    "cores": 16,
+    "memory_bytes": 51539607552,
+    "os": "Darwin 25.6.0",
+    "runner": "local",
+    "js_engine": null
+  },
+  "model": null,
+  "results": [
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 1,
+        "weight_dtype": "f32"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16,
+      "samples": 100,
+      "median": 25.49011491499155,
+      "q1": 25.330466428815008,
+      "q3": 25.545210107083694,
+      "min": 1.334886513519429,
+      "max": 25.66681746190758
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 32,
+        "weight_dtype": "f32"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 1,
+      "samples": 100,
+      "median": 27.802706885669878,
+      "q1": 16.677511062802004,
+      "q3": 27.864408622645577,
+      "min": 0.8445437536861934,
+      "max": 30.499921357392942
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 1,
+        "weight_dtype": "bf16"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16,
+      "samples": 100,
+      "median": 15.335323042456638,
+      "q1": 14.25129821756462,
+      "q3": 15.346054339724914,
+      "min": 0.2582836942965593,
+      "max": 15.373136224801467
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 32,
+        "weight_dtype": "bf16"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 1,
+      "samples": 100,
+      "median": 26.539490336336726,
+      "q1": 18.57251218682951,
+      "q3": 26.60274488047616,
+      "min": 0.4662569939964592,
+      "max": 29.185286515044133
+    }
+  ]
+}

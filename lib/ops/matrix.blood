@@ -1,0 +1,150 @@
+// Vectorized reduction and matrix kernels. Each returns the bits of its counterpart in
+// bt.ops.reference, for every width and tile. See RFC-0004, Numerical rules.
+namespace bt.ops
+
+/// Sum of the products `a[i] * b[i]` in the order of NUM-1.
+pub fn dot(a: [f32], b: [f32]) -> f32 requires a.len() == b.len() {
+    let n = a.len()
+    // The 16 accumulators: `s0` holds 0 to 3, `s1` holds 4 to 7, and so on.
+    let s0 = std.simd.f32x4.splat(0.0)
+    let s1 = s0
+    let s2 = s0
+    let s3 = s0
+    let i: u64 = 0
+    while i + 16 <= n {
+        s0 = add_product(s0, a, b, i)
+        s1 = add_product(s1, a, b, i + 4)
+        s2 = add_product(s2, a, b, i + 8)
+        s3 = add_product(s3, a, b, i + 12)
+        i += 16
+    }
+    let total = combine(s0, s1, s2, s3)
+    while i < n {
+        total = total + a[i] * b[i]
+        i += 1
+    }
+    total
+}
+
+// Rounds the product before the addition (NUM-2).
+@inline priv fn add_product(s: simd<f32, 4>, a: [f32], b: [f32], at: u64) -> simd<f32, 4> {
+    std.simd.f32x4.add(s, std.simd.f32x4.mul(std.simd.f32x4.load_slice(a, at), std.simd.f32x4.load_slice(b, at)))
+}
+
+// The combining tree of NUM-1.
+@inline priv fn combine(s0: simd<f32, 4>, s1: simd<f32, 4>, s2: simd<f32, 4>, s3: simd<f32, 4>) -> f32 {
+    let v = std.simd.f32x4.to_array(std.simd.f32x4.add(std.simd.f32x4.add(s0, s1), std.simd.f32x4.add(s2, s3)))
+    (v[0] + v[1]) + (v[2] + v[3])
+}
+
+/// The exact `f32` value of each element (NUM-5).
+pub fn widen(src: Row, mut dst: [f32]) -> () requires src.len() == dst.len() {
+    match src {
+        .F32(x) => { for i in 0..x.len() { dst[i] = x[i] } }
+        .F16(x) => { for i in 0..x.len() { dst[i] = x[i].to_f32() } }
+        .Bf16(x) => { for i in 0..x.len() { dst[i] = std.f32.from_bits(x[i].to_u32() << 16) } }
+    }
+}
+
+/// `out[i, j] = dot(x[i, ..], w[j, ..])`, plus `bias[j]` if there is a bias. `x` is m by k, `w` is n by
+/// k, and `out` is m by n, all row-major.
+///
+/// `tmp` is scratch space for at least one row of `w`. The kernel widens as many rows as fit at a time
+/// and multiplies them by every row of `x`, so its length sets the tile. The tile changes the speed and
+/// not the result (NUM-4).
+pub fn linear(x: [f32], w: Row, bias: Option<[f32]>, mut out: [f32], mut tmp: [f32], k: u64) -> ()
+    requires k > 0 && x.len() % k == 0 && w.len() % k == 0 && tmp.len() >= k
+    requires out.len() == (x.len() / k) * (w.len() / k)
+{
+    let (m, n) = (x.len() / k, w.len() / k)
+    let tile = tmp.len() / k
+    let first: u64 = 0
+    while first < n {
+        let end = std.num.min(first + tile, n)
+        let (from, to) = (first * k, end * k)
+        match w {
+            .F32(v) => multiply_tile(x, v[from..to], mut out, k, n, first)
+            .F16(v) => {
+                widen(.F16(v[from..to]), mut tmp[0..to - from])
+                multiply_tile(x, tmp[0..to - from], mut out, k, n, first)
+            }
+            .Bf16(v) => {
+                widen(.Bf16(v[from..to]), mut tmp[0..to - from])
+                multiply_tile(x, tmp[0..to - from], mut out, k, n, first)
+            }
+        }
+        first = end
+    }
+    if bias is .Some(b) {
+        assert b.len() == n
+        for i in 0..m {
+            for j in 0..n { out[i * n + j] = out[i * n + j] + b[j] }
+        }
+    }
+}
+
+// Writes the output columns from `first` on that belong to the weight rows in `w`.
+priv fn multiply_tile(x: [f32], w: [f32], mut out: [f32], k: u64, n: u64, first: u64) {
+    for i in 0..x.len() / k {
+        let row = x[i * k..(i + 1) * k]
+        for j in 0..w.len() / k { out[i * n + first + j] = dot(row, w[j * k..(j + 1) * k]) }
+    }
+}
+
+/// `out[i, j]` is the sum of `a[i, l] * b[l, j]` over `l`. `a` is m by k, `b` is k by n, and `out` is m
+/// by n, all row-major. With `k == 0` every element is 0.
+pub fn matmul(a: [f32], b: [f32], mut out: [f32], m: u64, k: u64, n: u64) -> ()
+    requires a.len() == m * k && b.len() == k * n && out.len() == m * n
+{
+    for i in 0..m {
+        let row = a[i * k..(i + 1) * k]
+        let j: u64 = 0
+        while j + 4 <= n {
+            std.simd.f32x4.store_slice(dot_columns(row, b, n, j), mut out, i * n + j)
+            j += 4
+        }
+        while j < n {
+            out[i * n + j] = dot_column(row, b, n, j)
+            j += 1
+        }
+    }
+}
+
+// The sums of NUM-1 for columns `j` to `j + 3` of `b`, one column in each vector lane.
+priv fn dot_columns(row: [f32], b: [f32], n: u64, j: u64) -> simd<f32, 4> {
+    let k = row.len()
+    let whole = k - k % 16
+    let s: [simd<f32, 4>; 16] = [std.simd.f32x4.splat(0.0f32); 16]
+    let l: u64 = 0
+    while l < whole {
+        for c in 0..16u64 { s[c] = add_scaled(s[c], row[l + c], b, (l + c) * n + j) }
+        l += 16
+    }
+    let v: [simd<f32, 4>; 4] = [std.simd.f32x4.splat(0.0f32); 4]
+    for c in 0..4u64 {
+        v[c] = std.simd.f32x4.add(std.simd.f32x4.add(s[c], s[c + 4]), std.simd.f32x4.add(s[c + 8], s[c + 12]))
+    }
+    let total = std.simd.f32x4.add(std.simd.f32x4.add(v[0], v[1]), std.simd.f32x4.add(v[2], v[3]))
+    while l < k {
+        total = add_scaled(total, row[l], b, l * n + j)
+        l += 1
+    }
+    total
+}
+
+@inline priv fn add_scaled(s: simd<f32, 4>, x: f32, b: [f32], at: u64) -> simd<f32, 4> {
+    std.simd.f32x4.add(s, std.simd.f32x4.mul(std.simd.f32x4.splat(x), std.simd.f32x4.load_slice(b, at)))
+}
+
+// The sum of NUM-1 for column `j` of `b`.
+priv fn dot_column(row: [f32], b: [f32], n: u64, j: u64) -> f32 {
+    let k = row.len()
+    let whole = k - k % 16
+    let s: [f32; 16] = [0.0; 16]
+    for l in 0..whole { s[l % 16] = s[l % 16] + row[l] * b[l * n + j] }
+    let v: [f32; 4] = [0.0; 4]
+    for c in 0..4u64 { v[c] = (s[c] + s[c + 4]) + (s[c + 8] + s[c + 12]) }
+    let total = (v[0] + v[1]) + (v[2] + v[3])
+    for l in whole..k { total = total + row[l] * b[l * n + j] }
+    total
+}

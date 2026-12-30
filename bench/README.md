@@ -12,7 +12,7 @@ blood run --release bt.bench.main -- run --only matmul --out runs/base.json
 
 Without `--out` the snapshot goes to standard output. Always pass `--release` and no other build flag: the program cannot see how it was compiled, and the snapshot states what the protocol prescribes. `BLOOD_CPU` is recorded as `cpu_target`.
 
-`matmul` measures the kernel behind `linear`. Until `bt.ops.linear` exists, that is the scalar reference.
+`matmul` measures `bt.ops.linear`. The run stops without a snapshot if the result differs from the reference kernel in any bit.
 
 ## Compare
 
@@ -24,4 +24,11 @@ Each result is reported as `regression`, `improvement`, or `unchanged`. A change
 
 The command refuses, with exit code 1, snapshots whose protocol, target, CPU, `cpu_target`, or model differ, or that share no result. A regression does not change the exit code, because timing never fails a gate.
 
-Snapshots of the reference machine are committed under `bench/snapshots/` and must come from a clean tree.
+Snapshots of the reference machine are committed under `bench/snapshots/` and must come from a clean tree:
+
+| Snapshot | Shows |
+|---|---|
+| `matmul-scalar.json` | the reference kernel, before vectorization |
+| `matmul-vectorized.json` | `bt.ops.linear` with 16 vector accumulators |
+
+Other programs kept every core busy during both. The samples for 32 input rows last longest and suffered most, above all with the scalar kernel, so the results for 1 row show the gain best.
