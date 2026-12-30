@@ -1,0 +1,148 @@
+namespace bt
+
+priv fn remain_bits(bits: [u32]) -> Vec<f32> {
+    [std.f32.from_bits(b) for b in bits]
+}
+
+priv fn remain_close(got: [f32], want: [f32], tol: f32) -> bool {
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        if std.f32.abs(got[i] - want[i]) > tol { return false }
+    }
+    true
+}
+
+priv fn remain_grad(g: bt.autograd.Grads, t: Tensor) -> Vec<f32> fails { std.NotFound } {
+    let .Some(found) = g.wrt(t) else { fail std.NotFound {} }
+    to_vec(found)
+}
+
+test "repeated embedding ids accumulate" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let weight = requires_grad(tensor([0.0, 1.0, 2.0, 3.0, 4.0, 5.0], [3, 2])?)
+        let m = bt.nn.Embedding { weight }
+        let ids: Vec<u32> = [1, 1, 0, 1]
+        let y = m.forward(ids)?
+        let upstream = tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [4, 2])?
+        let g = backward(sum(mul(y, upstream)?, .None, false)?)?
+        assert remain_grad(g, m.weight)? == [5.0, 6.0, 11.0, 14.0, 0.0, 0.0]
+    }
+}
+
+test "both GELU forms match PyTorch within T-OP" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([-1.0, 0.0, 0.5, 1.5], [4])?)
+        let y = bt.nn.functional.gelu(x, .None)?
+        let upstream = tensor([1.0, 0.5, -0.25, 2.0], [4])?
+        let g = backward(sum(mul(y, upstream)?, .None, false)?)?
+        assert remain_close(remain_grad(g, x)?, remain_bits([0xbdaaa14e, 0x3e800000, 0xbe5e1429, 0x401050e9]), 1.0e-5)
+    }
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([-1.0, 0.0, 0.5, 1.5], [4])?)
+        let y = bt.nn.functional.gelu(x, .Tanh)?
+        let upstream = tensor([1.0, 0.5, -0.25, 2.0], [4])?
+        let g = backward(sum(mul(y, upstream)?, .None, false)?)?
+        assert remain_close(remain_grad(g, x)?, remain_bits([0xbda9e914, 0x3e800000, 0xbe5e0bf4, 0x401058d4]), 1.0e-5)
+    }
+}
+
+test "softmax gradient rows sum to zero within 1e-6" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([0.2, -0.4, 0.7, 1.0, 0.0, -1.0], [2, 3])?)
+        let y = bt.nn.functional.softmax(x, -1)?
+        let upstream = tensor([0.5, -1.0, 0.25, 2.0, -0.5, 1.5], [2, 3])?
+        let g = backward(sum(mul(y, upstream)?, .None, false)?)?
+        let gx = remain_grad(g, x)?
+        assert std.f32.abs(gx[0] + gx[1] + gx[2]) <= 1.0e-6
+        assert std.f32.abs(gx[3] + gx[4] + gx[5]) <= 1.0e-6
+    }
+}
+
+test "silu, rms_norm, layer_norm, and rope gradients match the rules" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([-1.0, 0.0, 0.5, 1.5], [4])?)
+        let y = bt.nn.functional.silu(x)?
+        let upstream = tensor([1.0, 0.5, -0.25, 2.0], [4])?
+        let g = backward(sum(mul(y, upstream)?, .None, false)?)?
+        assert remain_close(remain_grad(g, x)?, remain_bits([0x3d94217b, 0x3e800000, 0xbe3d6e19, 0x40054921]), 1.0e-5)
+    }
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([0.2, -0.4, 0.7, 1.1, 0.5, 0.0, -0.3, 0.8], [2, 4])?)
+        let weight = requires_grad(tensor([1.0, 0.5, -0.25, 2.0], [4])?)
+        let m = bt.nn.RMSNorm { weight, eps: 1.0e-5 }
+        let y = m.forward(x)?
+        let upstream = tensor([0.1, -0.2, 0.3, 0.4, 0.5, 0.6, -0.7, 0.8], [2, 4])?
+        let g = backward(sum(mul(y, upstream)?, .None, false)?)?
+        assert remain_close(
+            remain_grad(g, x)?,
+            remain_bits([0x3c1c7130, 0x3e01054d, 0xbf154e7a, 0x3ed49bc4, 0xbf03428c, 0x3f1b2800, 0x3fa235c4, 0x3f4bbbec]),
+            1.0e-5,
+        )
+        assert remain_close(remain_grad(g, m.weight)?, remain_bits([0x3f08b9c6, 0x3dedb8b8, 0x3f3a9c9d, 0x3ff73780]), 1.0e-5)
+    }
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([0.2, -0.4, 0.7, 1.1, 0.5, 0.0, -0.3, 0.8], [2, 4])?)
+        let weight = requires_grad(tensor([1.0, 0.5, -0.25, 2.0], [4])?)
+        let bias = requires_grad(tensor([0.1, -0.2, 0.3, 0.0], [4])?)
+        let m = bt.nn.LayerNorm.new(4, 1.0e-5, true)?
+        m.weight = .Some(weight)
+        m.bias = .Some(bias)
+        let y = m.forward(x)?
+        let upstream = tensor([0.1, -0.2, 0.3, 0.4, 0.5, 0.6, -0.7, 0.8], [2, 4])?
+        let g = backward(sum(mul(y, upstream)?, .None, false)?)?
+        assert remain_close(
+            remain_grad(g, x)?,
+            remain_bits([0x3cc654e0, 0x3e32fc8d, 0xbf35c442, 0x3f02d277, 0xbf809d7e, 0xbe0b95cc, 0x3ebf041c, 0x3f449e64]),
+            1.0e-5,
+        )
+        let .Some(got_w) = m.weight else { fail std.NotFound {} }
+        let .Some(got_b) = m.bias else { fail std.NotFound {} }
+        assert remain_close(remain_grad(g, got_w)?, remain_bits([0x3e839056, 0xbd873fd4, 0x3f87e0c1, 0x3fc3b02a]), 1.0e-5)
+        assert remain_close(remain_grad(g, got_b)?, remain_bits([0x3f19999a, 0x3eccccce, 0xbecccccc, 0x3f99999a]), 1.0e-5)
+    }
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([0.2, -0.4, 0.7, 1.1], [1, 4])?)
+        let m = bt.nn.LayerNorm.new(4, 1.0e-5, false)?
+        let y = m.forward(x)?
+        let upstream = tensor([0.1, -0.2, 0.3, 0.4], [1, 4])?
+        let g = backward(sum(mul(y, upstream)?, .None, false)?)?
+        assert remain_close(remain_grad(g, x)?, remain_bits([0x3d61de53, 0xbd3f35ed, 0x3d508a23, 0xbd73329d]), 1.0e-5)
+    }
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([0.2, -0.4, 0.7, 1.1], [1, 4])?)
+        let cos = tensor([0.5, 0.25, 0.5, 0.25], [4])?
+        let sin = tensor([0.1, 0.2, 0.1, 0.2], [4])?
+        let data = to_vec(x)
+        bt.ops.rope(mut data, to_vec(cos), to_vec(sin), 4)
+        let node = Autograd.record(.Rope { a: x.node, cos: tape_copy(cos.as_view()), sin: tape_copy(sin.as_view()) }, [1, 4])
+        let y = tape_output("rope", move data, [1, 4], .F32, node)?
+        let upstream = tensor([1.0, -0.5, 0.25, 2.0], [1, 4])?
+        let g = backward(sum(mul(y, upstream)?, .None, false)?)?
+        assert remain_close(remain_grad(g, x)?, remain_bits([0x3f066666, 0x3e8ccccd, 0x3ccccccc, 0x3f19999a]), 1.0e-5)
+    }
+}
+
+test "recorded attention differentiates through the composed path" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let q = requires_grad(tensor([0.2, -0.4, 0.7, 1.1, 0.5, 0.0, -0.3, 0.8], [2, 4])?)
+        let k = requires_grad(tensor([1.0, 0.5, -0.25, 0.0, -0.5, 0.25, 0.75, -1.0], [2, 4])?)
+        let v = requires_grad(tensor([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], [2, 4])?)
+        let y = bt.nn.functional.scaled_dot_product_attention(q, k, v, true)?
+        let g = backward(sum(y, .None, false)?)?
+        assert remain_close(
+            remain_grad(g, q)?,
+            remain_bits([0x0, 0x0, 0x0, 0x0, 0xc01c25fa, 0xbed032a0, 0x3fd032a2, 0xbfd032a3]),
+            1.0e-5,
+        )
+        assert remain_close(
+            remain_grad(g, k)?,
+            remain_bits([0xbf5032a2, 0x0, 0x3ef9d65c, 0xbfa68ee9, 0x3f5032a3, 0x0, 0xbef9d65d, 0x3fa68ee9]),
+            1.0e-5,
+        )
+        assert remain_close(
+            remain_grad(g, v)?,
+            remain_bits([0x3fdba7d8, 0x3fdba7d8, 0x3fdba7d8, 0x3fdba7d8, 0x3e91609c, 0x3e91609c, 0x3e91609c, 0x3e91609c]),
+            1.0e-5,
+        )
+    }
+}
