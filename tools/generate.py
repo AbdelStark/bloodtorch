@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
-from transformers import LlamaConfig, LlamaForCausalLM
+from transformers import LlamaConfig, LlamaForCausalLM, Qwen2Config, Qwen2ForCausalLM
 from transformers.models.llama.modeling_llama import LlamaRotaryEmbedding, apply_rotary_pos_emb
 
 import compare_traces
@@ -561,7 +561,129 @@ def gradient_cases() -> dict[str, Iterator[dict]]:
     }
 
 
-SUITES = {"ops": operations, "grads": gradient_cases}
+TINY_LIMIT = 5 * 1024 * 1024
+TINY_ATOL = 1e-5
+TINY_IDS = [3, 1, 4, 1, 5, 9, 2, 6]
+TINY_PROBES = (
+    "embed",
+    "layers.0.input_layernorm",
+    "layers.0.self_attn",
+    "layers.0.mlp",
+    "layers.0",
+    "layers.1.input_layernorm",
+    "layers.1.self_attn",
+    "layers.1.mlp",
+    "layers.1",
+    "norm",
+    "logits",
+)
+
+
+def tiny_attrs(arch: str, bias: bool, tied: bool, kv_heads: int) -> dict:
+    qwen = arch == "qwen2"
+    return {
+        "ids": TINY_IDS,
+        "model_type": arch,
+        "vocab_size": 32,
+        "hidden_size": 16,
+        "intermediate_size": 32,
+        "num_hidden_layers": 2,
+        "num_attention_heads": 4,
+        "num_key_value_heads": kv_heads,
+        "max_position_embeddings": 32,
+        "rms_norm_eps": 1e-5,
+        "rope_theta": 10000,
+        "qkv_bias": True if qwen else bias,
+        "o_bias": False if qwen else bias,
+        "mlp_bias": False if qwen else bias,
+        "tie_word_embeddings": tied,
+    }
+
+
+def tiny_model(attrs: dict) -> torch.nn.Module:
+    rope = {"rope_type": "default", "rope_theta": float(attrs["rope_theta"])}
+    common = dict(
+        vocab_size=attrs["vocab_size"],
+        hidden_size=attrs["hidden_size"],
+        intermediate_size=attrs["intermediate_size"],
+        num_hidden_layers=attrs["num_hidden_layers"],
+        num_attention_heads=attrs["num_attention_heads"],
+        num_key_value_heads=attrs["num_key_value_heads"],
+        max_position_embeddings=attrs["max_position_embeddings"],
+        rms_norm_eps=attrs["rms_norm_eps"],
+        tie_word_embeddings=attrs["tie_word_embeddings"],
+        attn_implementation="eager",
+        bos_token_id=None,
+        eos_token_id=None,
+        rope_parameters=rope,
+        hidden_act="silu",
+    )
+    if attrs["model_type"] == "qwen2":
+        return Qwen2ForCausalLM(Qwen2Config(**common)).eval()
+    return LlamaForCausalLM(
+        LlamaConfig(**common, attention_bias=attrs["qkv_bias"], mlp_bias=attrs["mlp_bias"])
+    ).eval()
+
+
+def fill_tiny(model: torch.nn.Module, rng: np.random.Generator) -> None:
+    with torch.no_grad():
+        for name, param in model.named_parameters():
+            values = rng.uniform(-1, 1, tuple(param.shape)).astype(np.float32)
+            if name.endswith(("_proj.weight", "_proj.bias")) or name == "lm_head.weight":
+                values *= 0.25
+            param.copy_(torch.from_numpy(values))
+    if model.config.tie_word_embeddings:
+        model.tie_weights()
+
+
+def tiny_outputs(model: torch.nn.Module, ids: list[int]) -> Tensors:
+    found: Tensors = {}
+
+    def keep(name: str, module: torch.nn.Module) -> None:
+        def hook(_module, _args, result):
+            tensor = result[0] if isinstance(result, tuple) else result
+            found[name] = tensor[0].detach()
+
+        module.register_forward_hook(hook)
+
+    for n, layer in enumerate(model.model.layers):
+        keep(f"layers.{n}", layer)
+        for part in ("input_layernorm", "self_attn", "mlp"):
+            keep(f"layers.{n}.{part}", getattr(layer, part))
+    keep("embed", model.model.embed_tokens)
+    keep("norm", model.model.norm)
+    keep("logits", model.lm_head)
+    with torch.no_grad():
+        model(torch.tensor([ids]), use_cache=False)
+    missing = [name for name in TINY_PROBES if name not in found]
+    if missing:
+        raise RuntimeError(f"tiny model missed probe points {missing}")
+    return {name: found[name] for name in TINY_PROBES}
+
+
+def tiny_case(arch: str, bias: bool, tied: bool, kv_heads: int) -> dict:
+    attrs = tiny_attrs(arch, bias, tied, kv_heads)
+    name = (
+        f"{arch}_{'bias_on' if attrs['qkv_bias'] or attrs['mlp_bias'] else 'bias_off'}"
+        f"_{'tied' if tied else 'untied'}_kv{kv_heads}"
+    )
+    rng = np.random.default_rng(zlib.crc32(f"tiny/{name}".encode()))
+    model = tiny_model(attrs)
+    fill_tiny(model, rng)
+    weights = {key: tensor.detach().contiguous() for key, tensor in sorted(model.state_dict().items())}
+    return document_case("model", name, attrs, weights, tiny_outputs(model, attrs["ids"]))
+
+
+def tiny_cases() -> dict[str, Iterator[dict]]:
+    cases = []
+    for bias, tied, kv_heads in itertools.product((False, True), (False, True), (1, 2)):
+        cases.append(tiny_case("llama", bias, tied, kv_heads))
+    for tied, kv_heads in itertools.product((False, True), (1, 2)):
+        cases.append(tiny_case("qwen2", True, tied, kv_heads))
+    return {"model": iter(cases)}
+
+
+SUITES = {"ops": operations, "grads": gradient_cases, "tiny": tiny_cases}
 
 
 def dump(cases: list[dict]) -> str:
@@ -634,12 +756,42 @@ def check_grads_from_inputs(directory: Path) -> list[str]:
     return problems
 
 
+def recompute_tiny_case(case: dict) -> dict:
+    attrs = case["attrs"]
+    weights = {tensor["name"]: from_trace(tensor) for tensor in case["inputs"]}
+    model = tiny_model(attrs)
+    model.load_state_dict(weights, strict=True)
+    return document_case("model", case["case"], attrs, weights, tiny_outputs(model, attrs["ids"]))
+
+
+def check_tiny_from_inputs(directory: Path) -> list[str]:
+    """Recompute committed tiny-model goldens from their weights, for another platform."""
+    files = sorted(directory.glob("*.json"))
+    if {path.name for path in files} != {"model.json"}:
+        return ["tiny: the set of files differs"]
+    committed = load(directory / "model.json")
+    recomputed = {
+        "schema": committed["schema"],
+        "producer": PRODUCER,
+        "cases": [recompute_tiny_case(case) for case in committed["cases"]],
+    }
+    problems = [
+        f"tiny/model.json: {problem}" for problem in compare_traces.compare(committed, recomputed, TINY_ATOL)
+    ]
+    size = (directory / "model.json").stat().st_size
+    if size >= TINY_LIMIT:
+        problems.append(f"tiny: {size} bytes is not below {TINY_LIMIT}")
+    return problems
+
+
 def check(suite: str, fixtures: Path) -> list[str]:
     """Differences between the committed traces of a suite and newly generated ones."""
     old = fixtures / suite
     committed = sorted(old.glob("*.json"))
     if suite == "grads" and committed and any(load(path)["producer"] != PRODUCER for path in committed):
         return check_grads_from_inputs(old)
+    if suite == "tiny" and committed and any(load(path)["producer"] != PRODUCER for path in committed):
+        return check_tiny_from_inputs(old)
     with tempfile.TemporaryDirectory() as directory:
         new = Path(directory)
         write(suite, new)
@@ -655,6 +807,10 @@ def check(suite: str, fixtures: Path) -> list[str]:
             else:
                 # Another processor may round differently in the last bits.
                 problems += [f"{suite}/{name}: {problem}" for problem in compare_traces.compare(a, b)]
+        if suite == "tiny":
+            size = sum(path.stat().st_size for path in committed)
+            if size >= TINY_LIMIT:
+                problems.append(f"tiny: {size} bytes is not below {TINY_LIMIT}")
         return problems
 
 

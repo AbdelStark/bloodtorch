@@ -25,6 +25,8 @@ class Compare(unittest.TestCase):
         self.assertIn("silu/a/out[1]: ", found[0])
         self.assertEqual(len(compare_traces.compare(want, trace([0.5 + 2e-6, np.nan]))), 1)
         self.assertEqual(len(compare_traces.compare(want, trace([0.5]))), 1)
+        self.assertEqual(compare_traces.compare(want, trace([0.5 + 8e-6, np.nan]), 1e-5), [])
+        self.assertEqual(len(compare_traces.compare(want, trace([0.5 + 2e-5, np.nan]), 1e-5)), 1)
 
     def test_half_precision_outputs_are_compared_by_value(self):
         def half(*patterns: int) -> dict:

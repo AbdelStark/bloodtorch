@@ -8,6 +8,7 @@ A kernel can be fast, tidy and wrong. bloodtorch compares each one with referenc
 |---|---|---|
 | PyTorch | The library that the names come from | `fixtures/ops/` |
 | PyTorch gradients | Analytic gradients of those operations, also checked by central differences | `fixtures/grads/` |
+| PyTorch tiny models | Two-layer random Llama and Qwen2 models at every probe point | `fixtures/tiny/` |
 | Lean | An executable model of the operations, with proofs about their structure | `fixtures/lean/` |
 
 The files are committed with their digests. CI computes them again and compares.

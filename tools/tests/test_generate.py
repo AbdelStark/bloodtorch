@@ -1,3 +1,4 @@
+import itertools
 import json
 import shutil
 import tempfile
@@ -39,12 +40,35 @@ class Generate(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("grads/softmax.json", problems[0])
 
+    def test_check_finds_a_changed_tiny_golden(self):
+        self.flip("tiny/model.json", '"name": "logits"')
+        problems = generate.check("tiny", self.copy)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("tiny/model.json", problems[0])
+
     def test_grads_on_another_platform_recompute_from_committed_inputs(self):
         path = self.copy / "grads/gelu.json"
         document = load(path)
         document["producer"]["platform"] = "another-platform"
         path.write_text(json.dumps(document), encoding="utf-8")
         self.assertEqual(generate.check("grads", self.copy), [])
+
+    def test_tiny_on_another_platform_recompute_from_committed_weights(self):
+        path = self.copy / "tiny/model.json"
+        document = load(path)
+        document["producer"]["platform"] = "another-platform"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        self.assertEqual(generate.check("tiny", self.copy), [])
+
+    def test_tiny_on_another_platform_finds_a_changed_golden(self):
+        path = self.copy / "tiny/model.json"
+        document = load(path)
+        document["producer"]["platform"] = "another-platform"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        self.flip("tiny/model.json", '"name": "logits"')
+        problems = generate.check("tiny", self.copy)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("tiny/model.json", problems[0])
 
     def test_check_finds_a_missing_file(self):
         (self.copy / "ops/silu.json").unlink()
@@ -72,6 +96,51 @@ class Generate(unittest.TestCase):
             if path.stem not in {"layer_norm", "rope", "scaled_dot_product_attention"}:
                 dtypes = {t["dtype"] for c in cases for t in c["inputs"]}
                 self.assertEqual(dtypes, {"f32", "f16", "bf16"}, path.name)
+
+    def test_tiny_models_cover_bias_tie_and_kv_heads(self):
+        path = FIXTURES / "tiny/model.json"
+        cases = load(path)["cases"]
+        names = {c["case"] for c in cases}
+        self.assertEqual(len(names), len(cases))
+        llama = {
+            (c["attrs"]["qkv_bias"], c["attrs"]["tie_word_embeddings"], c["attrs"]["num_key_value_heads"])
+            for c in cases
+            if c["attrs"]["model_type"] == "llama"
+        }
+        qwen = {
+            (c["attrs"]["tie_word_embeddings"], c["attrs"]["num_key_value_heads"])
+            for c in cases
+            if c["attrs"]["model_type"] == "qwen2"
+        }
+        self.assertEqual(llama, set(itertools.product((False, True), (False, True), (1, 2))))
+        self.assertEqual(qwen, {(False, 1), (False, 2), (True, 1), (True, 2)})
+        probes = list(generate.TINY_PROBES)
+        for case in cases:
+            self.assertEqual(case["op"], "model")
+            self.assertEqual(case["attrs"]["ids"], generate.TINY_IDS)
+            self.assertEqual([t["name"] for t in case["outputs"]], probes)
+            weights = {t["name"] for t in case["inputs"]}
+            self.assertIn("model.embed_tokens.weight", weights)
+            self.assertIn("lm_head.weight", weights)
+            self.assertTrue(all(t["dtype"] == "f32" for t in case["inputs"] + case["outputs"]))
+            for tensor in case["inputs"]:
+                if tensor["name"].endswith(("_proj.weight", "_proj.bias")) or (
+                    tensor["name"] == "lm_head.weight" and not case["attrs"]["tie_word_embeddings"]
+                ):
+                    values = generate.from_trace(tensor)
+                    self.assertLessEqual(float(values.abs().max()), 0.25, tensor["name"])
+            if case["attrs"]["tie_word_embeddings"]:
+                embed = next(t for t in case["inputs"] if t["name"] == "model.embed_tokens.weight")
+                head = next(t for t in case["inputs"] if t["name"] == "lm_head.weight")
+                self.assertEqual(embed["bits"], head["bits"])
+            has_q_bias = any(t["name"].endswith("q_proj.bias") for t in case["inputs"])
+            has_o_bias = any(t["name"].endswith("o_proj.bias") for t in case["inputs"])
+            has_mlp_bias = any(t["name"].endswith("gate_proj.bias") for t in case["inputs"])
+            self.assertEqual(has_q_bias, case["attrs"]["qkv_bias"])
+            self.assertEqual(has_o_bias, case["attrs"]["o_bias"])
+            self.assertEqual(has_mlp_bias, case["attrs"]["mlp_bias"])
+        size = sum(p.stat().st_size for p in (FIXTURES / "tiny").glob("*.json"))
+        self.assertLess(size, generate.TINY_LIMIT)
 
     def test_every_grad_operation_has_three_cases(self):
         files = {path.stem: path for path in (FIXTURES / "grads").glob("*.json")}
