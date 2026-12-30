@@ -1,0 +1,361 @@
+// Pre-tokenizers for byte-level BPE. See RFC-0010.
+namespace bt.hub
+
+priv const PRE_JSON_LIMIT: u64 = 64000000
+priv const PRE_NESTING: u64 = 64
+priv const PATTERN_LIMIT: u64 = 4096
+priv const GPT2_PATTERN: str = "'s|'t|'re|'ve|'m|'ll|'d| ?\\p{L}+| ?\\p{N}+| ?[^\\s\\p{L}\\p{N}]+|\\s+(?!\\S)|\\s+"
+priv const NUMBER_PATTERN: str = "\\p{N}"
+
+/// One pre-tokenizer stage. `Split` and `ByteLevelRegex` hold a compiled PCRE pattern.
+pub enum PreTokenizer {
+    Digits
+    Split { pattern: regex.PcreMatcher }
+    ByteLevelRegex { pattern: regex.PcreMatcher }
+}
+
+/// Loads the pre-tokenizer sequence from `tokenizer.json` or a bare pre-tokenizer object.
+pub fn load_pre_tokenizers(text: str) -> Vec<PreTokenizer> fails { LoadError } {
+    let bytes = std.bytes.of_str(text)
+    if bytes.len() > PRE_JSON_LIMIT {
+        fail .BadTokenizer { detail: "tokenizer.json exceeds 64 MB" }
+    }
+    check_pre_nesting(bytes.view_of())?
+    let root = pre_root(bytes.view_of())?
+    let pre = select_pre(root)?
+    let loaded = read_pre(pre)?
+    let fields = root
+    while (pre_field(mut fields)?) is .Some(_) {}
+    check_pre_trailing(bytes.view_of(), fields.offset())?
+    loaded
+}
+
+/// Splits one piece. Unmatched gaps stay as their own pieces.
+pub fn PreTokenizer.split(p: PreTokenizer, text: str) -> Vec<str> fails { TokenizeError } {
+    match p {
+        .Digits => split_digits(text)?
+        .Split { pattern } => split_isolated(pattern, text)?
+        .ByteLevelRegex { pattern } => split_isolated(pattern, text)?
+    }
+}
+
+/// Runs `pre` in order, each stage splitting the pieces of the previous one.
+pub fn split_pre_tokenizers(pre: [PreTokenizer], text: str) -> Vec<str> fails { TokenizeError } {
+    if text.len() == 0 { return [] }
+    let pieces: Vec<str> = [text.clone()]
+    for stage in pre {
+        let next: Vec<str> = []
+        for piece in pieces {
+            for part in stage.split(piece)? { next.push(part.clone()) }
+        }
+        pieces = next
+    }
+    pieces
+}
+
+priv fn split_digits(text: str) -> Vec<str> fails { TokenizeError } {
+    let numbers = regex.compile_pcre(NUMBER_PATTERN) catch {
+        e => {
+            assert false
+            fail .PatternBudget { at: 0 }
+        }
+    }
+    let pieces: Vec<str> = []
+    let buf = ""
+    for c in text.chars() {
+        if char_is_number(numbers, c)? {
+            if buf.len() > 0 {
+                pieces.push(buf.clone())
+                buf = ""
+            }
+            pieces.push(std.text.from_scalar(c))
+        } else {
+            buf.push_char(c)
+        }
+    }
+    if buf.len() > 0 { pieces.push(buf) }
+    pieces
+}
+
+priv fn char_is_number(numbers: regex.PcreMatcher, c: std.text.Char) -> bool fails { TokenizeError } {
+    let text = std.text.from_scalar(c)
+    let hay = std.bytes.of_str(text)
+    let found = numbers.try_find(hay.view_of()) catch {
+        regex.MatchLimitExceeded { .. } => fail .PatternBudget { at: 0 }
+    }
+    if found is .Some(span) { return span.lo == 0 && span.hi == hay.len() }
+    false
+}
+
+priv fn split_isolated(pattern: regex.PcreMatcher, text: str) -> Vec<str> fails { TokenizeError } {
+    let pieces: Vec<str> = []
+    if text.len() == 0 { return pieces }
+    let hay = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < hay.len() {
+        let found = pattern.try_find_at(hay.view_of(), at) catch {
+            regex.MatchLimitExceeded { .. } => fail .PatternBudget { at }
+        }
+        if found is .Some(span) {
+            if span.lo > at {
+                pieces.push(text[at..span.lo].clone())
+            }
+            if span.hi > span.lo {
+                pieces.push(text[span.lo..span.hi].clone())
+                at = span.hi
+            } else {
+                let end = next_scalar_end(text, at)
+                pieces.push(text[at..end].clone())
+                at = end
+            }
+        } else {
+            pieces.push(text[at..text.len()].clone())
+            break
+        }
+    }
+    pieces
+}
+
+priv fn next_scalar_end(text: str, at: u64) -> u64 {
+    let decoded = std.text.decode_char(text, at)
+    at + decoded.len
+}
+
+priv fn compile_pattern(pattern: str) -> regex.PcreMatcher fails { LoadError } {
+    if std.bytes.of_str(pattern).len() > PATTERN_LIMIT {
+        fail .BadTokenizer { detail: "pattern exceeds 4 KB" }
+    }
+    regex.compile_pcre(pattern) catch {
+        e => fail .BadTokenizer { detail: "pattern is not a valid regex" }
+    }
+}
+
+priv fn gpt2_matcher() -> regex.PcreMatcher fails { LoadError } {
+    compile_pattern(GPT2_PATTERN)?
+}
+
+priv fn pre_root(bytes: [u8]) -> std.json.Cursor fails { LoadError } {
+    let cursor = std.json.Cursor.new(bytes)
+    if pre_kind(cursor)? != .Object {
+        fail .BadTokenizer { detail: "root is not an object" }
+    }
+    cursor
+}
+
+priv fn select_pre(root: std.json.Cursor) -> std.json.Cursor fails { LoadError } {
+    let pre = root.get_field("pre_tokenizer") catch {
+        e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+    }
+    if pre is .Some(cursor) {
+        if pre_kind(cursor)? != .Object {
+            fail .BadTokenizer { detail: "pre_tokenizer is not an object" }
+        }
+        return cursor
+    }
+    let kind = root.get_field("type") catch {
+        e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+    }
+    if kind is .Some(_) { return root }
+    fail .BadTokenizer { detail: "missing pre_tokenizer" }
+}
+
+priv fn read_pre(cursor: std.json.Cursor) -> Vec<PreTokenizer> fails { LoadError } {
+    if pre_kind(cursor)? != .Object {
+        fail .BadTokenizer { detail: "pre_tokenizer is not an object" }
+    }
+    let kind: Option<str> = .None
+    let fields = cursor
+    while (pre_field(mut fields)?) is .Some(field) {
+        if field.key_eq("type") { set_pre_str(mut kind, "type", field.value)? }
+    }
+    let name = need_pre_str(kind, "type")?
+    if name == "Sequence" { return read_sequence(cursor)? }
+    let one = read_one(cursor, name)?
+    if one is .Some(stage) { return [stage] }
+    []
+}
+
+priv fn read_sequence(cursor: std.json.Cursor) -> Vec<PreTokenizer> fails { LoadError } {
+    let list: Option<std.json.Cursor> = .None
+    let fields = cursor
+    while (pre_field(mut fields)?) is .Some(field) {
+        if field.key_eq("pretokenizers") {
+            if list is .Some(_) { fail .BadTokenizer { detail: "duplicate field pretokenizers" } }
+            list = .Some(field.value)
+        }
+    }
+    let .Some(items) = list else { fail .BadTokenizer { detail: "missing pretokenizers" } }
+    if pre_kind(items)? != .Array {
+        fail .BadTokenizer { detail: "pretokenizers is not an array" }
+    }
+    let out: Vec<PreTokenizer> = []
+    let elems = items
+    while (pre_elem(mut elems)?) is .Some(elem) {
+        let stages = read_pre(elem)?
+        let held: Vec<PreTokenizer> = []
+        while stages.len() > 0 {
+            held.push(pop_stage(mut stages)?)
+        }
+        while held.len() > 0 {
+            out.push(pop_stage(mut held)?)
+        }
+    }
+    out
+}
+
+priv fn read_one(cursor: std.json.Cursor, name: str) -> Option<PreTokenizer> fails { LoadError } {
+    if name == "Digits" { return .Some(read_digits(cursor)?) }
+    if name == "Split" { return .Some(read_split(cursor)?) }
+    if name == "ByteLevel" { return read_byte_level(cursor)? }
+    fail .UnsupportedTokenizer { component: "type", value: name.clone() }
+}
+
+priv fn read_digits(cursor: std.json.Cursor) -> PreTokenizer fails { LoadError } {
+    let individual: Option<bool> = .None
+    let fields = cursor
+    while (pre_field(mut fields)?) is .Some(field) {
+        if field.key_eq("individual_digits") {
+            set_pre_bool(mut individual, "individual_digits", field.value)?
+        }
+    }
+    let .Some(flag) = individual else {
+        fail .BadTokenizer { detail: "missing individual_digits" }
+    }
+    if !flag { fail .UnsupportedTokenizer { component: "individual_digits", value: "false" } }
+    .Digits
+}
+
+priv fn read_split(cursor: std.json.Cursor) -> PreTokenizer fails { LoadError } {
+    let pattern: Option<str> = .None
+    let behavior: Option<str> = .None
+    let invert: Option<bool> = .None
+    let fields = cursor
+    while (pre_field(mut fields)?) is .Some(field) {
+        if field.key_eq("pattern") {
+            if pattern is .Some(_) { fail .BadTokenizer { detail: "duplicate field pattern" } }
+            pattern = .Some(read_split_pattern(field.value)?)
+        } else if field.key_eq("behavior") {
+            set_pre_str(mut behavior, "behavior", field.value)?
+        } else if field.key_eq("invert") {
+            set_pre_bool(mut invert, "invert", field.value)?
+        }
+    }
+    let source = need_pre_str(pattern, "pattern")?
+    let mode = need_pre_str(behavior, "behavior")?
+    if mode != "Isolated" { fail .UnsupportedTokenizer { component: "behavior", value: mode } }
+    let .Some(flag) = invert else { fail .BadTokenizer { detail: "missing invert" } }
+    if flag { fail .UnsupportedTokenizer { component: "invert", value: "true" } }
+    .Split { pattern: compile_pattern(source)? }
+}
+
+priv fn read_split_pattern(cursor: std.json.Cursor) -> str fails { LoadError } {
+    if pre_kind(cursor)? != .Object {
+        fail .BadTokenizer { detail: "pattern is not an object" }
+    }
+    let regex_pat: Option<str> = .None
+    let fields = cursor
+    while (pre_field(mut fields)?) is .Some(field) {
+        if field.key_eq("Regex") {
+            set_pre_str(mut regex_pat, "Regex", field.value)?
+        } else if field.key_eq("String") {
+            fail .UnsupportedTokenizer { component: "pattern", value: "String" }
+        }
+    }
+    need_pre_str(regex_pat, "pattern.Regex")?
+}
+
+priv fn read_byte_level(cursor: std.json.Cursor) -> Option<PreTokenizer> fails { LoadError } {
+    let prefix: Option<bool> = .None
+    let use_regex: Option<bool> = .None
+    let fields = cursor
+    while (pre_field(mut fields)?) is .Some(field) {
+        if field.key_eq("add_prefix_space") {
+            set_pre_bool(mut prefix, "add_prefix_space", field.value)?
+        } else if field.key_eq("use_regex") {
+            set_pre_bool(mut use_regex, "use_regex", field.value)?
+        }
+    }
+    let .Some(add_prefix) = prefix else {
+        fail .BadTokenizer { detail: "missing add_prefix_space" }
+    }
+    if add_prefix { fail .UnsupportedTokenizer { component: "add_prefix_space", value: "true" } }
+    let .Some(regex_on) = use_regex else {
+        fail .BadTokenizer { detail: "missing use_regex" }
+    }
+    if !regex_on { return .None }
+    .Some(.ByteLevelRegex { pattern: gpt2_matcher()? })
+}
+
+priv fn pop_stage(mut stages: Vec<PreTokenizer>) -> PreTokenizer fails { LoadError } {
+    stages.pop() catch {
+        std.NotFound { .. } => {
+            assert false
+            fail .BadTokenizer { detail: "missing pretokenizer" }
+        }
+    }
+}
+
+priv fn need_pre_str(slot: Option<str>, field: str) -> str fails { LoadError } {
+    let .Some(value) = slot else { fail .BadTokenizer { detail: "missing $field" } }
+    value.clone()
+}
+
+priv fn check_pre_trailing(json: [u8], at: u64) -> () fails { LoadError } {
+    for i in at..json.len() {
+        let b = json[i]
+        if b != ' ' && b != '\t' && b != '\n' && b != '\r' {
+            fail .BadTokenizer { detail: "trailing bytes after the tokenizer object" }
+        }
+    }
+}
+
+priv fn check_pre_nesting(json: [u8]) -> () fails { LoadError } {
+    let depth: u64 = 0
+    let in_str = false
+    let escape = false
+    for i in 0..json.len() {
+        let b = json[i]
+        if in_str {
+            if escape { escape = false }
+            else if b == '\\' { escape = true }
+            else if b == '"' { in_str = false }
+        } else if b == '"' { in_str = true }
+        else if b == '{' || b == '[' {
+            depth += 1
+            if depth > PRE_NESTING {
+                fail .BadTokenizer { detail: "nesting exceeds 64" }
+            }
+        } else if (b == '}' || b == ']') && depth > 0 { depth -= 1 }
+    }
+}
+
+priv fn pre_kind(cursor: std.json.Cursor) -> std.json.Kind fails { LoadError } {
+    cursor.kind() catch { e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" } }
+}
+
+priv fn pre_field(mut cursor: std.json.Cursor) -> Option<std.json.Field> fails { LoadError } {
+    cursor.next_field() catch { e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" } }
+}
+
+priv fn pre_elem(mut cursor: std.json.Cursor) -> Option<std.json.Cursor> fails { LoadError } {
+    cursor.next_elem() catch { e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" } }
+}
+
+priv fn pre_str(cursor: std.json.Cursor) -> str fails { LoadError } {
+    cursor.as_str() catch { e => fail .BadTokenizer { detail: "expected a string" } }
+}
+
+priv fn pre_bool(cursor: std.json.Cursor) -> bool fails { LoadError } {
+    cursor.as_bool() catch { e => fail .BadTokenizer { detail: "expected a boolean" } }
+}
+
+priv fn set_pre_str(mut slot: Option<str>, field: str, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadTokenizer { detail: "duplicate field $field" } }
+    if pre_kind(value)? != .Str { fail .BadTokenizer { detail: "$field is not a string" } }
+    slot = .Some(pre_str(value)?)
+}
+
+priv fn set_pre_bool(mut slot: Option<bool>, field: str, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadTokenizer { detail: "duplicate field $field" } }
+    slot = .Some(pre_bool(value)?)
+}

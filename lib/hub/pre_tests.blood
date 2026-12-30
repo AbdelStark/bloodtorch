@@ -1,0 +1,138 @@
+namespace bt.hub
+
+priv fn gpt2_json() -> str {
+    "{\"type\":\"ByteLevel\",\"add_prefix_space\":false,\"trim_offsets\":true,\"use_regex\":true}"
+}
+
+priv fn qwen_json() -> str {
+    "{\"type\":\"Split\",\"pattern\":{\"Regex\":\"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\\\r\\\\n\\\\p{L}\\\\p{N}]?\\\\p{L}+|\\\\p{N}| ?[^\\\\s\\\\p{L}\\\\p{N}]+[\\\\r\\\\n]*|\\\\s*[\\\\r\\\\n]+|\\\\s+(?!\\\\S)|\\\\s+\"},\"behavior\":\"Isolated\",\"invert\":false}"
+}
+
+priv fn digits_json() -> str {
+    "{\"type\":\"Digits\",\"individual_digits\":true}"
+}
+
+priv fn load_pre(text: str) -> Vec<PreTokenizer> fails { LoadError } {
+    load_pre_tokenizers(text)?
+}
+
+priv fn pre_err(text: str) -> Option<LoadError> {
+    (try { load_pre_tokenizers(text)? }).err()
+}
+
+priv fn pieces_of(pre: Vec<PreTokenizer>, text: str) -> Vec<str> fails { TokenizeError } {
+    split_pre_tokenizers(pre.view_of(), text)?
+}
+
+priv fn same_pieces(got: Vec<str>, want: [str]) -> bool {
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        if got[i] != want[i] { return false }
+    }
+    true
+}
+
+priv fn joined(pieces: Vec<str>) -> str {
+    let out = ""
+    for piece in pieces { out.push(piece) }
+    out
+}
+
+priv fn assert_split(pre: Vec<PreTokenizer>, text: str, want: [str]) -> () fails { TokenizeError } {
+    let got = pieces_of(pre, text)?
+    assert same_pieces(got, want)
+    assert joined(got) == text || text.len() == 0
+}
+
+test "GPT-2 splits ideographic spaces into four pieces" {
+    let pre = load_pre(gpt2_json())?
+    assert_split(pre, "a\u{3000}\u{3000}b", ["a", "\u{3000}", "\u{3000}", "b"])?
+}
+
+test "GPT-2 contractions, digits, newlines, and trailing spaces" {
+    let pre = load_pre(gpt2_json())?
+    assert_split(pre, "I'm don't you're I've we'll he'd", ["I", "'m", " don", "'t", " you", "'re", " I", "'ve", " we", "'ll", " he", "'d"])?
+    assert_split(pre, "abc123def", ["abc", "123", "def"])?
+    assert_split(pre, "12345", ["12345"])?
+    assert_split(pre, "hello\n\nworld", ["hello", "\n", "\n", "world"])?
+    assert_split(pre, "hello\r\nworld", ["hello", "\r", "\n", "world"])?
+    assert_split(pre, "hello \n", ["hello", " \n"])?
+    assert_split(pre, "hello  ", ["hello", "  "])?
+    assert_split(pre, "  hello", [" ", " hello"])?
+}
+
+test "Qwen Isolated split contractions, digits, newlines, and trailing spaces" {
+    let pre = load_pre(qwen_json())?
+    assert_split(pre, "I'm don't you're I've we'll he'd", ["I", "'m", " don", "'t", " you", "'re", " I", "'ve", " we", "'ll", " he", "'d"])?
+    assert_split(pre, "abc123def", ["abc", "1", "2", "3", "def"])?
+    assert_split(pre, "12345", ["1", "2", "3", "4", "5"])?
+    assert_split(pre, "hello\n\nworld", ["hello", "\n\n", "world"])?
+    assert_split(pre, "hello\r\nworld", ["hello", "\r\n", "world"])?
+    assert_split(pre, "hello \n", ["hello", " \n"])?
+    assert_split(pre, "hello  ", ["hello", "  "])?
+    assert_split(pre, "  hello", [" ", " hello"])?
+    assert_split(pre, "a\u{3000}\u{3000}b", ["a", "\u{3000}", "\u{3000}b"])?
+}
+
+test "Digits isolates each Unicode numeric character" {
+    let pre = load_pre(digits_json())?
+    assert_split(pre, "abc123def", ["abc", "1", "2", "3", "def"])?
+    assert_split(pre, "٣١٤", ["٣", "١", "٤"])?
+    assert_split(pre, "²½", ["²", "½"])?
+    assert_split(pre, "Ⅻa", ["Ⅻ", "a"])?
+    assert_split(pre, "〇", ["〇"])?
+}
+
+test "SmolLM2 sequence isolates digits then applies the GPT-2 pattern" {
+    let json = "{\"pre_tokenizer\":{\"type\":\"Sequence\",\"pretokenizers\":[{\"type\":\"Digits\",\"individual_digits\":true},{\"type\":\"ByteLevel\",\"add_prefix_space\":false,\"trim_offsets\":true,\"use_regex\":true}]}}"
+    let pre = load_pre(json)?
+    assert pre.len() == 2
+    assert_split(pre, "abc123", ["abc", "1", "2", "3"])?
+    assert_split(pre, "I'm 12", ["I", "'m", " ", "1", "2"])?
+}
+
+test "Qwen sequence keeps Isolated split and skips ByteLevel without regex" {
+    let json = "{\"type\":\"Sequence\",\"pretokenizers\":[{\"type\":\"Split\",\"pattern\":{\"Regex\":\"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\\\r\\\\n\\\\p{L}\\\\p{N}]?\\\\p{L}+|\\\\p{N}| ?[^\\\\s\\\\p{L}\\\\p{N}]+[\\\\r\\\\n]*|\\\\s*[\\\\r\\\\n]+|\\\\s+(?!\\\\S)|\\\\s+\"},\"behavior\":\"Isolated\",\"invert\":false},{\"type\":\"ByteLevel\",\"add_prefix_space\":false,\"trim_offsets\":false,\"use_regex\":false}]}"
+    let pre = load_pre(json)?
+    assert pre.len() == 1
+    assert_split(pre, "abc123", ["abc", "1", "2", "3"])?
+}
+
+test "pieces concatenate to the input" {
+    let gpt = load_pre(gpt2_json())?
+    let qwen = load_pre(qwen_json())?
+    let samples: Vec<str> = ["", "a", " hello  ", "can't", "price: $12.50", "你好", "a\tb", " \n "]
+    for text in samples {
+        assert joined(pieces_of(gpt, text)?) == text
+        assert joined(pieces_of(qwen, text)?) == text
+    }
+}
+
+test "a pattern that exhausts the budget reports PatternBudget" {
+    let json = "{\"type\":\"Split\",\"pattern\":{\"Regex\":\"(a+)+$\"},\"behavior\":\"Isolated\",\"invert\":false}"
+    let pre = load_pre(json)?
+    let text = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaX"
+    match try { split_pre_tokenizers(pre.view_of(), text)? } {
+        .Ok(_) => { assert false }
+        .Err(e) => {
+            assert e is .PatternBudget { .. }
+            assert e.code() == "tokenize.pattern_budget"
+        }
+    }
+}
+
+test "a pattern longer than 4 KB is rejected" {
+    let pattern = std.text.repeat("a", 4097)
+    let json = "{\"type\":\"Split\",\"pattern\":{\"Regex\":\"$pattern\"},\"behavior\":\"Isolated\",\"invert\":false}"
+    let err = pre_err(json)
+    assert err is .Some(.BadTokenizer { .. })
+}
+
+test "unsupported pre-tokenizer kinds and flags are rejected" {
+    assert pre_err("{\"type\":\"Whitespace\"}") is .Some(.UnsupportedTokenizer { .. })
+    assert pre_err("{\"type\":\"Digits\",\"individual_digits\":false}") is .Some(.UnsupportedTokenizer { .. })
+    assert pre_err("{\"type\":\"Split\",\"pattern\":{\"Regex\":\"a\"},\"behavior\":\"Removed\",\"invert\":false}") is .Some(.UnsupportedTokenizer { .. })
+    assert pre_err("{\"type\":\"Split\",\"pattern\":{\"Regex\":\"a\"},\"behavior\":\"Isolated\",\"invert\":true}") is .Some(.UnsupportedTokenizer { .. })
+    assert pre_err("{\"type\":\"Split\",\"pattern\":{\"String\":\"a\"},\"behavior\":\"Isolated\",\"invert\":false}") is .Some(.UnsupportedTokenizer { .. })
+    assert pre_err("{\"type\":\"ByteLevel\",\"add_prefix_space\":true,\"use_regex\":true}") is .Some(.UnsupportedTokenizer { .. })
+}

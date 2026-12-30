@@ -100,3 +100,29 @@ pub fn LoadError.message(e: LoadError) -> str {
             "Tokenizer component ${bt.escape_name(component)} has unsupported value ${bt.escape_name(value)}.\n  Use a byte-level BPE tokenizer this loader supports."
     }
 }
+
+/// Why encoding or decoding failed.
+@derive(Show, Eq) pub enum TokenizeError {
+    /// The regex engine exhausted its step budget at byte `at`.
+    PatternBudget { at: u64 }
+    /// `id` is outside the tokenizer vocabulary.
+    UnknownId { id: u32 }
+}
+
+/// Stable code of `e`, of the form `tokenize.<variant>`.
+pub fn TokenizeError.code(e: TokenizeError) -> str {
+    match e {
+        .PatternBudget { .. } => "tokenize.pattern_budget"
+        .UnknownId { .. } => "tokenize.unknown_id"
+    }
+}
+
+/// One sentence that states what is wrong, then a remedy.
+pub fn TokenizeError.message(e: TokenizeError) -> str {
+    match e {
+        .PatternBudget { at } =>
+            "The pre-tokenizer pattern exhausted its step budget at byte ${at}.\n  Use a tokenizer whose patterns stay within the regex budget."
+        .UnknownId { id } =>
+            "Token id ${id} is outside the vocabulary.\n  Pass ids produced by this tokenizer."
+    }
+}
