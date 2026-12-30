@@ -1,0 +1,294 @@
+{
+  "schema": "bloodtorch.trace.v1",
+  "producer": {"name": "torch", "version": "2.16.0", "platform": "darwin-arm64"},
+  "cases": [
+    {
+      "op": "rms_norm",
+      "case": "1x1_1e-05_f32",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [1, 1], "bits": ["3eb01bfa"]},
+        {"name": "weight", "dtype": "f32", "shape": [1], "bits": ["3eceb4eb"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [1, 1], "bits": ["3eceb2ae"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "1x1_1e-05_f16",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [1, 1], "bits": ["befd121c"]},
+        {"name": "weight", "dtype": "f16", "shape": [1], "bits": ["3bfe"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [1, 1], "bits": ["bf7fbea8"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "1x1_1e-05_bf16",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [1, 1], "bits": ["3e209a2d"]},
+        {"name": "weight", "dtype": "bf16", "shape": [1], "bits": ["3f17"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [1, 1], "bits": ["3f16f825"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "1x1_1e-06_f32",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [1, 1], "bits": ["3f0e06fc"]},
+        {"name": "weight", "dtype": "f32", "shape": [1], "bits": ["3e6a5c6f"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [1, 1], "bits": ["3e6a5c54"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "1x1_1e-06_f16",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [1, 1], "bits": ["bd8f82fa"]},
+        {"name": "weight", "dtype": "f16", "shape": [1], "bits": ["2ee2"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [1, 1], "bits": ["bddc3a42"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "1x1_1e-06_bf16",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [1, 1], "bits": ["beec5451"]},
+        {"name": "weight", "dtype": "bf16", "shape": [1], "bits": ["3ed1"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [1, 1], "bits": ["bed0ffdf"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x16_1e-05_f32",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 16], "bits": ["3e9ec8a6", "bee23f8b", "bec3aaad", "3edae45e", "3f09d410", "3e166c98", "bf7c12b3", "3f5d2155", "3dd51854", "3f69555c", "be95aa43", "3f09bf04", "bebe7daf", "be3fd2e5", "3d9c32e2", "be0550ad", "3f5f1e5e", "3f1cb089", "3f0e31fc", "be831067", "bf3da620", "becb1d18", "3ee5f798", "bf793c05", "3ea45b6c", "3ea182ea", "bf159dd3", "bd8992d0", "bf089a98", "3f766bd1", "bf6e51eb", "3f6fc380"]},
+        {"name": "weight", "dtype": "f32", "shape": [16], "bits": ["3d679294", "beba8c69", "3eb437fa", "be83d647", "3f667eb7", "3e088e2f", "bf6d7025", "3f0ed6aa", "3f445727", "3ed9be84", "3e823193", "be022abf", "bec3509b", "3eec6a65", "3e595344", "3d88b119"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 16], "bits": ["3d0e8f7a", "3ea3a330", "be88b78d", "be5fc54b", "3f76572f", "3d1f47c9", "3fe80cef", "3f74ec3e", "3e2236d7", "3f44fbb9", "be1717f7", "be0b084d", "3e903ff8", "be2fd399", "3d039c86", "bc8d4e19", "3d9a070c", "beae469f", "3e98c9d1", "3dce0ad6", "bf825017", "bda55e64", "bf22c6c6", "bf544165", "3ec0663e", "3e51add9", "be6846b4", "3c558932", "3e9f135e", "3f2dac01", "be9a664a", "3dc3672a"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x16_1e-05_f16",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 16], "bits": ["3ee7ab37", "bf412661", "3da23caf", "3f76d61b", "3e9e99ca", "3f223840", "bdd127c2", "3ef8a73e", "3f2acffb", "3f2c0aa4", "3eff3bc8", "3ef18952", "3f7c40d4", "bf10ad92", "be5fa1f7", "3e1bfd82", "be0bb444", "3ea0be9c", "3f2de469", "bee6f4ec", "3e69984d", "3f25acf2", "3ee3baa8", "bf722c84", "3f55894c", "3f6765e7", "3ba73fa6", "3f5de2fd", "3ef8209c", "3f2e4fc1", "bf2c3b04", "3f011dd5"]},
+        {"name": "weight", "dtype": "f16", "shape": [16], "bits": ["300f", "ba04", "3a8b", "b82e", "3a9f", "3a12", "b5ec", "378c", "3b3c", "3127", "b99e", "b40b", "3a9e", "3b22", "33eb", "b8a7"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 16], "bits": ["3dce8027", "3f7f2f1a", "3de921f2", "bf6295bf", "3ee6a0ea", "3f5844af", "3d8802ff", "3ece1148", "3f87b24e", "3e42ad82", "bf1d6faf", "be5677a2", "3fb74c5b", "bf62a47f", "bdc271f7", "be1f628f", "bce72e70", "bec5218c", "3f67f302", "3ec4cb53", "3e9da710", "3f4d067a", "be897686", "bf3a4ba8", "3f9d76bb", "3e730dc9", "bbbf85b8", "beb6e1a4", "3f275c99", "3f7d7813", "be8b0167", "bef4eb23"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x16_1e-05_bf16",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 16], "bits": ["beaf7ce6", "bf2121ff", "bf508140", "be81ff41", "bf7ba73e", "3e948f59", "bf444ae0", "bf548f9b", "3f68fe34", "3ec079af", "bc89975a", "3eaea9a4", "bef9ae04", "bf592efe", "3ef13547", "3edf200a", "3f68a063", "bf2ea832", "bed822cb", "3f3367d7", "3f7df1af", "be9583d3", "be52f5cc", "bf7d0f5d", "be8af3a8", "3e0125d6", "be36036d", "becaa64a", "bd0e4228", "bec82702", "bd932f4a", "3ed6b077"]},
+        {"name": "weight", "dtype": "bf16", "shape": [16], "bits": ["3f47", "be97", "3e27", "bf26", "bf66", "3e4d", "be7f", "3e45", "3e91", "bf12", "3f13", "bf58", "bf5c", "bf6f", "be41", "be99"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 16], "bits": ["bede4bf7", "3e9ae123", "be5da61e", "3e895d51", "3fb837f2", "3dc1dc31", "3e9f4fb4", "be8546b5", "3ed70d56", "beb2e12d", "bc80bf85", "bef026fb", "3f2ed3c0", "3fa534ec", "be142ace", "be594e7b", "3fa77e4a", "3ebed805", "be029879", "bf578187", "bfd3533a", "bdddcbc3", "3dc2a31d", "beb45fd9", "be11cbeb", "be0871b6", "be419d14", "3f1e5fd0", "3d627902", "3f2d142b", "3ccd8ef3", "be6db17f"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x16_1e-06_f32",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 16], "bits": ["3f06a7c1", "bdd33d84", "bed0d31e", "3e51932b", "3ed96586", "3f7adcc1", "bf594ba0", "be2b1446", "3ee53325", "bdd1164b", "becb0a66", "bf770853", "3f6628b7", "bec02241", "3f765250", "3e1813c2", "3d48f9a9", "bf4fe514", "3f2a5d08", "3d8568cc", "bf14a619", "3e84c08f", "3eab6bef", "3f0cca6b", "3f54aec4", "be7d43c2", "bf5e590b", "3f14e36e", "3ec3998a", "3f7b9012", "3e986e77", "3f4283ab"]},
+        {"name": "weight", "dtype": "f32", "shape": [16], "bits": ["be605051", "3efa2bf2", "3e8f5671", "3f0c4988", "3f2aee73", "3f40e808", "beea0853", "bf1c8b55", "3f4dbdf7", "3e8cf840", "3e201de1", "3f4e7164", "3ee0527e", "bf645da4", "3e66bfde", "3f486520"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 16], "bits": ["be47c7c4", "bdaec43d", "be45fa35", "3e4275d2", "3ef5c7e7", "3fa009f3", "3f282dab", "3e3122ea", "3f1bf2c5", "bd42f393", "bdd706eb", "bfa8a784", "3f2abe4c", "3f111a87", "3ebbf819", "3e4991be", "bc9581b0", "bf2c7b64", "3ea1f7bf", "3d784570", "bf28877f", "3ea9db10", "be850bed", "bf122f62", "3f911dda", "bdecce4d", "be6c22b8", "3f4bdea9", "3e918366", "bfbe84fc", "3de94bcb", "3f814554"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x16_1e-06_f16",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 16], "bits": ["bf5105a7", "bec87ff8", "bf39306b", "beaf128c", "bf694f62", "3dd02ca5", "be44594d", "3e4a5f9e", "3dd37a1f", "be994bdf", "3e26bfba", "bf4ff56b", "bf743820", "3f07904e", "3f1af518", "3e8c57d3", "3f6f3e87", "befb6b47", "be79a64b", "3f2f0384", "bf54a099", "3f6d0b53", "be8b7466", "3e5818cc", "bedc669e", "bf357010", "be889cdb", "3f429de7", "bec629f6", "3f0fc060", "3e6f2e51", "be40ceae"]},
+        {"name": "weight", "dtype": "f16", "shape": [16], "bits": ["2b15", "b886", "bbcf", "3460", "3b56", "a1a8", "291e", "b8dc", "ba2a", "38ad", "2f5b", "3a96", "36d8", "bbbc", "349f", "396c"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 16], "bits": ["bda8fd8d", "3ecf12dc", "3fa51511", "be2ee10f", "bfc363b9", "bb066bd9", "bc656788", "be6087ed", "be14d043", "bea3a793", "3d0c04bf", "bf9c5a6b", "bf3ecdad", "bf6f6483", "3ea37e37", "3eadbbad", "3db9c4b6", "3ef96269", "3ed5bc3a", "3ea7e699", "bfab0528", "bc930124", "bc9c7ba1", "be66444f", "3f14f448", "bf3a07d4", "bd5c586c", "3f8c87cc", "be94b178", "bf73cdb5", "3df25e00", "be653b70"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x16_1e-06_bf16",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 16], "bits": ["bf420d2c", "bf0ce4f3", "bf2fc21f", "3f16f372", "3eb66fe6", "3f7465fd", "bf3a94b5", "3f4cdfce", "3f4920dc", "3e2a0996", "3f04d301", "beb28117", "3f1a99ba", "bf1b2af6", "3f5e2ac6", "3f6d8674", "bf016061", "3e63602f", "bd7cd7d9", "3e00d2bf", "bd87b4d7", "3d7d616b", "3ecb6b10", "beb62e9a", "3f4c5f04", "be98f686", "3f5f8b6c", "bd8b3956", "3f2d4acf", "3e005a46", "3f05e988", "3f77c49f"]},
+        {"name": "weight", "dtype": "bf16", "shape": [16], "bits": ["3e5c", "bf6d", "3f3c", "bd1a", "bf79", "3d6a", "3ef4", "be8c", "bef3", "bf20", "be87", "bf35", "bf25", "3ea7", "3f66", "bd37"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 16], "bits": ["be7715d2", "3f41435e", "bf3f3dad", "bd068b38", "bf037575", "3da57f5c", "bf03beb9", "bea6016b", "bf0d6f5a", "be1d75e6", "be4f8fed", "3ebaff34", "bf13a3aa", "be95fa2c", "3f93df21", "bd7b9347", "be644aa5", "bed81c16", "bdbea13e", "bc1f1ee8", "3e078361", "3bedc712", "3ec70cb9", "3e4c9258", "bf47299f", "3ec44c8e", "bef20d7a", "3dca1e25", "bf65565f", "3dabec33", "3f77092c", "bdb5d5d8"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x3x17_1e-05_f32",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 3, 17], "bits": ["3eb663b8", "3d4eb96c", "bf4016ed", "bf4aa47d", "3f00911e", "3f132928", "3de24295", "be86fd30", "3f57acfe", "bf0637d6", "be2db5fe", "3c836f55", "3e1394df", "be8a9c94", "3f701974", "3f49c116", "bf1a8483", "beae3de0", "3f2ea7cd", "be19b6e1", "3e299957", "3f44782e", "3f11beca", "bf53d4f6", "3ea08867", "3f52a992", "3f267c1c", "3f36e41b", "3e884a1b", "3efdb898", "bf707599", "3ec57c4c", "3f4460ea", "bf5562ba", "3e912df6", "3f7e8986", "beb580ad", "beb71f87", "bc126beb", "beebfb0e", "bf272151", "3f5ebac9", "bf7c0259", "bf45e5fd", "3f77f23d", "3ec3d038", "bdab91f9", "bed66885", "be9a094c", "bf6948e6", "be09654f", "3b4bf208", "beefded5", "bf0ddb38", "3f3d7139", "be0e4542", "bf5d613f", "3f380fb2", "3ed130a9", "3f45882c", "bf03c09a", "3f47927b", "bf401f77", "3ec2a567", "bf7b37b5", "bf19e2a6", "3f66f590", "3e20bd4f", "bef120e4", "3f19e894", "3ede4373", "be3c209f", "be289ded", "3ee20f1e", "bedb9818", "bf14ddba", "3f4a6ce0", "3f174345", "bd782237", "befd46a1", "3f4c21e7", "bf6639a3", "3ec4a427", "3eb11a3c", "bf05184f", "3f077f68", "bf38cc18", "3e8598c1", "bf74374b", "bf126a5b", "3f21e305", "3d9dc6b2", "3efee144", "bf6427ce", "3e895922", "be8447c7", "bf2b55d6", "bf693543", "bf71f208", "bd9263df", "be9b0d3b", "bed93667"]},
+        {"name": "weight", "dtype": "f32", "shape": [17], "bits": ["bf5c2ed5", "bdbf5280", "3f1a2602", "bf2fd3b9", "3edeee4f", "3ec68cb3", "3f7e1dab", "3f5b7eb6", "3f046687", "3f479bdd", "bf4a6b0e", "be3be73c", "bf23656d", "3f2d2c3e", "be833f12", "bf60790f", "3eda443a"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 3, 17], "bits": ["bf114339", "bc0f1020", "bf563632", "3f80e15b", "3ecf590d", "3ed360f6", "3e4ff976", "bed65991", "3f4e94d5", "bf41d111", "3e7e605c", "bbb2aad8", "be2e7387", "beada6e6", "bee3f872", "bfa3d0f2", "bef3fc7c", "3ef11710", "bdd1fc89", "be14e6a1", "be3b6484", "3f099e81", "3eb5d8f0", "bfa922e2", "3edd6d80", "3f2f466c", "3f50d51b", "bf68a3ff", "bda0ee63", "bf0242a3", "bf82d69e", "be22e121", "bf8a81c8", "bf125749", "beca14c5", "be19ee1a", "beb0df36", "3ecb8c24", "bbce5a84", "be94195a", "bf863e57", "3f9a875c", "bf52ee9e", "bf79b91e", "bf9ea3f0", "bde89a1a", "3db13923", "beeab96a", "3dff9c0d", "3fa585c1", "bdbd94fd", "bb8a06e7", "3d8d0fbf", "bf066d21", "bf4cc438", "bdc2f9e5", "bf071b0a", "3f8fc478", "3f0d2253", "3f20c6d7", "bf21abff", "bf7856ea", "3e5ded43", "bec38448", "bf85b84c", "3e7851cb", "bf9f5adc", "3dd7ad95", "3f441424", "bdd97fa0", "3efd1127", "3e7452ec", "be0ad35a", "3ea5c37a", "bf4e164a", "bf7159ca", "3f45f65c", "3f5f04a0", "3db97eda", "3e2fc337", "bf765de5", "bf933ddd", "be3ea125", "bf12d20c", "bed692eb", "bf41e637", "3de5c8f7", "3e85d7ce", "3f8b898f", "bed42340", "3ed0e6bb", "3e0249b0", "3f35cc7b", "bf4453da", "3eb22e8b", "3eae05c9", "3e513d16", "3f77a78b", "bf882738", "3cf9bdaf", "3ee23453", "be9a1085"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x3x17_1e-05_f16",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 3, 17], "bits": ["3e79f952", "be978669", "3e8fd2fe", "3f050011", "bed43045", "3f2f4b52", "bf14f72a", "3f616ccf", "3efe5a9a", "bf2fb07b", "3e700cb2", "3e968bb8", "3daf8d88", "bf0c265c", "bf562d5a", "3d9a0e78", "bcf8d7da", "3c9b228a", "3f229102", "3f07f3eb", "be029024", "3f7a3841", "3eb172b9", "3f6f604c", "becbf04f", "be0f486a", "bf710e6b", "3ef88dc7", "3ef1cf74", "3d1df326", "bf6d9909", "3e93370b", "bf0d91d1", "bf16f7f5", "be532218", "bf29bde6", "bea185a5", "bede9df9", "3f2563a0", "3d31fdb2", "bf3e0d4c", "beec7cd5", "3ed92503", "3f28bac4", "bf723005", "bee9276c", "beafd87f", "3f382ef2", "bf5b8f09", "3ec92fe6", "bf3ada1f", "3e2d5d25", "3f361ce9", "bf040669", "3e776750", "bf6c2e48", "bf05dcfe", "3cb10f03", "3e459b4c", "3e0e9a8a", "3f51fed2", "3e828772", "3d780346", "bf11457d", "3e2ef21d", "bec981a1", "be2b81be", "3ef19475", "3f65c0a2", "3ec0a896", "3f045d83", "3eedead6", "bf102a62", "3f021ee6", "3d3b3749", "3f2adb36", "be4e1a39", "3efd2a91", "3f1b400d", "3ed64504", "bf489cc3", "bf659af9", "bf5a75b6", "bd811028", "bf6ec928", "3f11300c", "be7d00a4", "bf17bcf8", "3f7aadc8", "3caece4c", "bf769338", "bee14169", "bf01a0c9", "be8162b4", "bf185d81", "bf245fb4", "befa3357", "3f62a738", "3df40ebd", "bda2a487", "bf06aba2", "bec638ce"]},
+        {"name": "weight", "dtype": "f16", "shape": [17], "bits": ["33c7", "304b", "ab56", "3667", "384d", "b151", "b559", "36a4", "bba4", "b75b", "3a33", "b920", "3b5a", "bbd6", "391c", "b567", "baea"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 3, 17], "bits": ["3df6b6af", "bda518d7", "bd05e45c", "3ed81de9", "bee79d68", "be6c8737", "3eca2f0a", "3f3df78f", "bf769f9c", "3f23fdfc", "3ebcd846", "bec3d236", "3e23c716", "3f8b5d31", "bf8adeb1", "bd533b5b", "3d5a561f", "3c016273", "3e15adc5", "bd55e6fd", "bdb34795", "3f66cd73", "bdca5498", "bf0945f6", "be913a5c", "3e6acc58", "3f3e2382", "3f253bdf", "bf04e543", "3d790a6e", "3fc7a713", "3ea1523c", "3ea407bc", "3f5fde25", "bdb0c757", "be1ce5ff", "3cff20fa", "be9970ba", "3f192741", "bc4bbee1", "3edad49b", "bea91136", "bf329da7", "bf059c86", "bfa1a221", "3f00a40c", "bf0b2c29", "bf9b6037", "bf718a73", "be6a0551", "3f8b152d", "3db8b029", "3e562deb", "3d84aa9b", "3e58f79a", "bf8b22f1", "3e42f745", "bc81b26b", "3e33bf04", "be953f81", "bf5393d0", "3eddadac", "bdae1b7b", "bf9249c1", "bebbc708", "bf0d0732", "3dfdd471", "bf64cb13", "3eb76c01", "3da9cc99", "bd4759f9", "3e9c5c13", "befe951f", "be0e0583", "bccd8a33", "3ee8eea7", "3ea1a604", "bebf2694", "3f459653", "bee17262", "bf9763d2", "3fb8af7a", "bf6527a2", "3d0f24f0", "3fa9792e", "3e7b1a9e", "bd71883f", "3d7789e2", "3f32737a", "3ca72f36", "3e91c1d4", "3e85eff0", "bebf6d03", "3edbd71b", "3ef9392f", "bf6299e7", "3f0e934e", "3fb94501", "be54a3f1", "bdb8cc06", "3ea1c9cc", "3f186307"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x3x17_1e-05_bf16",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 3, 17], "bits": ["3df4aed1", "3d4524d5", "3f468d22", "bdcf1a38", "beca07be", "3d04f009", "bd9fb8d9", "3ecfb286", "3f514c58", "3ca3c94f", "3eb66941", "3f3a8de5", "bf77ae0d", "3e8d0555", "bf70fca5", "3ecde4bb", "3e979fba", "bf1ec906", "bd974ecb", "3f51096f", "3f28c134", "bed55b85", "3e3a6bff", "3f7fb5cd", "be432cd9", "bf592d99", "bf55c544", "3ac43b18", "bf195f78", "bedf1160", "3f4ca573", "bee859fe", "bf6894d6", "bed8274d", "3f7aad81", "bf646656", "bf49edd0", "beefdbcc", "bc1f4d69", "3f56b3e6", "bf2be047", "3f4f05a7", "bc5aba98", "bf224740", "3e475d47", "be534657", "bf27a6f1", "3dcb1d76", "3f4b83d5", "bdbb2365", "bec602cd", "be177f8b", "bf7d4945", "3e829899", "bf3baa7d", "be45e9ac", "3f1d4162", "3f72d58a", "bf53a9e3", "3e20b56a", "3f73b02f", "3b95b3ef", "3e2ebbc6", "3eba1af9", "bec952af", "3ef5292f", "3ed93b36", "bf0826ec", "be7b8ee1", "bf4873cb", "3f233820", "3f08a753", "3ea800b0", "bf13120e", "be74a09a", "bf4ed2d0", "3f7ca4ec", "3f356f84", "3ec9cd07", "3f6149fc", "3dba6c43", "bdb4916d", "be691b3f", "3f13149e", "bf794faa", "bf622621", "3efedce0", "3f00cdaa", "3e8641fd", "3ef25410", "3e87c3bd", "bf0f2b4f", "be264d84", "3f44b003", "bf678f6e", "3f2b05d3", "3eff821b", "3edc8ca1", "3e3776f7", "3e274270", "bea013f4", "3f4b68a4"]},
+        {"name": "weight", "dtype": "bf16", "shape": [17], "bits": ["3ea6", "bf5f", "bedb", "3ef0", "bee1", "3f20", "be2f", "bf18", "3da6", "3f05", "be7c", "3eba", "bec8", "3f64", "3e8d", "3f66", "3f63"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 3, 17], "bits": ["3d9b66b9", "bda833b3", "bf265d38", "bdbe2b37", "3eadeab9", "3d22c1e6", "3cd5e1fd", "bef1928c", "3e04ed92", "3ca6afec", "be2fdf08", "3f04c212", "3f3d8613", "3ef6081a", "bf0200ec", "3f352e68", "3f03af60", "bea5ea3d", "3dd463c5", "bf101489", "3efef01d", "3e971656", "3e3bc079", "be8cd6d3", "3e3abd3e", "bde2ee07", "bf32f6eb", "ba1ba25e", "beb3916b", "3e8c697d", "3f92d9c9", "be4e3879", "bfa85c49", "bf1a6d86", "3f078073", "3fa5da31", "3f10001b", "bebb736e", "3be96df6", "3f5fb8d1", "3e43e2f3", "bf4ceec5", "baec76d0", "bf0c8f7a", "bda3983b", "bdffeca2", "3eda5e58", "3e16cc82", "3ebae1b0", "be0c27ea", "bf125d57", "bdac14c9", "3fc13e43", "be43b359", "bf1a17f6", "3e1859c2", "3f2c2a16", "be9163ef", "3f5c24f7", "3cb68b02", "3f5dc546", "bb011167", "3dde62bf", "be7eafdc", "bf1d0ac5", "3e6c87f1", "3f2af013", "bf537ab2", "be0659b6", "3f8fd103", "bee60163", "3ed30905", "be733b7d", "bf176a2e", "3d89bb75", "3f4a493e", "3e06ee34", "3f1b45f7", "be239cc7", "3f06d139", "bd6fe975", "be04747c", "bdd37e35", "3f59ac6e", "bfb61444", "bf0661c8", "bf4b723c", "bec9f2b3", "3e66af4f", "bec32ce7", "3e9b8413", "3e335f5d", "3e34f8d6", "3de9c039", "bf5c7cce", "be9a4625", "3eaa1ecc", "be9de5a6", "3e95bc5e", "3da8d755", "bf03cb6c", "3fa548ff"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x3x17_1e-06_f32",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 3, 17], "bits": ["bee7deb1", "bf7e14f0", "bf134cba", "bf0a69ef", "be66790f", "bd806a4f", "bf2ed910", "be430a59", "be51da9a", "bf2114b2", "bf07b770", "3ede3c62", "3e9c7af4", "bf63c534", "3f2e13b4", "3ecc1a27", "bec4df5f", "3d9535f1", "bf1d662f", "3f6ac4c2", "bdf0c74c", "bf11cbae", "bf1e1fe5", "bf0f3295", "3d97948e", "3ee26220", "3f636cf8", "bf3d2b5c", "3e8a84c5", "bf221340", "bf0d10b9", "bf62228e", "3f64f294", "bf399f3a", "3f727195", "beedaee4", "bcf6b1be", "3e8c5b97", "3f1da183", "3ef1ac1e", "be55a818", "3f32801e", "be0d1a72", "3dab0e08", "bf47f181", "3f6109cf", "3f43e807", "3ec6d83e", "be9b6f41", "bf5057d8", "bf3f40fe", "bf15bb20", "bf364ba0", "bbca83c9", "bebe915a", "bf2ef3ad", "bda21adf", "3ebf2443", "3f1f7b99", "3dadab34", "3d9656eb", "3f210230", "bedb697b", "3ed9cd2c", "3e0a179c", "bf2d9518", "3f7f5a69", "be92f27a", "3f0d4dfd", "3f774ad6", "bf30c823", "bdf66b5a", "be4659cf", "3f2ea4a9", "bf72da80", "3e8873c1", "bf1a3b75", "3f5388b5", "bf3694aa", "3f3a7f95", "3eed7f81", "3d2f0c88", "bf01db11", "3f1a19fa", "bf1461c3", "bf653b5a", "3f6f4f69", "bd58782a", "be617060", "3ecee2cb", "bf7fe533", "3f663fe2", "bd82df5f", "bf649fae", "bf6f7153", "3f76ea8f", "3f0b5ef4", "bc5bb1e4", "3df6dd00", "bf6675b6", "3e41f3b1", "3f18e9b9"]},
+        {"name": "weight", "dtype": "f32", "shape": [17], "bits": ["beefe507", "3f53143f", "3d24dc80", "bf04b8da", "be6976ac", "3f145beb", "3f4dbbb3", "3e718aa7", "bf1b4053", "3ef0abbb", "3f6fcd65", "bf10b513", "be0af02f", "3e57dd6b", "3e6ca9c1", "3f36f023", "bf375538"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 3, 17], "bits": ["3ec9b0e3", "bfc276e9", "bd301af0", "3f0538b0", "3dc319f9", "bd8a28f5", "bf826ec3", "bdaad1dd", "3e6c4474", "bf0c919c", "bf6c0396", "bee93701", "bd9daa05", "beb2477c", "3e95615d", "3f0762c5", "3f02df42", "bd5f1cd8", "bf4f1615", "3d713f4f", "3dc7304b", "3e54296f", "bf123937", "bf37a14c", "3ce43643", "bedb11f6", "3f2a9556", "bf8d6071", "be79e169", "3e0c5c0b", "be3dcde6", "bea6ca6f", "3f8287f1", "3f541db4", "bf42d987", "bf281415", "bb0840c9", "be79a2ee", "be7694a1", "3ef03c99", "be9342ef", "3e9071ae", "3e12c802", "3d89eb82", "bfa0a17b", "bf5a31fd", "be36605b", "3e0fcd46", "bdf67a24", "bf7f607b", "3f6aef89", "3f0b39a3", "bf9524ec", "ba016871", "3ec41193", "3e9e50bf", "bdba6f31", "3f186bd1", "3e954f94", "bdd10337", "3d8c3e4a", "3f95a762", "3ef6218f", "bdea9574", "3d671516", "be9f3a96", "3fb5103e", "3ed0d778", "bed6cadf", "3fa55fd0", "bd38abbe", "3dcf3bc8", "3d92b63b", "3f242ce1", "bf9e4aed", "3dd0d722", "3f17b92d", "3f214b07", "bf8ab6ca", "bf2b0128", "bdd115e1", "3c6f6ecb", "be42bafb", "3f32a11e", "3f2c5ee3", "3f1e5e19", "3f9178a4", "bb4d8ca0", "3e2c55b3", "be0b1914", "bf5aa9f7", "3f886b30", "bcb6123a", "3f4c6f9a", "bf25f503", "3faa84f8", "bee852da", "3b2fcf3d", "3d19770a", "be9d1239", "3e4c5c84", "bf2177b7"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x3x17_1e-06_f16",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 3, 17], "bits": ["bd9364e0", "bf3e03cc", "be89f375", "3f5a46e2", "3f1b8ae8", "bf268a90", "3f7f1f3e", "be37d2f0", "3f4769f7", "3f76aa75", "3f27c9f1", "3f1cf2f2", "bebf4481", "3ea556cf", "3f7d3af7", "bf3170c4", "3f228a0d", "3ed3ccac", "3f37db0b", "bf3e8d44", "3e79b92e", "3d6dc686", "3ebb69a3", "bf356d87", "bf39fb85", "3f7fccbb", "3f4d2631", "bf3cd818", "bf66c10c", "bdf5bad0", "3f6f1948", "bf71f1e5", "bf03c2e3", "3f07db1a", "bee1ee2d", "3f321e6d", "becf6d49", "3f3ddaea", "bf57abfc", "bf4e1550", "bf28b29a", "3eb39d09", "bf1d1207", "bf2afa7d", "bf77e4ea", "3f06232f", "bf2efd88", "bf3eb8e3", "bf27ebef", "3eeab990", "bf7f01e4", "3ef7ca23", "be326a07", "bf4944e0", "bf64e8ec", "3f189c43", "bf07fc60", "bdc04f4e", "3f6a4433", "3f65c3ec", "3f503b59", "be02a0bf", "3e979254", "3f1aa61a", "bef73594", "bea6a609", "bf127eb5", "3e094639", "be3f70a7", "3e3b0c4a", "3f26625b", "3ebc4b58", "bf5845ee", "3d9b6170", "3eebf316", "3f221a12", "3eaed529", "bebf9cec", "bf3ddcf4", "3f544740", "3ee33951", "bedf60c1", "bf66f85d", "3f4ed091", "3f7694bc", "3f2aeb07", "beeee812", "bf1080ac", "3e15af48", "3f5126f3", "bf1b8b56", "bf36b5b5", "bead8796", "be69b71d", "3f2a50a2", "3f78a7bb", "bef58e7b", "bf3c9cea", "3f505b33", "3f02dc71", "3ede22a9", "3e720954"]},
+        {"name": "weight", "dtype": "f16", "shape": [17], "bits": ["38d3", "a9e0", "b518", "3b2c", "3be6", "bbf3", "ba09", "2c8c", "33fc", "38d6", "3ac6", "3221", "3707", "3bc9", "35a9", "38d3", "b91c"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 3, 17], "bits": ["bd84c257", "3d506d2d", "3e033221", "3f9223be", "3f656044", "3f772cb1", "bf8fbc48", "bc9c0d9e", "3e94a2ce", "3f5eb6bd", "3f54313c", "3e3398d4", "be7af3a0", "3ef05367", "3f05ce06", "bf1fd27e", "bf1b0de0", "3ebca83b", "bd476fed", "3eb336cd", "3ea5578e", "3dad6158", "bf098914", "3f4a2b2c", "bd9c2321", "3ebc8d72", "3f372d68", "bf6c2ccd", "be829068", "bd9f6b48", "3fabd83b", "befcda17", "beeaba8a", "bf002a19", "bec6a1ed", "bd3eb4fb", "3e408db3", "3f7824de", "bf9b38d7", "3f95464c", "3f398b34", "3d14d55d", "be648d30", "bf16af6f", "bf990041", "3e15d2fa", "bee01b37", "bf874bf8", "bead36de", "3ece5d4b", "3f6d72cc", "3f000ea5", "3c60932b", "3edba759", "bfafdea7", "3f8120ad", "3f679a14", "3df8aa1f", "3de4376a", "3ec48694", "3f57c01e", "be3d91db", "3dc70868", "3ee8d79e", "bf4e2b98", "be4a1821", "bf176aa9", "be1645e4", "be3ea031", "bc62d21a", "beaeeed1", "3f0b5e18", "bfb04b0f", "bdfef166", "bf12f5c9", "3d9821fc", "3e10105d", "bebf42eb", "bf84b8b7", "3e86453b", "3ea4cad5", "bf33791d", "bf06eb7f", "3f4def5c", "bf8205cf", "3f2cde47", "3d1321b6", "3e9a5124", "3e6110f7", "3fad2ba4", "3f819cf2", "3f672e22", "bd256b6b", "bdc39d00", "3f2cad3d", "3fb08dc3", "be1dc34c", "bf0af11b", "3faa098c", "3e9b49da", "3ee0ab84", "be81a24c"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "2x3x17_1e-06_bf16",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 3, 17], "bits": ["3d74912d", "3e8bfbeb", "3d576130", "3e800f5a", "3ed5a24d", "3f1ac788", "3f3baffa", "3f75573e", "bf5bf40a", "3f648b9c", "3e99eb93", "3f70bf03", "3f0cbfb4", "be8851a9", "bf044d8a", "3f383cd7", "3edaa45e", "bedaf9a6", "3f60a87d", "3e1c8862", "3f1d9318", "bdd21a09", "bf5594b7", "be072903", "be06abd6", "bf0b9a9b", "3f1b1b3b", "becc92ba", "bf5976cf", "3e062f67", "3cdfd439", "3f3f728f", "3f5251e6", "3f69bfd9", "bf14c6b6", "bf130452", "be801e2a", "bf1e71dd", "3cb080d4", "bec3b4bc", "3f669b09", "bf3781e9", "beadbe09", "3efdfb48", "bf6976dc", "bf30f384", "3ec83200", "bf520fc6", "bf6898c6", "3f7b936e", "be92d239", "3d318daf", "bf17a9b6", "3f644bf2", "be9dac3e", "3f2a544f", "bead296d", "bf3c8a0a", "bf44f6ff", "be9a003e", "3f7ca2d7", "be787daf", "bf4e24e4", "3e111a4a", "3ec8df6e", "3e175bdd", "bf1e33a9", "be4b55cf", "3f4645d3", "3f5f4e19", "3e86e6d1", "3f71c3ac", "bf286e70", "3e547583", "3e47e486", "3f3db60e", "3f0a6a1d", "bf4cc0db", "bf1c1d5f", "3d4550e2", "3f7e36f5", "be22fa92", "bebf1809", "3f776ca5", "3f3a8388", "3effb124", "3e0b8a67", "3f1e15f1", "3f07a597", "3f75659f", "bc7cbd02", "3f589b97", "bcd340fd", "bc680d92", "3f0cdb74", "3e5abdef", "beb0d9af", "bf70372b", "bf55b6dd", "bea900a7", "bec1e91e", "bf155c02"]},
+        {"name": "weight", "dtype": "bf16", "shape": [17], "bits": ["beb6", "bf78", "bf28", "3eb8", "3f1a", "be6d", "3eee", "3f6b", "3efb", "3f71", "3d75", "3ec5", "3e64", "bde2", "3e01", "be80", "bbcb"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 3, 17], "bits": ["bd12759a", "bee47579", "bd6e1e22", "3e1b1034", "3ed88166", "be7166b3", "3f12fb06", "3fbdb539", "bf35a82c", "3fb53ba4", "3cf82a17", "3f1c0dae", "3e532eaa", "3d4abdd0", "bde0a128", "be9b30dd", "bb920abc", "3e861843", "bfbb76f5", "be30f751", "3ec31c29", "bdd9bbda", "3eaa50fc", "bdd878c9", "be54f84c", "beebcd3b", "3f7b8c7d", "bd28a3cf", "bf10251a", "3d4de15f", "bbaa3448", "3e2631a0", "beb52958", "bc1fa895", "3ea55bb8", "3f5ea8a9", "3e837198", "beb20a29", "3ca5fea9", "3e0da04c", "3f279607", "bf83ad86", "be8528b1", "3f3ae682", "bdaea753", "bed4e209", "3e0b5f95", "3e10f597", "be373ccf", "bec4a71b", "3b3603b1", "bce193c2", "3f834777", "bf85ddf4", "be4a854a", "3f371b61", "3e0f3d83", "bf1c9e5c", "bfa18e29", "be86ea5d", "3fd48247", "bcd47dcc", "bf0dbe3a", "3d66f16f", "bd9e7362", "3d084c81", "3e8d5b4a", "3b1011e6", "bed700ba", "bfa4fac2", "be870827", "3f0485c6", "bf1a8b63", "bd960110", "3e0dba32", "3f84d01e", "3eceff5b", "bf9300e8", "bd63e318", "3ce7998c", "3eacab5a", "3cdb74f8", "bd92dfdc", "bebcb220", "bbe196a0", "bea4472b", "be7453fb", "bf3b8263", "3eb0379f", "3f85685e", "3bd37389", "3f35fcd7", "bd2f4090", "bc4d9d17", "3f6fac03", "3cbd2fa0", "be75f9e7", "bec157a0", "3e2a80de", "bd99ec53", "3e2f3d5d", "3bd61123"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "64_1e-05_f32",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [64], "bits": ["becaaa2e", "bf3c7d0b", "bf325fcb", "be825bf4", "3f09ae24", "bc09ff99", "3f123473", "3f7bc65a", "3f57a7ff", "3f795585", "3f0eb070", "bec9fc51", "bf26023b", "3ed9b7f3", "bd1d3c03", "3e5b8906", "be85d67e", "bea56d8e", "3e43e15f", "be91e677", "be80eee6", "bdd8d6aa", "be1609e3", "be352606", "bddf6d6b", "3d73e009", "be39dc52", "bf0593c3", "3f6c0e8a", "bf27c0a4", "bf7cb96c", "bf0119e0", "bf044451", "bf015783", "be005061", "3ec723ea", "3f028584", "3f0ce92a", "bf6d1191", "3e882e55", "3f0017f8", "bf1798a5", "3f37d8fb", "bd657610", "bf2d7960", "3f06b265", "bf43fb0d", "3f067413", "bee47f1c", "3f638100", "be247d6c", "beabcc7d", "3d1311c5", "3f1ad435", "3f49f1e9", "bf0e9b65", "be7aeaa3", "bf000bd0", "be296397", "bf54adee", "3ea0f5f3", "3f70f723", "bf7e940f", "bf49f239"]},
+        {"name": "weight", "dtype": "f32", "shape": [64], "bits": ["bf0ca25b", "3f07a658", "3e964e32", "3f2d6dfe", "3df39a4a", "3ef35bb1", "3f5bf137", "be96d680", "bb84b62b", "3f38ed28", "bf037214", "be2423a0", "bf355fe8", "bf33e07c", "bf115ae6", "3e2ff477", "3f37baee", "bf201b33", "bf4d8492", "be124528", "3f58d966", "bf76ff20", "3f42be2e", "be01c2d8", "3e88cdd2", "bd7ab7a8", "3e6f149c", "3f3049df", "be75e20b", "3f57e73c", "bf74af25", "bf6fcf68", "bf6c159b", "bf5557e0", "3f1bb61d", "3f5ffed9", "bf7427f0", "bf0b2d6f", "be65707d", "beeee9d4", "bf24fde3", "bd9b4e48", "3e2c9de4", "bee318b1", "bec76e2e", "3f49aea6", "3f02a46e", "bf2154e2", "bf79ecd6", "3f659567", "bd5d3d11", "3eea5f27", "bd1e3d83", "3efa6440", "3f4a26e5", "3dd25b4c", "bf10bcd9", "bd66ca9f", "bf198114", "bf2791a8", "bebd6979", "3f4d7570", "3f66f794", "3e7df6d3"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [64], "bits": ["3ec8276d", "bf338e3b", "bebc476a", "be9ec456", "3deb8808", "bbebd6b7", "3f61d258", "bf055930", "bbc8fc6f", "3fa1e647", "bf03b6d0", "3de8d2f0", "3f53728e", "bf0982b1", "3d207fcc", "3d87a27c", "beacaf5b", "3eb9ffeb", "be8d5a68", "3d95de06", "bec45811", "3e3c0eeb", "be4d3111", "3d251288", "bd56a652", "bbd6b14e", "bd9c06a0", "bf255e36", "becbcd81", "bf7e5855", "3fd9210a", "3f596aa1", "3f5b498a", "3f41c825", "be0c4f6d", "3f1ca039", "bf5fcac5", "bf09b93c", "3ebefd0d", "be647b66", "bf146ada", "3da55663", "3e5edcaa", "3d36f8d5", "3ef2f3cd", "3f3ec640", "bf33cd0f", "bf18548e", "3f4884c1", "3fb765e9", "3c7f8fb4", "be8d6179", "bb236e57", "3f081fec", "3f8f57c4", "bdd2aa35", "3e7f09e5", "3d4f87bc", "3e369995", "3f7a45e8", "be561a56", "3fadd67d", "bfce75da", "beb4154b"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "64_1e-05_f16",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [64], "bits": ["bec80db8", "3e66036f", "bf0d49a2", "bf559e4c", "bf0e1a0f", "bf1e2e24", "3e925f68", "3f1f4bf1", "3f56e3ea", "bf71342f", "bede20ac", "bf4d0595", "3f06e3e0", "3f0cfdcf", "bf69b6c2", "3d36c63b", "3f4e03a1", "be5ffa9e", "3e3abb50", "be4550bf", "be375baf", "3f1063c2", "bf0d9d38", "3efaa224", "3d75533b", "bf0f26f4", "bf06bc6d", "bf6897be", "3e00f582", "3f0a2c10", "3f17c3f6", "bf64e53c", "3e28c6b0", "be94b0bf", "3e4ddc5a", "3d59f8a6", "3e0e73cb", "3eea901a", "bed9d10a", "bf7b4ed3", "3ef1f5e1", "3e1f23ff", "3e910272", "bf413339", "bea0cd94", "3f2f9ffc", "bf60a880", "bf4a89c5", "3f260c25", "bf5ce189", "bed59778", "3e9bb14d", "3ee143ae", "3f315b2f", "bf7282e5", "bf4b81c5", "beae946d", "3d1d41f8", "3f4b00c4", "bf293ef1", "be6e2137", "3e468b13", "3ede1881", "3f7859cc"]},
+        {"name": "weight", "dtype": "f16", "shape": [64], "bits": ["230c", "3441", "2d00", "ba21", "352f", "b4e5", "bae3", "3a1f", "39f9", "33ff", "b56d", "327e", "b60c", "b728", "3b91", "37c5", "b9e9", "35ff", "3ab6", "b72a", "b8a1", "abdd", "af5a", "bbb3", "b43f", "3b99", "37f1", "39ae", "34a6", "b04c", "ba74", "bb69", "a60f", "366a", "b6f6", "b714", "b53c", "30c8", "b1be", "bac7", "3522", "b806", "b845", "b5f9", "38af", "3bc4", "b4ba", "ba4d", "3837", "38f5", "385f", "38de", "36b6", "a192", "b8a7", "b543", "3244", "b8bf", "b149", "34b3", "baf4", "b9de", "3470", "b86e"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [64], "bits": ["bc1931df", "3dd4a742", "bd9988c5", "3f8e45e8", "bea016cd", "3ea843e9", "bedb1495", "3f53eae2", "3f8b78b5", "bed19624", "3e82f7df", "be90a42b", "beb145dd", "bedb4905", "bfc02a5c", "3d1a50eb", "bf844fb8", "be11f0db", "3e882d33", "3e199c59", "3e387694", "bd76c208", "3de243d8", "bf51b1c0", "bce26493", "bf6c6100", "bee88c40", "bf8f8e5f", "3d82489c", "be0108b7", "bf54d9ac", "3fb8512f", "bbde3c5c", "be4f4673", "be1bb824", "bd27a7e5", "bda20e60", "3df3be2d", "3e07ea67", "3fb91548", "3e86f56f", "be0b288e", "be868eb9", "3efac99e", "bea3aef4", "3f943490", "3ee6c7c6", "3f8aad26", "3f181b00", "bf6df6c6", "becae937", "3ea4b19a", "3ea446ec", "bc56b65d", "3f75354b", "3ee8b8e8", "bdedbba8", "bd2235ee", "be692e1a", "beacda29", "3eb3ed27", "be7d2c1f", "3e5631f7", "bf6f1837"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "64_1e-05_bf16",
+      "attrs": {"eps": 1e-05},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [64], "bits": ["befaf296", "3f1d2ae3", "bd5c2ed2", "3efd7a72", "3d485824", "bf37b843", "bd311692", "3e38e7fe", "3f02fe44", "bf130f84", "3e9d9248", "be3b9d19", "bf0bbfd3", "bf0c05dc", "bf3f4f4d", "bf4d23ba", "3ddda0fa", "bf22e080", "bf352ad8", "3f111888", "be923828", "3f7ad8b8", "bedf087d", "bd1e7b26", "3f0be6dc", "3f6d442b", "bf1dab15", "3f4b4147", "be1e96ad", "3f4b6251", "bf5c6b6d", "3f2318d2", "bc8b27bf", "3ed2761c", "3c4466ef", "bf490d9d", "beca2f47", "bd1edd4e", "3f40ecb1", "bf187b5c", "3ef2089e", "3ed87ad4", "bf7c0b27", "3f0e8c1a", "bf5d4bf2", "3f37a23e", "be9a4312", "bef0b7fd", "3ef9e39f", "3e56a2ee", "3ea27ed0", "bee49a78", "3f37e681", "be3394ac", "be90c6be", "bf068d44", "bf0afbdd", "bf3fc90f", "3eec713c", "3e7908fc", "bea522ee", "3f613801", "bf53c172", "beef7f1d"]},
+        {"name": "weight", "dtype": "bf16", "shape": [64], "bits": ["3f3c", "3f58", "be24", "3d24", "be88", "be77", "bf5a", "3d78", "bf78", "be24", "bf61", "bf54", "3ebb", "3f55", "bf53", "bf5b", "3f5e", "3f00", "bd3e", "bef7", "be9f", "3e93", "bedc", "be6b", "3f7b", "3f58", "3ef5", "bf3e", "3f28", "bf07", "3e6c", "bc18", "3ea8", "bf0e", "3f60", "bf7d", "3eef", "beab", "bf44", "bef2", "bf6e", "3e72", "3f06", "bf29", "3e1e", "3ea4", "bd2a", "3f18", "3c9c", "3f4e", "3f68", "beea", "bf5b", "3f43", "bf10", "3f28", "bd1a", "3f65", "bf37", "3f20", "3f7c", "3ee1", "bf77", "3eda"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [64], "bits": ["bf2546b0", "3f6ddb5e", "3c7d00e9", "3d11a189", "bcbee76e", "3e9ef8f6", "3d873e3e", "3ca0a59c", "bf639d48", "3e28fb4a", "bef86781", "3e8b5686", "beb719d4", "bf50f791", "3f8d69af", "3f9d6281", "3e2c5d5f", "bf121297", "3d712cdd", "befb1a3d", "3e22e47e", "3f012e09", "3eabe4ed", "3c82789b", "3f7608db", "3fb38a01", "bf075354", "bf874a1b", "be3aac29", "bf406023", "beb63c20", "bc2db20e", "bc23cc3d", "bed16455", "3c9a1f1c", "3fb23276", "bea948a5", "3cbe5625", "bf8477f3", "3f014581", "bf49cce4", "3e378720", "bf6ca2a5", "bf28ca0d", "be74faf4", "3ed301a1", "3cb7bdce", "bf002e42", "3c8890c8", "3e9ae559", "3f041173", "3ebb6632", "bf8d1705", "be755aaf", "3e9211c5", "bf1e6111", "3d15f689", "bf99dba8", "bf1794cd", "3e8b96aa", "bf11c8f2", "3f318610", "3fb73b5f", "beb6e79c"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "64_1e-06_f32",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [64], "bits": ["bf732518", "3f4d63cc", "3f0a8d0a", "3e11fbcd", "be8a3c21", "3e6e0906", "3dfb149f", "3ef71f9d", "bec69e34", "be3385af", "bf275eb3", "3ef45422", "bcbad522", "3f6b800f", "3f4181b1", "3ea90434", "3db26b7e", "3eb68555", "3dc17785", "bf399318", "3eaf654b", "3f1fbe66", "3e1dfd82", "3f1d29b9", "3e9df148", "bf7c6058", "bf4fd898", "3d9ba967", "bcdba080", "3f209d63", "bef463b9", "3dcc8517", "3f3b4958", "3e3a2110", "3e6b4e5f", "3e2c13e1", "bf7c6c39", "bed744a3", "bdec5981", "3ed1c1a4", "bf379f6a", "bebaef7c", "3f622675", "bf0ecacb", "3f2532ec", "3f455df0", "3dc7f777", "bc53df10", "3f258765", "3ea816df", "3f4790f3", "bf3ce411", "be6c4907", "3f6a2f37", "3f0fff9f", "3e3b8f55", "bf59c0b7", "bf50581a", "bf7737a0", "3f47e24d", "becb71ff", "bd660f5e", "bf292d69", "3f32869c"]},
+        {"name": "weight", "dtype": "f32", "shape": [64], "bits": ["3f1cc6e8", "bf542771", "3f3dc558", "bd8e698c", "bf592252", "be07dc57", "bf3643b8", "3f134132", "be4e0e54", "3f397f3f", "3f0ba690", "3ef7e727", "3f659d35", "beb4be10", "bf3575ce", "3f5a66b4", "3f1a3f13", "be0fc445", "bbab307b", "bf64a2b6", "3f55635f", "bed9443d", "be952f86", "bf44a188", "3da94fe9", "be8347b6", "be151acf", "beb484ae", "beedeb83", "3d9d9523", "bf5c101a", "3f33295d", "bf7f36d8", "3f019d4b", "be79b224", "3dd90fea", "bf3c6166", "bf552eb8", "3d532d4c", "3f4f819d", "beefd33a", "bf61c2b4", "3eecdee1", "3f780fdf", "bede7d61", "3f2b4758", "3f45e11d", "3c9cb175", "bf24ac7f", "bf2ff628", "bf07346d", "bf009cf6", "beb20835", "be853928", "3f6ed393", "3efaf2f9", "3f4e9f45", "3f5d485f", "be47001b", "bb6d727c", "bf61e9f0", "bf0ba44c", "be3088e1", "bf2a924a"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [64], "bits": ["bf847f80", "bf977543", "3f36c7f0", "bc908673", "3ed0a8c4", "bd60d0e3", "be1f10e3", "3efcf93b", "3e0e4123", "be677f7c", "bf227c12", "3ed28830", "bd151cb8", "bf13f312", "bf7419cd", "3f004e42", "3dbf50c9", "bdb66a79", "ba663cb8", "3f937a1e", "3f02179b", "bef145e5", "bda3d9e2", "bf56d464", "3d39e660", "3ee65302", "3e577081", "bd43577c", "3cb5a051", "3daff2d5", "3f3aef75", "3dfeb9bb", "bfa623c3", "3e27b5d7", "bdcc3954", "3d01d425", "3fa54846", "3f1f8311", "bc2d7c51", "3f174a18", "3f191149", "3f12b0c1", "3f3a322b", "bf763d27", "beff82c3", "3f6b0044", "3e098984", "b9e6c9e2", "bf3d7de5", "becd9cdb", "bf3b92c7", "3f28e24a", "3e123778", "bed8e2a3", "3f6f12f8", "3e239a06", "bf9c6342", "bfa03f51", "3eaaffdf", "bba4f887", "3f1fc118", "3d5f54af", "3e4f9e22", "bf53b086"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "64_1e-06_f16",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [64], "bits": ["3e1abccf", "3f3d78e2", "bf1380ce", "3f19a9dd", "3e6644e0", "3f4708bd", "3ef4f12a", "bf6d43b9", "bebfad9c", "3f4d29f3", "bf6c24b6", "bf73825c", "bf779e21", "3f4d25d4", "3d92386e", "3f621668", "3e76349e", "3eac9238", "bed37276", "bf0ce84e", "bdb57869", "3f15b235", "bf79695f", "3e0d54be", "3ec2c065", "bf32476a", "bebbc909", "be2d9e66", "3f2a74f5", "3efb33ea", "be92fe87", "3ef9d030", "3ecd97ea", "be4631f3", "3c13fe33", "be796800", "3d4eea32", "bf175ead", "bf20e18f", "3d959ffb", "bf5c8e4b", "bf0be5b3", "3f00e087", "bed6782f", "bee4bb7b", "3e2d4b36", "3f5aa8b7", "3ed2035a", "be65cc21", "3f28f6ee", "be41b01d", "3f053bb7", "3d2242b4", "be139c49", "3f421565", "beb6c9c0", "bf19e919", "3f1e1645", "3ba8e27e", "bd4ffcfb", "3f2c02a7", "bf01b7f8", "bdc0c5a8", "be9dfca4"]},
+        {"name": "weight", "dtype": "f16", "shape": [64], "bits": ["3369", "2595", "ba27", "3ac1", "294e", "3a00", "b960", "336b", "b50f", "b8b6", "b197", "b9b3", "b4dc", "b757", "b94f", "2894", "ac64", "3635", "b972", "3bb5", "2bd1", "b4c3", "373f", "ba84", "37c3", "a90f", "2e8e", "b8b9", "3a62", "32bf", "31f1", "b2d7", "b417", "ab6f", "b77d", "ba63", "b524", "a7b1", "bb10", "b82b", "3273", "3185", "3a4d", "3b20", "366f", "b782", "b9c7", "2c91", "316d", "a448", "babe", "3911", "b962", "3a05", "3a64", "b842", "376f", "39c4", "24d4", "30f0", "b8f7", "3476", "2e4c", "bb5f"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [64], "bits": ["3d85d791", "3cf6e8c3", "3f53db38", "3f7248cb", "3c8e9503", "3f8b6538", "bf19ad8a", "becd70ed", "3e625c78", "bf61a2bb", "3e9a145f", "3fa1fe98", "3f0c7405", "bf2fc2e2", "bdb53649", "3d71a320", "bcfc5ca2", "3e7a1077", "3f0665fe", "bf7d865f", "bc2591fd", "bea6686a", "bf52f485", "be56fa42", "3eb071d1", "3d528999", "bd8facf7", "3e3f6afa", "3f7dfedd", "3e45cf25", "bdcbe306", "be4772dd", "be444c3e", "3cabf932", "bc015b9c", "3eb9eea7", "bcf8513f", "3d07e604", "3f84a099", "bd9196bb", "bea60887", "be3443cb", "3f3d91ea", "bf325e85", "beabc578", "be17de2e", "bf9374fa", "3d5fe1f7", "bd9189c6", "bca8e00b", "3e986e4e", "3f1d9584", "bd4be6f2", "be4f6f0a", "3f90c717", "3eb5b0f4", "bf058c3d", "3f54c919", "393e5b58", "bc6fbe21", "bf475eb6", "be87176d", "bc8db09b", "3f07eea8"]}
+      ]
+    },
+    {
+      "op": "rms_norm",
+      "case": "64_1e-06_bf16",
+      "attrs": {"eps": 1e-06},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [64], "bits": ["3f25e5e1", "3f06d654", "3d6d7a4a", "be9d7349", "bf548140", "bef8c7b6", "be626914", "3dcc7a98", "3e30585c", "be8c6cfe", "bf4607b3", "3e16d8ad", "be08e31b", "bf10e903", "bf68bb45", "bf45be3f", "3e4545be", "3f43ddac", "3e70b29a", "3eeb820f", "bf693637", "be543fff", "bee22e3d", "bf72cba8", "3f40bbd1", "3f24c4c8", "bcdb7f41", "3f07e136", "bf46e028", "3e718281", "be3a08b3", "bedd7a0e", "beb5bf0a", "be391416", "3dd56c93", "3e94ab24", "3f456017", "3f329a14", "3f6b5722", "bf6252f5", "bf632666", "becceeb0", "bf3b611f", "3ebcc592", "bf44828b", "bf599d7e", "3f0e3f24", "bf2a608d", "be266e36", "bf153103", "bf7a91f0", "bf5a2a44", "bed63617", "bf655dae", "3f7f90ca", "bf718996", "bf451d7e", "bf4a3d5b", "3f4b15b8", "bf5e40e6", "3f486915", "3ef30f48", "3dc475bd", "bf6277fe"]},
+        {"name": "weight", "dtype": "bf16", "shape": [64], "bits": ["be3f", "bf18", "bf6c", "3e50", "bf7e", "bf27", "3ef8", "3e5e", "bf55", "3e3c", "bf3e", "3ddf", "bec6", "3f63", "3f0a", "bf1e", "be0f", "be8c", "bf62", "3f24", "bf7f", "bec9", "3f0c", "3f6a", "bd4e", "3f35", "3f50", "bef8", "3e22", "bf4b", "bf4a", "bea9", "3f4d", "be6e", "bf09", "bda9", "be93", "bf7d", "3e32", "3eda", "bf43", "bee4", "3e89", "be14", "bf7e", "bf54", "3f44", "bea6", "3f45", "bdf0", "bf71", "3ce4", "be53", "bf70", "3f4f", "3f05", "3f2f", "bf21", "bf1f", "3f00", "be8b", "3f31", "3f5c", "bf60"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [64], "bits": ["be45d2f2", "beffe910", "bdaef2bb", "bdcc7623", "3fa87dbe", "3f01b0a8", "be2f46af", "3d0db3b7", "be6a80ac", "bda4d1d9", "3f6ae746", "3cd2031a", "3da93665", "bf4d5dcc", "bf4882e4", "3f430ec5", "bd301e8c", "beab31f5", "bea9ce86", "3ef121b2", "3fb9a325", "3e052c74", "bec5b106", "bfb15997", "bd77df82", "3f3a30cd", "bd0e845a", "bed26215", "be492428", "be990a46", "3e6a9c64", "3e69adcb", "bee89b8a", "3d898061", "bdb68b61", "bd1cdbfb", "beb523e3", "bf8d0d77", "3e82c3cc", "bf1a03ba", "3f8a44a1", "3e91dac4", "bea0449f", "bdae6c3e", "3f9bcf21", "3f900328", "3f2e0fbd", "3eb092a9", "be4cb17f", "3ddf8ad5", "3fbc810d", "bd1b45c6", "3e0d174d", "3fabd613", "3fa5235a", "bf488eed", "bf575bde", "3f4b47ef", "bf499840", "bf319bb7", "beadea85", "3f064b98", "3e06eb1c", "3f9e5aca"]}
+      ]
+    }
+  ]
+}

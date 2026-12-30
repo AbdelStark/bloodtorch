@@ -3,7 +3,23 @@ name = "bloodtorch-tools"
 version = "0"
 description = "Development tools that produce and check fixtures. Never shipped."
 requires-python = ">=3.12"
-dependencies = ["jsonschema==4.26.0", "numpy==2.6.0"]
+dependencies = [
+    "jsonschema==4.26.0",
+    "numpy==2.6.0",
+    "safetensors==0.8.0",
+    "tokenizers==0.23.3",
+    "torch==2.16.0",
+    "transformers==5.27.1",
+]
 
 [tool.uv]
 package = false
+
+# The default Linux package of torch bundles CUDA libraries of several gigabytes.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

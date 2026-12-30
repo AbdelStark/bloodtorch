@@ -1,0 +1,105 @@
+{
+  "schema": "bloodtorch.trace.v1",
+  "producer": {"name": "torch", "version": "2.16.0", "platform": "darwin-arm64"},
+  "cases": [
+    {
+      "op": "embedding",
+      "case": "5x7_0_f32",
+      "attrs": {"ids": []},
+      "inputs": [
+        {"name": "weight", "dtype": "f32", "shape": [5, 7], "bits": ["bf1c36ed", "be9c7fe5", "bf07ce38", "bf5f6cb5", "3e389be1", "3f7ed640", "bd49ed59", "be3f5dbe", "3f3f5142", "bf08479e", "3e3a6f17", "3f2e3c24", "bf343f7a", "be772348", "bf72aa0e", "bf0da23a", "3eb33c7d", "3f4b3482", "3f660b96", "bea9ee6b", "3ef3263a", "bee32ea0", "3e907a57", "bdf721dd", "3d33c85a", "3f4d0664", "3e2e33fc", "3eae4801", "bd75aba8", "3f4c6470", "bf633148", "3eedfac7", "bf0f5895", "3f13e061", "bd450451"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [0, 7], "bits": []}
+      ]
+    },
+    {
+      "op": "embedding",
+      "case": "5x7_0_f16",
+      "attrs": {"ids": []},
+      "inputs": [
+        {"name": "weight", "dtype": "f16", "shape": [5, 7], "bits": ["a569", "3964", "b5e2", "387c", "b6e9", "b931", "b8be", "b8d8", "ad32", "3bee", "32bf", "b130", "3a05", "369a", "2c52", "2e97", "b569", "3223", "b3e8", "37ba", "ba59", "bb64", "3093", "bba3", "bbb0", "3827", "3993", "36fc", "b9f3", "33a3", "38f4", "3be8", "b89e", "afff", "37f8"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f16", "shape": [0, 7], "bits": []}
+      ]
+    },
+    {
+      "op": "embedding",
+      "case": "5x7_0_bf16",
+      "attrs": {"ids": []},
+      "inputs": [
+        {"name": "weight", "dtype": "bf16", "shape": [5, 7], "bits": ["bec7", "bf3d", "3f64", "bf02", "bef9", "3edd", "bf55", "be05", "bf23", "beb6", "3f37", "bca9", "3f0b", "3f1e", "3f12", "3eee", "be6f", "be17", "bf06", "bee9", "3ece", "bef8", "bee6", "3e84", "3e61", "bf1d", "bf03", "bf2c", "bedb", "3e97", "bf1c", "be06", "bf0b", "3f68", "beac"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "bf16", "shape": [0, 7], "bits": []}
+      ]
+    },
+    {
+      "op": "embedding",
+      "case": "5x7_1_f32",
+      "attrs": {"ids": [3]},
+      "inputs": [
+        {"name": "weight", "dtype": "f32", "shape": [5, 7], "bits": ["3f250324", "beff9fe2", "bf37a32a", "3f2451a6", "3e2d121c", "3f6ac19e", "be8dda7b", "3ebeca9e", "3f1c3908", "bf3f6ff2", "be92a025", "3f759c49", "3f001e13", "3e75901a", "bec46819", "bd0c2bad", "3f7aa7e5", "be9c1d0e", "3f34e383", "bcc08bbd", "befffd02", "3dbce436", "3dfbf4cc", "bf583340", "3f2b8e6d", "3f77e549", "3eaf82a5", "3f292b29", "3f5d2b32", "3e84cf47", "be4cba28", "3ef7a315", "bf38b399", "3efd0c85", "bed68a33"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [1, 7], "bits": ["3dbce436", "3dfbf4cc", "bf583340", "3f2b8e6d", "3f77e549", "3eaf82a5", "3f292b29"]}
+      ]
+    },
+    {
+      "op": "embedding",
+      "case": "5x7_1_f16",
+      "attrs": {"ids": [3]},
+      "inputs": [
+        {"name": "weight", "dtype": "f16", "shape": [5, 7], "bits": ["313d", "31e7", "2ee3", "3223", "af36", "a97d", "ac8b", "b7b2", "aea8", "b8df", "33b8", "ac28", "b565", "329e", "3b69", "bad4", "b885", "1638", "b725", "2dce", "ba40", "33a9", "b207", "3a74", "3781", "3920", "b2f9", "b5fc", "aa1a", "ba7b", "35a0", "3b93", "b422", "3333", "bbdb"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f16", "shape": [1, 7], "bits": ["33a9", "b207", "3a74", "3781", "3920", "b2f9", "b5fc"]}
+      ]
+    },
+    {
+      "op": "embedding",
+      "case": "5x7_1_bf16",
+      "attrs": {"ids": [3]},
+      "inputs": [
+        {"name": "weight", "dtype": "bf16", "shape": [5, 7], "bits": ["3f32", "befb", "bf1c", "3f25", "3efc", "bf00", "be48", "bf30", "3eaa", "bf4e", "bda7", "bf28", "bf04", "3eeb", "3f17", "be97", "bf67", "be5d", "3ed3", "bf60", "bf27", "be34", "3f4e", "bf71", "bef7", "bf5f", "3f13", "3f1a", "3f6d", "3f0a", "3edd", "3ed8", "be92", "3f3d", "3bf2"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "bf16", "shape": [1, 7], "bits": ["be34", "3f4e", "bf71", "bef7", "bf5f", "3f13", "3f1a"]}
+      ]
+    },
+    {
+      "op": "embedding",
+      "case": "5x7_4_f32",
+      "attrs": {"ids": [4, 0, 4, 2]},
+      "inputs": [
+        {"name": "weight", "dtype": "f32", "shape": [5, 7], "bits": ["bf1a09a7", "be35f225", "3ec85fa2", "be8d903f", "3f7df5cd", "3f0a0f84", "3daae90a", "bea22be0", "bf567f16", "3eaae533", "bee79f25", "3eca0b22", "bd784f45", "3f4235c8", "beafb577", "bf064b9e", "3eb94f2e", "be5c3fc3", "bd8a15de", "bf67c441", "bea08416", "3f63b411", "bed3c992", "3ef0246f", "3f6ce226", "be1c9008", "bf126e7b", "3e33017e", "3f08bf2d", "bf09d960", "bf2d2c8b", "3dfbfc1d", "bf6a3e6a", "bf125909", "3f01554c"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [4, 7], "bits": ["3f08bf2d", "bf09d960", "bf2d2c8b", "3dfbfc1d", "bf6a3e6a", "bf125909", "3f01554c", "bf1a09a7", "be35f225", "3ec85fa2", "be8d903f", "3f7df5cd", "3f0a0f84", "3daae90a", "3f08bf2d", "bf09d960", "bf2d2c8b", "3dfbfc1d", "bf6a3e6a", "bf125909", "3f01554c", "beafb577", "bf064b9e", "3eb94f2e", "be5c3fc3", "bd8a15de", "bf67c441", "bea08416"]}
+      ]
+    },
+    {
+      "op": "embedding",
+      "case": "5x7_4_f16",
+      "attrs": {"ids": [4, 0, 4, 2]},
+      "inputs": [
+        {"name": "weight", "dtype": "f16", "shape": [5, 7], "bits": ["2cb4", "39bc", "341f", "b96d", "3491", "3494", "aaad", "3451", "b82d", "bb29", "259a", "b596", "30e3", "2ced", "b55b", "3675", "ba7f", "3bc4", "b920", "bb39", "b43c", "3860", "b84c", "a610", "ab23", "38a8", "3ab1", "3089", "b929", "3954", "3692", "36c2", "339a", "bbe8", "bb3b"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f16", "shape": [4, 7], "bits": ["b929", "3954", "3692", "36c2", "339a", "bbe8", "bb3b", "2cb4", "39bc", "341f", "b96d", "3491", "3494", "aaad", "b929", "3954", "3692", "36c2", "339a", "bbe8", "bb3b", "b55b", "3675", "ba7f", "3bc4", "b920", "bb39", "b43c"]}
+      ]
+    },
+    {
+      "op": "embedding",
+      "case": "5x7_4_bf16",
+      "attrs": {"ids": [4, 0, 4, 2]},
+      "inputs": [
+        {"name": "weight", "dtype": "bf16", "shape": [5, 7], "bits": ["bf69", "3ea3", "3f6a", "3eb4", "3f80", "bf75", "bf6f", "3f11", "3f22", "3f2b", "beba", "bf5b", "3f31", "3eeb", "3e65", "3f22", "3e94", "3d85", "3f2d", "bf6b", "3dcc", "be0a", "3ecc", "beb1", "bf1d", "3edd", "3f2f", "3f39", "bf20", "bf01", "bf0d", "3dfb", "3e8c", "3f71", "bda7"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "bf16", "shape": [4, 7], "bits": ["bf20", "bf01", "bf0d", "3dfb", "3e8c", "3f71", "bda7", "bf69", "3ea3", "3f6a", "3eb4", "3f80", "bf75", "bf6f", "bf20", "bf01", "bf0d", "3dfb", "3e8c", "3f71", "bda7", "3e65", "3f22", "3e94", "3d85", "3f2d", "bf6b", "3dcc"]}
+      ]
+    }
+  ]
+}
