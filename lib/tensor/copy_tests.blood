@@ -1,0 +1,86 @@
+namespace bt
+
+// A tensor with distinct values of the given dtype: 0, 1, 2, and so on.
+priv fn counting(kind: DType, shape: [u64]) -> Tensor fails { TensorError } {
+    let values = to_vec(arange(Layout.contiguous(shape)?.numel())?)
+    let storage: Storage = match kind {
+        .F32 => .F32(move values)
+        .F16 => {
+            let v: Vec<f16> = []
+            for x in values { v.push(x.to_f16()) }
+            .F16(move v)
+        }
+        .Bf16 => {
+            let v: Vec<u16> = []
+            for x in values { v.push(f32_to_bf16(x)) }
+            .Bf16(move v)
+        }
+    }
+    from_storage(move storage, shape)?
+}
+
+test "reshape and contiguous follow the logical order of a transposed view" {
+    for kind in [DType.F32, .F16, .Bf16] {
+        let t = counting(kind, [2, 3])?
+        let v = t.as_view().transpose(0, 1)?
+        // torch.arange(6.).view(2, 3).T.reshape(2, 3)
+        let r = reshape(v, [2, 3])?
+        assert shape(r) == [2, 3] && dtype(r) == kind
+        assert to_vec(r) == [0.0, 3.0, 1.0, 4.0, 2.0, 5.0]
+        let c = contiguous(v)
+        assert shape(c) == [3, 2] && dtype(c) == kind && is_contiguous(c)
+        assert to_vec(c) == to_vec(v)
+        assert c.layout == Layout.contiguous([3, 2])?
+        // A contiguous view behind an offset.
+        assert to_vec(reshape(t.as_view().narrow(0, 1, 1)?, [3, 1])?) == [3.0, 4.0, 5.0]
+    }
+}
+
+test "reshape needs the same element count" {
+    let t = arange(6)?
+    assert (try reshape(t, [4])).err() == .Some(.NumelMismatch { op: "reshape", want: 4, got: 6 })
+    assert (try reshape(t, [1, 1, 1, 1, 1, 1, 6])).err() == .Some(.RankTooLarge { got: 7 })
+    assert shape(reshape(zeros([0, 3])?, [2, 0])?) == [2, 0]
+}
+
+test "cat joins along the first, middle, last, and a negative dimension" {
+    for kind in [DType.F32, .F16, .Bf16] {
+        let parts = [counting(kind, [1, 2, 2])?, counting(kind, [1, 2, 2])?]
+        let first = cat(parts, 0)?
+        assert shape(first) == [2, 2, 2] && dtype(first) == kind
+        assert to_vec(first) == [0.0, 1.0, 2.0, 3.0, 0.0, 1.0, 2.0, 3.0]
+        let middle = cat(parts, -2)?
+        assert shape(middle) == [1, 4, 2]
+        assert to_vec(middle) == [0.0, 1.0, 2.0, 3.0, 0.0, 1.0, 2.0, 3.0]
+        let last = cat(parts, -1)?
+        assert shape(last) == [1, 2, 4]
+        assert to_vec(last) == [0.0, 1.0, 0.0, 1.0, 2.0, 3.0, 2.0, 3.0]
+        assert to_vec(cat(parts, 2)?) == to_vec(last)
+    }
+}
+
+test "cat accepts unequal and zero sizes along its dimension" {
+    let parts = [counting(.F32, [2, 1])?, zeros([2, 0])?, counting(.F32, [2, 2])?]
+    let t = cat(parts, 1)?
+    assert shape(t) == [2, 3]
+    assert to_vec(t) == [0.0, 0.0, 1.0, 1.0, 2.0, 3.0]
+    assert shape(cat([zeros([0, 2])?, zeros([0, 3])?], 1)?) == [0, 5]
+}
+
+test "cat promotes mixed dtypes" {
+    let t = cat([counting(.F16, [2])?, counting(.Bf16, [2])?], 0)?
+    assert dtype(t) == .F32
+    assert to_vec(t) == [0.0, 1.0, 0.0, 1.0]
+    assert dtype(cat([counting(.Bf16, [2])?, counting(.F32, [2])?], 0)?) == .F32
+}
+
+test "cat refuses parts that do not fit" {
+    let shapes = (try cat([zeros([2, 3])?, zeros([3, 3])?], 1)).err()
+    assert shapes == .Some(.ShapeMismatch { op: "cat", lhs: [2, 3], rhs: [3, 3] })
+    let ranks = (try cat([zeros([2, 3])?, zeros([2])?], 0)).err()
+    assert ranks == .Some(.RankMismatch { op: "cat", want: 2, got: 1 })
+    assert (try cat([zeros([2])?], 1)).err() == .Some(.DimOutOfRange { op: "cat", dim: 1, rank: 1 })
+    assert (try cat([], 0)).err() == .Some(.NumelMismatch { op: "cat", want: 1, got: 0 })
+    let huge = [zeros([1 << 63, 0])?, zeros([1 << 63, 0])?]
+    assert (try cat(huge, 0)).err() == .Some(.SizeOverflow { op: "cat" })
+}

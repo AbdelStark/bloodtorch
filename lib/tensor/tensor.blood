@@ -1,8 +1,9 @@
 // Tensor, its borrowing form, constructors, and element access. See RFC-0003.
 namespace bt
 
-/// A tensor that owns its elements.
+/// A tensor that owns its elements, which are contiguous. Other orders exist only as a `TensorView`.
 pub struct Tensor {
+    // The layout starts at offset 0 and covers the whole storage.
     priv storage: Storage
     priv layout: Layout
     // Position on the tape, when an operation recorded this tensor.

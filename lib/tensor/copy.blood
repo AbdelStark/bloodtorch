@@ -1,0 +1,120 @@
+// Shape operations that copy elements. See RFC-0003, Shape operations.
+//
+// The dtype is kept. The result is not recorded for autograd.
+namespace bt
+
+/// The same elements, in row-major order, under another shape. PyTorch: `t.reshape(shape)`, which may
+/// share storage; this result always owns its elements. `TensorView.view` is the form without a copy.
+///
+/// Fails with `NumelMismatch` if the element counts differ.
+///
+/// `bt.reshape(bt.arange(6)?, [2, 3])?` has the rows `0 1 2` and `3 4 5`.
+pub fn reshape<A: AsView>(a: A, shape: [u64]) -> Tensor fails { TensorError } {
+    let v = a.as_view()
+    let layout = layout_contiguous("reshape", shape)?
+    let (want, got) = (layout.numel(), v.layout.numel())
+    if want != got { fail .NumelMismatch { op: "reshape", want, got } }
+    Tensor { storage: gather(v), layout, node: .None }
+}
+
+/// An owned copy in row-major order. PyTorch: `t.contiguous()`, which returns `t` itself when nothing
+/// has to move.
+///
+/// `bt.contiguous(t.as_view().transpose(0, 1)?)` is the transpose as a tensor.
+pub fn contiguous<A: AsView>(a: A) -> Tensor {
+    let v = a.as_view()
+    // The sizes come from a valid layout, so this cannot fail.
+    let layout = layout_restrided(v.layout)
+    Tensor { storage: gather(v), layout, node: .None }
+}
+
+/// Joins tensors along dimension `dim`. PyTorch: `torch.cat(parts, dim)`.
+///
+/// The parts may differ in size along `dim` only: other differences fail with `ShapeMismatch`, or with
+/// `RankMismatch`. Mixed dtypes are promoted. An empty list fails with `NumelMismatch`.
+///
+/// `bt.cat([bt.zeros([1, 2])?, bt.ones([3, 2])?], 0)?` has shape `[4, 2]`.
+pub fn cat(parts: [Tensor], dim: i64) -> Tensor fails { TensorError } {
+    if parts.is_empty() { fail .NumelMismatch { op: "cat", want: 1, got: 0 } }
+    let first = parts[0].layout
+    let axis = resolve_dim("cat", dim, first.rank)?
+    let shape = layout_dims(first)
+    let kind = storage_dtype(parts[0].storage)
+    for i in 1..parts.len() {
+        let l = parts[i].layout
+        if l.rank != first.rank { fail .RankMismatch { op: "cat", want: first.rank, got: l.rank } }
+        for d in 0..l.rank {
+            if d != axis && l.dims[d] != first.dims[d] {
+                fail .ShapeMismatch { op: "cat", lhs: layout_dims(first), rhs: layout_dims(l) }
+            }
+        }
+        shape[axis] = shape[axis].checked_add(l.dims[axis]) ?? fail .SizeOverflow { op: "cat" }
+        kind = promote(kind, storage_dtype(parts[i].storage))
+    }
+    let layout = layout_for("cat", shape)?
+    let n = layout.numel()
+
+    let storage: Storage = match kind {
+        .F32 => {
+            let out: Vec<f32> = Vec.with_capacity(n)
+            each_run(parts, axis, { part, from, to => for i in from..to { out.push(storage_at(part.storage, i)) } })
+            .F32(move out)
+        }
+        .F16 => {
+            let out: Vec<f16> = Vec.with_capacity(n)
+            each_run(parts, axis, { part, from, to => if part.storage is .F16(x) { push_all(mut out, x[from..to]) } })
+            .F16(move out)
+        }
+        .Bf16 => {
+            let out: Vec<u16> = Vec.with_capacity(n)
+            each_run(parts, axis, { part, from, to => if part.storage is .Bf16(x) { push_all(mut out, x[from..to]) } })
+            .Bf16(move out)
+        }
+    }
+    assert storage_len(storage) == n
+    Tensor { storage, layout, node: .None }
+}
+
+priv fn push_all<T: std.Copy>(mut out: Vec<T>, xs: [T]) { for x in xs { out.push(x) } }
+
+// Visits the runs of elements that make up the joined tensor, in order: for each index of the
+// dimensions before `axis`, one run of every part.
+priv fn each_run(parts: [Tensor], axis: u64, body: (Tensor, u64, u64) -> ()) {
+    let outer: u64 = 1
+    for d in 0..axis { outer = outer * parts[0].layout.dims[d] }
+    if outer == 0 { return }
+    for i in 0..outer {
+        for part in parts {
+            let run = part.layout.numel() / outer
+            body(part, i * run, (i + 1) * run)
+        }
+    }
+}
+
+// The elements of a view in row-major order.
+priv fn gather(v: TensorView) -> Storage {
+    let l = v.layout
+    let n = l.numel()
+    let (from, to) = (l.offset, l.offset + n)
+    let whole = layout_is_contiguous(l)
+    match v.storage {
+        .F32(x) => {
+            if whole { return .F32(x[from..to].to_vec()) }
+            let out: Vec<f32> = Vec.with_capacity(n)
+            layout_each(l, { at => out.push(x[at]) })
+            .F32(move out)
+        }
+        .F16(x) => {
+            if whole { return .F16(x[from..to].to_vec()) }
+            let out: Vec<f16> = Vec.with_capacity(n)
+            layout_each(l, { at => out.push(x[at]) })
+            .F16(move out)
+        }
+        .Bf16(x) => {
+            if whole { return .Bf16(x[from..to].to_vec()) }
+            let out: Vec<u16> = Vec.with_capacity(n)
+            layout_each(l, { at => out.push(x[at]) })
+            .Bf16(move out)
+        }
+    }
+}

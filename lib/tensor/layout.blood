@@ -26,18 +26,13 @@ priv fn layout_contiguous(op: str, shape: [u64]) -> Layout fails { TensorError }
     let rank = shape.len()
     if rank > MAX_RANK { fail .RankTooLarge { got: rank } }
     let l = Layout { dims: [1; 6], strides: [0; 6], rank, offset: 0 }
-    let stride: u64 = 1
     // Skipping zeros bounds the product of the sizes in every order, so no permutation can overflow.
     let bound: u64 = 1
     for i in 0..rank {
-        let axis = rank - 1 - i
-        let dim = shape[axis]
-        l.dims[axis] = dim
-        l.strides[axis] = stride
-        bound = bound.checked_mul(std.num.max(dim, 1)) ?? fail .SizeOverflow { op: op.clone() }
-        stride = stride * dim
+        l.dims[i] = shape[i]
+        bound = bound.checked_mul(std.num.max(shape[i], 1)) ?? fail .SizeOverflow { op: op.clone() }
     }
-    l
+    layout_restrided(l)
 }
 
 /// Number of elements. A scalar has one.
@@ -196,6 +191,20 @@ priv fn layout_expand(l: Layout, shape: [u64]) -> Layout {
             assert l.dims[i - lead] == shape[i]
             out.strides[i] = l.strides[i - lead]
         }
+    }
+    out
+}
+
+// The contiguous layout with the shape of `l`.
+priv fn layout_restrided(l: Layout) -> Layout {
+    let out = l
+    out.offset = 0
+    let stride: u64 = 1
+    let axis = l.rank
+    while axis > 0 {
+        axis -= 1
+        out.strides[axis] = stride
+        stride = stride * l.dims[axis]
     }
     out
 }
