@@ -123,3 +123,27 @@ Remedy: convert the tensor to F32, F16, or BF16.
 The same tensor name appears twice.
 
 Remedy: pass a checkpoint whose tensor names are unique.
+
+## load.missing_tensor
+
+A tensor named by the shard index is missing from its named shard.
+
+Remedy: pass a checkpoint whose index matches the shard files.
+
+## load.unexpected_tensor
+
+A shard holds a tensor that the index does not map to that shard.
+
+Remedy: pass a checkpoint whose index lists every shard tensor.
+
+## load.bad_index
+
+The shard index is not a valid `weight_map`.
+
+Remedy: pass a `model.safetensors.index.json` whose `weight_map` names bare shard files.
+
+## load.unsafe_path
+
+A shard name is not a bare file name.
+
+Remedy: use a file name with no directory separators.

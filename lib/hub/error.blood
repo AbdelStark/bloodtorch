@@ -18,6 +18,14 @@ namespace bt.hub
     UnsupportedDType { tensor: str, dtype: str }
     /// The same tensor name appears twice.
     DuplicateTensor { tensor: str }
+    /// A mapped tensor is missing from its named shard.
+    MissingTensor { tensor: str }
+    /// A shard holds a tensor that the index does not map to that shard.
+    UnexpectedTensor { tensor: str }
+    /// The shard index is not a valid `weight_map`.
+    BadIndex { detail: str }
+    /// A shard name is not a bare file name.
+    UnsafePath { path: str }
 }
 
 /// Stable code of `e`, of the form `load.<variant>`.
@@ -31,6 +39,10 @@ pub fn LoadError.code(e: LoadError) -> str {
         .BadOffsets { .. } => "load.bad_offsets"
         .UnsupportedDType { .. } => "load.unsupported_dtype"
         .DuplicateTensor { .. } => "load.duplicate_tensor"
+        .MissingTensor { .. } => "load.missing_tensor"
+        .UnexpectedTensor { .. } => "load.unexpected_tensor"
+        .BadIndex { .. } => "load.bad_index"
+        .UnsafePath { .. } => "load.unsafe_path"
     }
 }
 
@@ -53,5 +65,13 @@ pub fn LoadError.message(e: LoadError) -> str {
             "${bt.escape_name(tensor)} has dtype ${bt.escape_name(dtype)}, which is not F32, F16, or BF16.\n  Convert the tensor to F32, F16, or BF16."
         .DuplicateTensor { tensor } =>
             "${bt.escape_name(tensor)} appears more than once.\n  Pass a checkpoint whose tensor names are unique."
+        .MissingTensor { tensor } =>
+            "${bt.escape_name(tensor)} is missing from its named shard.\n  Pass a checkpoint whose index matches the shard files."
+        .UnexpectedTensor { tensor } =>
+            "${bt.escape_name(tensor)} is not mapped to the shard that holds it.\n  Pass a checkpoint whose index lists every shard tensor."
+        .BadIndex { detail } =>
+            "The shard index is invalid: ${bt.escape_name(detail)}.\n  Pass a model.safetensors.index.json whose weight_map names bare shard files."
+        .UnsafePath { path } =>
+            "${bt.escape_name(path)} is not a bare shard file name.\n  Use a file name with no directory separators."
     }
 }

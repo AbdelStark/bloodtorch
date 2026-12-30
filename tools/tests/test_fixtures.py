@@ -174,7 +174,7 @@ class Tree(unittest.TestCase):
             tensors = [key for key in document if key != "__metadata__"]
             self.assertEqual(len(tensors), count)
 
-    def test_corrupt_fixtures_cover_st1_to_st7(self):
+    def test_corrupt_fixtures_cover_st1_to_st7_and_st9(self):
         expected = {
             "st1-short.safetensors",
             "st2-not-object.safetensors",
@@ -183,6 +183,7 @@ class Tree(unittest.TestCase):
             "st5-dtype.safetensors",
             "st6-span.safetensors",
             "st7-gap.safetensors",
+            "st9-unsafe-path.json",
         }
         corrupt = fixtures.ROOT / "fixtures" / "corrupt"
         self.assertEqual({path.name for path in corrupt.iterdir() if path.is_file()}, expected)
@@ -194,6 +195,9 @@ class Tree(unittest.TestCase):
         for name in ("smollm2-135m-instruct.json", "qwen2.5-0.5b-instruct.json"):
             header = (fixtures.ROOT / "fixtures" / "headers" / name).read_text(encoding="utf-8")
             self.assertIn(header, embedded)
+        index = (corrupt / "st9-unsafe-path.json").read_text(encoding="utf-8")
+        shards = (fixtures.ROOT / "lib" / "hub" / "shards_tests.blood").read_text(encoding="utf-8")
+        self.assertIn(index.strip(), shards)
 
     def test_valid_tree(self):
         self.assertEqual(fixtures.check_tree(self.root), [])

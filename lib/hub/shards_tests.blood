@@ -1,0 +1,102 @@
+namespace bt.hub
+
+priv fn tensor_file(name: str) -> Vec<u8> {
+    pack("{\"$name\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4]}}", 4)
+}
+
+priv fn two_tensor_file() -> Vec<u8> {
+    pack(r#"{"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},"b":{"dtype":"F32","shape":[1],"data_offsets":[4,8]}}"#, 8)
+}
+
+priv fn index_of(map: str) -> Vec<u8> {
+    std.bytes.of_str("{\"weight_map\":$map}")
+}
+
+priv fn shards_of(move files: Map<str, Vec<u8>>) -> Vec<str> fails { LoadError } {
+    provide { bt.HubIO.Mem(move files) } { resolve_shards()? }
+}
+
+priv fn shards_err(move files: Map<str, Vec<u8>>) -> Option<LoadError> {
+    (try { shards_of(move files)? }).err()
+}
+
+test "a single safetensors file is the only shard" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors", tensor_file("w"))
+    assert shards_of(move files)? == ["model.safetensors"]
+}
+
+test "both files present: the single file is used" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors", tensor_file("w"))
+    files.insert("model.safetensors.index.json", index_of(r#"{"w":"../x"}"#))
+    files.insert("../x", tensor_file("w"))
+    assert shards_of(move files)? == ["model.safetensors"]
+}
+
+test "a sharded checkpoint lists each named shard once" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors.index.json", index_of(r#"{"a":"shard-1.safetensors","b":"shard-2.safetensors"}"#))
+    files.insert("shard-1.safetensors", tensor_file("a"))
+    files.insert("shard-2.safetensors", tensor_file("b"))
+    assert shards_of(move files)? == ["shard-1.safetensors", "shard-2.safetensors"]
+}
+
+test "ST-9: ../x, /etc/passwd, and a\\b give UnsafePath" {
+    let dotdot: Map<str, Vec<u8>> = Map.new()
+    dotdot.insert("model.safetensors.index.json", std.bytes.of_str(r#"{"weight_map":{"w":"../x"}}"#))
+    assert shards_err(move dotdot) == .Some(.UnsafePath { path: "../x" })
+    let absolute: Map<str, Vec<u8>> = Map.new()
+    absolute.insert("model.safetensors.index.json", std.bytes.of_str(r#"{"weight_map":{"w":"/etc/passwd"}}"#))
+    assert shards_err(move absolute) == .Some(.UnsafePath { path: "/etc/passwd" })
+    let slash: Map<str, Vec<u8>> = Map.new()
+    slash.insert("model.safetensors.index.json", std.bytes.of_str(r#"{"weight_map":{"w":"a\\b"}}"#))
+    assert shards_err(move slash) == .Some(.UnsafePath { path: "a\\b" })
+    let dot: Map<str, Vec<u8>> = Map.new()
+    dot.insert("model.safetensors.index.json", std.bytes.of_str(r#"{"weight_map":{"w":"."}}"#))
+    assert shards_err(move dot) == .Some(.UnsafePath { path: "." })
+    let dotdot_name: Map<str, Vec<u8>> = Map.new()
+    dotdot_name.insert("model.safetensors.index.json", std.bytes.of_str(r#"{"weight_map":{"w":".."}}"#))
+    assert shards_err(move dotdot_name) == .Some(.UnsafePath { path: ".." })
+}
+
+test "ST-9: a tensor mapped to the wrong shard is MissingTensor" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors.index.json", index_of(r#"{"a":"shard-1.safetensors","b":"shard-2.safetensors"}"#))
+    files.insert("shard-1.safetensors", tensor_file("b"))
+    files.insert("shard-2.safetensors", tensor_file("a"))
+    assert shards_err(move files) == .Some(.MissingTensor { tensor: "a" })
+}
+
+test "ST-9: a tensor absent from the map is UnexpectedTensor" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors.index.json", index_of(r#"{"a":"shard-1.safetensors"}"#))
+    files.insert("shard-1.safetensors", two_tensor_file())
+    assert shards_err(move files) == .Some(.UnexpectedTensor { tensor: "b" })
+}
+
+test "ST-4: the same tensor name in two shards is DuplicateTensor" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors.index.json", index_of(r#"{"a":"shard-1.safetensors","b":"shard-2.safetensors"}"#))
+    files.insert("shard-1.safetensors", tensor_file("a"))
+    files.insert("shard-2.safetensors", pack(r#"{"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},"b":{"dtype":"F32","shape":[1],"data_offsets":[4,8]}}"#, 8))
+    assert shards_err(move files) == .Some(.DuplicateTensor { tensor: "a" })
+}
+
+test "a missing index is NotFound" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    assert shards_err(move files) == .Some(.NotFound { file: "model.safetensors.index.json" })
+}
+
+test "an index without weight_map is BadIndex" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors.index.json", std.bytes.of_str("{}"))
+    let err = shards_err(move files)
+    assert err is .Some(.BadIndex { detail }) && detail == "index needs weight_map"
+}
+
+test "corrupt ST-9 index payload matches UnsafePath" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors.index.json", std.bytes.of_str(r#"{"weight_map":{"w":"../x"}}"#))
+    assert shards_err(move files) == .Some(.UnsafePath { path: "../x" })
+}
