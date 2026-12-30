@@ -1,0 +1,480 @@
+namespace bt.bench.parity
+
+priv const FIXTURE_LIMIT: u64 = 52428800
+priv const MAX_NEW_TOKENS: u64 = 64
+
+@derive(std.Json) priv struct LlmProducer { name: str, version: str, platform: str }
+@derive(std.Json) priv struct LlmSettings {
+    do_sample: bool
+    repetition_penalty: f64
+    max_new_tokens: u64
+    attn_implementation: str
+    dtype: str
+}
+@derive(std.Json) priv struct LlmPrompt {
+    case: str
+    category: str
+    text: str
+    input_ids: Vec<u32>
+    output_ids: Vec<u32>
+    gap: f64
+    admitted: bool
+}
+@derive(std.Json) priv struct LlmModel {
+    model: str
+    hidden_case: str
+    tensors: str
+    prompts: Vec<LlmPrompt>
+}
+@derive(std.Json) priv struct LlmSuite {
+    schema: str
+    producer: LlmProducer
+    settings: LlmSettings
+    min_gap: f64
+    models: Vec<LlmModel>
+}
+@derive(std.Json) priv struct LlmCacheFile { path: str, bytes: u64, sha256: str }
+@derive(std.Json) priv struct LlmPinned { repo: str, revision: str, license: str, files: Vec<LlmCacheFile> }
+@derive(std.Json) priv struct LlmModels { schema: str, models: Vec<LlmPinned> }
+
+priv struct Golden { name: str, shape: Vec<u64>, data: Vec<f32> }
+
+/// Compares checkpoint hidden states, logits, and greedy ids with the goldens in `fixtures/llm`.
+pub fn run_checkpoints(root: str, only: Option<str>, hidden: Tolerance, logit: Tolerance) -> Report
+    needs { bt.Device, bt.Autograd, std.sys.Fs }
+    fails { BadFixture }
+{
+    relative_budget(hidden, "T-HIDDEN")?
+    relative_budget(logit, "T-LOGIT")?
+    let suite = load_llm_suite(root)?
+    let report = Report { lines: [], passed: 0, failed: 0, pending: 0 }
+    for entry in suite.models {
+        let selected = model_selected(entry, only)
+        if !selected { continue }
+        let loaded = load_checkpoint(root, entry.model)?
+        if hidden_selected(entry, only) {
+            compare_hidden(root, entry, loaded, hidden, logit, mut report)?
+        }
+        for prompt in entry.prompts {
+            if !prompt_selected(entry.model, prompt.case, only) { continue }
+            compare_greedy(entry.model, prompt, loaded, mut report)
+        }
+    }
+    report
+}
+
+priv fn model_selected(entry: LlmModel, only: Option<str>) -> bool {
+    let .Some(wanted) = only else { return true }
+    if wanted == "tiny" { return false }
+    if wanted == entry.model || wanted == "hidden" { return true }
+    if wanted.starts_with("${entry.model}/") { return true }
+    for prompt in entry.prompts {
+        if wanted == prompt.case { return true }
+    }
+    false
+}
+
+priv fn hidden_selected(entry: LlmModel, only: Option<str>) -> bool {
+    let .Some(wanted) = only else { return true }
+    wanted == "hidden" || wanted == entry.model || wanted == "${entry.model}/hidden"
+}
+
+priv fn prompt_selected(model: str, case: str, only: Option<str>) -> bool {
+    let .Some(wanted) = only else { return true }
+    wanted == case || wanted == "$model/$case" || wanted == model
+}
+
+priv fn compare_hidden(
+    root: str,
+    entry: LlmModel,
+    model: bt.models.llama.Llama,
+    hidden: Tolerance,
+    logit: Tolerance,
+    mut report: Report
+) -> () needs { bt.Device, bt.Autograd, std.sys.Fs } fails { BadFixture } {
+    let prompt = hidden_prompt(entry)?
+    let goldens = load_goldens(root, entry.tensors)?
+    let probed = try { run_forward(model, prompt.input_ids.view_of())? } catch {
+        bt.models.llama.ModelError.TokenOutOfRange { .. }
+        | bt.models.llama.ModelError.PositionOutOfRange { .. }
+        | bt.models.llama.ModelError.CacheMismatch
+        | bt.models.llama.ModelError.NonFiniteLogits { .. } => {
+            fail_case(mut report, "${entry.model}/hidden", "the model rejected the tokens")
+            return
+        }
+        bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+        | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+        | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+        | bt.TensorError.SizeOverflow { .. } => {
+            fail_case(mut report, "${entry.model}/hidden", "the model failed")
+            return
+        }
+    }
+    if probed.len() != goldens.len() {
+        fail_case(mut report, "${entry.model}/hidden", "it has ${probed.len()} outputs instead of ${goldens.len()}")
+        return
+    }
+    let problem: Option<str> = .None
+    for probe in probed {
+        let expected = golden_named(goldens, probe.name)?
+        if probe.shape != expected.shape {
+            fail_case(mut report, "${entry.model}/hidden", "output ${expected.name} has another shape or dtype")
+            return
+        }
+        let budget = if expected.name == "logits" {
+            relative_budget(logit, "T-LOGIT")?
+        } else {
+            relative_budget(hidden, "T-HIDDEN")?
+        }
+        let worst = largest_error(probe.data, expected.data, .Absolute(0.0))
+        let scale = max_abs(expected.data)
+        let limit = budget * scale
+        let line = "${entry.model}/hidden ${expected.name}: max error ${worst.error}"
+        if !probe.data.is_empty() {
+            line.push(" at ${worst.at}, got ${bits(probe.data[worst.at])}, want ${bits(expected.data[worst.at])}")
+        }
+        line.push(", limit $limit")
+        report.lines.push("        $line")
+        if !(worst.error <= limit) { problem = .Some("output ${expected.name} is out of tolerance") }
+    }
+    finish_case(mut report, "${entry.model}/hidden", problem)
+}
+
+priv fn compare_greedy(model_name: str, prompt: LlmPrompt, model: bt.models.llama.Llama, mut report: Report)
+    needs { bt.Device }
+{
+    let name = "$model_name/${prompt.case}"
+    let got = try { run_greedy(model, prompt.input_ids.view_of())? } catch {
+        bt.models.GenerateError.EmptyPrompt | bt.models.GenerateError.ContextOverflow { .. }
+        | bt.models.GenerateError.BadSampling { .. } => {
+            fail_case(mut report, name, "the session rejected the prompt")
+            return
+        }
+        bt.models.llama.ModelError.TokenOutOfRange { .. }
+        | bt.models.llama.ModelError.PositionOutOfRange { .. }
+        | bt.models.llama.ModelError.CacheMismatch
+        | bt.models.llama.ModelError.NonFiniteLogits { .. } => {
+            fail_case(mut report, name, "the model rejected the tokens")
+            return
+        }
+        bt.CacheError.Full { .. } | bt.CacheError.TooLarge => {
+            fail_case(mut report, name, "the cache rejected the prompt")
+            return
+        }
+    }
+    report.lines.push("        $name: ${got.len()} ids")
+    if got.len() != prompt.output_ids.len() {
+        fail_case(mut report, name, "it has ${got.len()} ids instead of ${prompt.output_ids.len()}")
+        return
+    }
+    for i in 0..got.len() {
+        if got[i] != prompt.output_ids[i] {
+            fail_case(mut report, name, "differs at $i, got ${got[i]}, want ${prompt.output_ids[i]}")
+            return
+        }
+    }
+    finish_case(mut report, name, .None)
+}
+
+priv fn run_forward(model: bt.models.llama.Llama, ids: [u32]) -> Vec<bt.Probed>
+    needs { bt.Device, bt.Autograd }
+    fails { bt.models.llama.ModelError, bt.TensorError }
+{
+    provide { bt.Probe.Collect } {
+        model.forward(ids)?
+        bt.ProbeLog.take()
+    }
+}
+
+priv fn run_greedy(model: bt.models.llama.Llama, ids: [u32]) -> Vec<u32>
+    needs { bt.Device }
+    fails { bt.models.GenerateError, bt.models.llama.ModelError, bt.CacheError }
+{
+    provide { bt.Probe.Off, bt.Rng.Replay(1) } {
+        let max_seq = ids.len() + MAX_NEW_TOKENS
+        let session = bt.models.Session.open(model, ids, bt.models.GenerateOptions {
+            max_new_tokens: MAX_NEW_TOKENS,
+            sampling: .Greedy
+        }, max_seq)?
+        let out: Vec<u32> = []
+        let model_fail: Option<bt.models.llama.ModelError> = .None
+        let cache_fail: Option<bt.CacheError> = .None
+        try {
+            loop {
+                match session.next(model)? {
+                    .Token(id) => out.push(id)
+                    .Done(_) => break
+                }
+            }
+            ()
+        } catch {
+            bt.models.llama.ModelError.TokenOutOfRange { id, vocab } => {
+                model_fail = .Some(.TokenOutOfRange { id, vocab })
+            }
+            bt.models.llama.ModelError.PositionOutOfRange { position, max } => {
+                model_fail = .Some(.PositionOutOfRange { position, max })
+            }
+            bt.models.llama.ModelError.CacheMismatch => { model_fail = .Some(.CacheMismatch) }
+            bt.models.llama.ModelError.NonFiniteLogits { position } => {
+                model_fail = .Some(.NonFiniteLogits { position })
+            }
+            bt.CacheError.Full { max_seq: full } => { cache_fail = .Some(.Full { max_seq: full }) }
+            bt.CacheError.TooLarge => { cache_fail = .Some(.TooLarge) }
+        }
+        session.close()
+        if model_fail is .Some(e) { fail e }
+        if cache_fail is .Some(e) { fail e }
+        out
+    }
+}
+
+priv fn load_checkpoint(root: str, directory: str) -> bt.models.llama.Llama
+    needs { std.sys.Fs }
+    fails { BadFixture }
+{
+    let repo = if directory == "smollm2-135m-instruct" {
+        "HuggingFaceTB/SmolLM2-135M-Instruct"
+    } else if directory == "qwen2.5-0.5b-instruct" {
+        "Qwen/Qwen2.5-0.5B-Instruct"
+    } else {
+        fail BadFixture { path: "llm/suite.json", reason: "unknown model $directory" }
+    }
+    let models = document_models(root)?
+    let pinned = pinned_model(models, repo)?
+    let cache = ".cache/models/$directory"
+    provide { bt.host.HubDir(bt.host.ModelRoot.at(cache)) } {
+        for file in pinned.files {
+            check_cached(cache, file)?
+        }
+        try { bt.models.llama.Llama.load()? } catch {
+            bt.hub.LoadError.NotFound { file } => {
+                fail BadFixture { path: "$cache/$file", reason: "not found; download the pinned checkpoint" }
+            }
+            bt.hub.LoadError.Io { file, detail } => {
+                fail BadFixture { path: "$cache/$file", reason: detail }
+            }
+            bt.hub.LoadError.ShortRead { file, .. } => {
+                fail BadFixture { path: "$cache/$file", reason: "short read" }
+            }
+            bt.hub.LoadError.HeaderTooLarge { .. } | bt.hub.LoadError.BadHeader { .. }
+            | bt.hub.LoadError.BadOffsets { .. } | bt.hub.LoadError.UnsupportedDType { .. }
+            | bt.hub.LoadError.DuplicateTensor { .. } | bt.hub.LoadError.MissingTensor { .. }
+            | bt.hub.LoadError.UnexpectedTensor { .. } | bt.hub.LoadError.BadIndex { .. }
+            | bt.hub.LoadError.UnsafePath { .. } | bt.hub.LoadError.ShapeMismatch { .. }
+            | bt.hub.LoadError.BadConfig { .. } | bt.hub.LoadError.UnsupportedConfig { .. }
+            | bt.hub.LoadError.BadTokenizer { .. } | bt.hub.LoadError.UnsupportedTokenizer { .. } => {
+                fail BadFixture { path: "$cache/model.safetensors", reason: "the checkpoint is not supported" }
+            }
+            bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+            | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.SizeOverflow { .. } => {
+                fail BadFixture { path: "$cache/model.safetensors", reason: "a weight does not match the model" }
+            }
+        }
+    }
+}
+
+priv fn check_cached(cache: str, file: LlmCacheFile) -> () needs { bt.HubIO } fails { BadFixture } {
+    let size = try { bt.HubIO.size(file.path)? } catch {
+        bt.hub.LoadError.NotFound { .. } => {
+            fail BadFixture { path: "$cache/${file.path}", reason: "not found; download the pinned checkpoint" }
+        }
+        bt.hub.LoadError.Io { detail, .. } => {
+            fail BadFixture { path: "$cache/${file.path}", reason: detail }
+        }
+        bt.hub.LoadError.ShortRead { .. } | bt.hub.LoadError.HeaderTooLarge { .. }
+        | bt.hub.LoadError.BadHeader { .. } | bt.hub.LoadError.BadOffsets { .. }
+        | bt.hub.LoadError.UnsupportedDType { .. } | bt.hub.LoadError.DuplicateTensor { .. }
+        | bt.hub.LoadError.MissingTensor { .. } | bt.hub.LoadError.UnexpectedTensor { .. }
+        | bt.hub.LoadError.BadIndex { .. } | bt.hub.LoadError.UnsafePath { .. }
+        | bt.hub.LoadError.ShapeMismatch { .. } | bt.hub.LoadError.BadConfig { .. }
+        | bt.hub.LoadError.UnsupportedConfig { .. } | bt.hub.LoadError.BadTokenizer { .. }
+        | bt.hub.LoadError.UnsupportedTokenizer { .. } => {
+            fail BadFixture { path: "$cache/${file.path}", reason: "could not read the cached file" }
+        }
+    }
+    let digest = try { bt.hub.sha256(file.path)? } catch {
+        bt.hub.LoadError.NotFound { .. } => {
+            fail BadFixture { path: "$cache/${file.path}", reason: "not found; download the pinned checkpoint" }
+        }
+        bt.hub.LoadError.Io { detail, .. } => {
+            fail BadFixture { path: "$cache/${file.path}", reason: detail }
+        }
+        bt.hub.LoadError.ShortRead { .. } | bt.hub.LoadError.HeaderTooLarge { .. }
+        | bt.hub.LoadError.BadHeader { .. } | bt.hub.LoadError.BadOffsets { .. }
+        | bt.hub.LoadError.UnsupportedDType { .. } | bt.hub.LoadError.DuplicateTensor { .. }
+        | bt.hub.LoadError.MissingTensor { .. } | bt.hub.LoadError.UnexpectedTensor { .. }
+        | bt.hub.LoadError.BadIndex { .. } | bt.hub.LoadError.UnsafePath { .. }
+        | bt.hub.LoadError.ShapeMismatch { .. } | bt.hub.LoadError.BadConfig { .. }
+        | bt.hub.LoadError.UnsupportedConfig { .. } | bt.hub.LoadError.BadTokenizer { .. }
+        | bt.hub.LoadError.UnsupportedTokenizer { .. } => {
+            fail BadFixture { path: "$cache/${file.path}", reason: "could not read the cached file" }
+        }
+    }
+    if size != file.bytes || std.enc.hex_str(digest) != file.sha256 {
+        fail BadFixture { path: "$cache/${file.path}", reason: "differs from its digest in models.json" }
+    }
+}
+
+priv fn load_llm_suite(root: str) -> LlmSuite needs { std.sys.Fs } fails { BadFixture } {
+    let path = "llm/suite.json"
+    let text = listed_llm_text(root, path)?
+    let suite = try { std.json.decode<LlmSuite>(text)? } catch {
+        std.json.Bad { .. } => fail BadFixture { path: path.clone(), reason: "not a valid bloodtorch.llm.v1 document" }
+    }
+    let complete = std.json.encode(suite) == (try { std.json.Value.parse(text)? } catch {
+        std.json.Bad { .. } => fail BadFixture { path: path.clone(), reason: "not a valid bloodtorch.llm.v1 document" }
+    }).encode()
+    if suite.schema != "bloodtorch.llm.v1" || !complete {
+        fail BadFixture { path: path.clone(), reason: "not a valid bloodtorch.llm.v1 document" }
+    }
+    if suite.models.len() != 2 || suite.settings.max_new_tokens != MAX_NEW_TOKENS {
+        fail BadFixture { path: path.clone(), reason: "not a valid bloodtorch.llm.v1 document" }
+    }
+    suite
+}
+
+priv fn load_goldens(root: str, name: str) -> Vec<Golden> needs { std.sys.Fs } fails { BadFixture } {
+    let path = "llm/$name"
+    let bytes = listed_bytes(root, path)?
+    let header = try { bt.hub.parse_safetensors(path, bytes.view_of())? } catch {
+        bt.hub.LoadError.NotFound { .. } | bt.hub.LoadError.Io { .. } | bt.hub.LoadError.ShortRead { .. }
+        | bt.hub.LoadError.HeaderTooLarge { .. } | bt.hub.LoadError.BadHeader { .. }
+        | bt.hub.LoadError.BadOffsets { .. } | bt.hub.LoadError.UnsupportedDType { .. }
+        | bt.hub.LoadError.DuplicateTensor { .. } | bt.hub.LoadError.MissingTensor { .. }
+        | bt.hub.LoadError.UnexpectedTensor { .. } | bt.hub.LoadError.BadIndex { .. }
+        | bt.hub.LoadError.UnsafePath { .. } | bt.hub.LoadError.ShapeMismatch { .. }
+        | bt.hub.LoadError.BadConfig { .. } | bt.hub.LoadError.UnsupportedConfig { .. }
+        | bt.hub.LoadError.BadTokenizer { .. } | bt.hub.LoadError.UnsupportedTokenizer { .. } => {
+            fail BadFixture { path: path.clone(), reason: "not a valid safetensors file" }
+        }
+    }
+    let goldens: Vec<Golden> = []
+    for info in header.tensors {
+        goldens.push(Golden {
+            name: info.name.clone(),
+            shape: info.shape.clone(),
+            data: decode_f32(path, bytes.view_of(), header.data_start, info)?
+        })
+    }
+    goldens
+}
+
+priv fn decode_f32(path: str, bytes: [u8], data_start: u64, info: bt.hub.TensorInfo) -> Vec<f32> fails { BadFixture } {
+    if info.dtype != .F32 {
+        fail BadFixture { path: path.clone(), reason: "tensor ${info.name} is not f32" }
+    }
+    let start = data_start + info.begin
+    let nbytes = info.end - info.begin
+    if nbytes % 4 != 0 || start + nbytes > bytes.len() {
+        fail BadFixture { path: path.clone(), reason: "tensor ${info.name} is truncated" }
+    }
+    let out: Vec<f32> = Vec.with_capacity(nbytes / 4)
+    let i: u64 = 0
+    while i < nbytes {
+        let at = start + i
+        let bits = bytes[at].to_u32()
+            | (bytes[at + 1].to_u32() << 8)
+            | (bytes[at + 2].to_u32() << 16)
+            | (bytes[at + 3].to_u32() << 24)
+        out.push(std.f32.from_bits(bits))
+        i += 4
+    }
+    out
+}
+
+priv fn golden_named(goldens: Vec<Golden>, name: str) -> Golden fails { BadFixture } {
+    for golden in goldens {
+        if golden.name == name { return golden.clone() }
+    }
+    fail BadFixture { path: "llm/suite.json", reason: "no golden tensor $name" }
+}
+
+priv fn hidden_prompt(entry: LlmModel) -> LlmPrompt fails { BadFixture } {
+    for prompt in entry.prompts {
+        if prompt.case == entry.hidden_case { return prompt.clone() }
+    }
+    fail BadFixture { path: "llm/suite.json", reason: "${entry.model} has no prompt ${entry.hidden_case}" }
+}
+
+priv fn relative_budget(tolerance: Tolerance, id: str) -> f64 fails { BadFixture } {
+    if tolerance is .RelativeToMax(value) { return value }
+    fail BadFixture { path: "tolerances.json", reason: "$id is not a relative-to-max tolerance" }
+}
+
+priv fn max_abs(values: [f32]) -> f64 {
+    let worst: f64 = 0.0
+    for v in values {
+        let a = v.to_f64().abs()
+        if a > worst { worst = a }
+    }
+    worst
+}
+
+priv fn fail_case(mut report: Report, name: str, why: str) -> () {
+    report.failed += 1
+    report.lines.push("FAIL    $name: $why")
+}
+
+priv fn finish_case(mut report: Report, name: str, problem: Option<str>) -> () {
+    if problem is .Some(why) {
+        fail_case(mut report, name, why)
+    } else {
+        report.passed += 1
+    }
+}
+
+priv fn listed_llm_text(root: str, path: str) -> str needs { std.sys.Fs } fails { BadFixture } {
+    let bytes = listed_bytes(root, path)?
+    try { std.text.from_utf8(bytes)? } catch {
+        std.Malformed { .. } => fail BadFixture { path: path.clone(), reason: "not UTF-8" }
+    }
+}
+
+priv fn listed_bytes(root: str, path: str) -> Vec<u8> needs { std.sys.Fs } fails { BadFixture } {
+    let manifest = document_manifest(root)?
+    for file in manifest.files {
+        if file.path != path { continue }
+        let bytes = try { std.sys.Fs.read_regular_bounded(std.path.join(root, path), FIXTURE_LIMIT)? } catch {
+            std.sys.IoError { kind, .. } => fail BadFixture { path: path.clone(), reason: "$kind" }
+        }
+        let data = std.bytes.Bytes.into_vec(move bytes)
+        if data.len() != file.bytes || std.enc.hex_str(std.crypto.sha256(data.view_of())) != file.sha256 {
+            fail BadFixture { path: path.clone(), reason: "differs from its digest in manifest.json" }
+        }
+        return data
+    }
+    fail BadFixture { path: path.clone(), reason: "not listed in manifest.json" }
+}
+
+@derive(std.Json) priv struct LlmFixtureFile { path: str, bytes: u64, sha256: str }
+@derive(std.Json) priv struct LlmManifest { files: Vec<LlmFixtureFile> }
+
+priv fn document_manifest(root: str) -> LlmManifest needs { std.sys.Fs } fails { BadFixture } {
+    let text = read_text(root, "manifest.json")?
+    try { std.json.decode<LlmManifest>(text)? } catch {
+        std.json.Bad { .. } => fail BadFixture { path: "manifest.json", reason: "not the expected JSON document" }
+    }
+}
+
+priv fn document_models(root: str) -> LlmModels needs { std.sys.Fs } fails { BadFixture } {
+    let text = read_text(root, "models.json")?
+    try { std.json.decode<LlmModels>(text)? } catch {
+        std.json.Bad { .. } => fail BadFixture { path: "models.json", reason: "not the expected JSON document" }
+    }
+}
+
+priv fn pinned_model(models: LlmModels, repo: str) -> LlmPinned fails { BadFixture } {
+    for model in models.models {
+        if model.repo == repo { return model.clone() }
+    }
+    fail BadFixture { path: "models.json", reason: "no digest for $repo" }
+}
+
+priv fn read_text(root: str, path: str) -> str needs { std.sys.Fs } fails { BadFixture } {
+    try { std.sys.Fs.read_text(std.path.join(root, path))? } catch {
+        std.sys.IoError { kind, .. } => fail BadFixture { path: path.clone(), reason: "$kind" }
+        std.Malformed { .. } => fail BadFixture { path: path.clone(), reason: "not UTF-8" }
+    }
+}

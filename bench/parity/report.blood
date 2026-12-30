@@ -19,8 +19,10 @@ pub fn run_suite(root: str, suite: str, only: Option<str>) -> Report
     let finite = if suite == "grads" { tolerance(root, "T-FD")? } else { Tolerance.Relative(0.0) }
     let pending = pending_cases(root, suite)?
     let report = Report { lines: [], passed: 0, failed: 0, pending: 0 }
+    let skip_tiny = suite == "llm" && only is .Some(wanted) && wanted != "tiny" && !tiny_wanted(cases, wanted)
     let listed: u64 = 0
     for c in cases {
+        if skip_tiny { break }
         let name = "${c.op}/${c.case}"
         if only is .Some(wanted) && !(suite == "llm" && wanted == "tiny") && wanted != name && wanted != c.case {
             continue
@@ -53,7 +55,23 @@ pub fn run_suite(root: str, suite: str, only: Option<str>) -> Report
         report.failed += 1
         report.lines.push("FAIL    pending.json names a case of $suite that does not exist, or one case twice")
     }
+    if suite == "llm" && !(only is .Some(wanted) && wanted == "tiny") {
+        let hidden = tolerance(root, "T-HIDDEN")?
+        let logit = tolerance(root, "T-LOGIT")?
+        let checkpoints = run_checkpoints(root, only, hidden, logit)?
+        for line in checkpoints.lines { report.lines.push(line.clone()) }
+        report.passed += checkpoints.passed
+        report.failed += checkpoints.failed
+        report.pending += checkpoints.pending
+    }
     report
+}
+
+priv fn tiny_wanted(cases: Vec<TraceCase>, wanted: str) -> bool {
+    for c in cases {
+        if wanted == c.case || wanted == "${c.op}/${c.case}" { return true }
+    }
+    false
 }
 
 // Adds a line for each output and returns why the case fails, or `None` if it passes.
