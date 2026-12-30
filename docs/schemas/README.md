@@ -1,0 +1,20 @@
+# JSON schemas
+
+Lean, Python, and Blood exchange data through these documents. Each has a `schema` string of the form `bloodtorch.<name>.v<n>`, and the file `<name>.v<n>.json` here defines it in JSON Schema draft 2020-12.
+
+| Schema | Purpose | Files |
+|---|---|---|
+| [`trace.v1`](trace.v1.json) | Inputs and outputs of operations as exact bit patterns | `fixtures/**/*.json` from generators, and `--trace` output |
+| [`fixtures.v1`](fixtures.v1.json) | Size, digest, producer, and command of each generated fixture | `fixtures/manifest.json` |
+| [`tolerances.v1`](tolerances.v1.json) | The comparison tolerances of [RFC-0014](../rfcs/RFC-0014-golden-traces-and-differential-testing.md#tolerances) | `fixtures/tolerances.json` |
+| [`models.v1`](models.v1.json) | Pinned reference checkpoints with the digest of each file | `fixtures/models.json` |
+
+All four reject unknown fields, so every addition is a new version with a new file. Two rules hold beyond what JSON Schema can express: the number of `bits` in a trace tensor equals the product of its `shape`, and `NaN` and `Infinity` are not JSON.
+
+## Checking
+
+```sh
+uv run --directory tools python fixtures.py
+```
+
+This validates every document under `fixtures/` and compares each generated file with its digest. A file that the manifest does not list is an error. The manifest omits the files that are edited by hand: itself, `tolerances.json`, and `models.json`.
