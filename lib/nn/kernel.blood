@@ -18,3 +18,12 @@ pub fn kernel_row(v: TensorView) -> bt.ops.Row from { v } {
 pub fn kernel_buffer(op: str, shape: [u64]) -> Vec<f32> fails { TensorError } {
     Vec.filled(layout_for(op, shape)?.numel(), 0.0)
 }
+
+/// Internal. Number of dimensions. Allocates nothing.
+pub fn kernel_rank(v: TensorView) -> u64 { v.layout.rank }
+
+/// Internal. Size of dimension `dim`. Traps if `dim` is out of range. Allocates nothing.
+pub fn kernel_size(v: TensorView, dim: u64) -> u64 {
+    assert dim < v.layout.rank
+    v.layout.dims[dim]
+}

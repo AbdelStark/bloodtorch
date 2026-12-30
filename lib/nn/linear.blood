@@ -1,0 +1,98 @@
+// Affine map `x @ weight^T + bias`. See RFC-0007.
+namespace bt.nn
+
+/// `weight: [out_features, in_features]`. `bias` is absent or `[out_features]`.
+pub struct Linear {
+    /// Rows are output features, columns are input features.
+    pub weight: bt.Tensor
+    /// Added to each output row. `None` if the layer has no bias.
+    pub bias: Option<bt.Tensor>
+}
+
+/// A layer of zeros. PyTorch: `nn.Linear(in_features, out_features, bias=bias)`.
+///
+/// `Linear.new(3, 2, true)?` has a 2 by 3 weight and a bias of length 2.
+pub fn Linear.new(in_features: u64, out_features: u64, bias: bool) -> Linear fails { bt.TensorError } {
+    let weight = bt.zeros([out_features, in_features])?
+    if bias { return Linear { weight, bias: .Some(bt.zeros([out_features])?) } }
+    Linear { weight, bias: .None }
+}
+
+/// `x @ weight^T + bias`. Records when autograd is enabled. PyTorch: `layer(x)`.
+///
+/// `x` has shape `[.., in_features]` and the result `[.., out_features]`.
+pub fn Linear.forward<A: bt.AsView>(m: Linear, x: A) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    bt.nn.functional.linear(x, m.weight, m.bias.clone())?
+}
+
+/// Writes `x @ weight^T + bias` into `out`. Allocates nothing and never records.
+///
+/// `x` is row-major with `in_features` columns. `tmp` holds at least one weight row when there is an
+/// input feature. A caller that breaks those sizes, or that passes a weight that is not
+/// `[out_features, in_features]`, traps.
+pub fn Linear.forward_into(m: Linear, x: [f32], mut out: [f32], mut tmp: [f32]) -> ()
+    needs { bt.Device }
+{
+    let weight = m.weight.as_view()
+    assert bt.kernel_rank(weight) == 2
+    let (n, k) = (bt.kernel_size(weight, 0), bt.kernel_size(weight, 1))
+    if k == 0 {
+        assert x.len() == 0 && (n == 0 || out.len() % n == 0)
+        for i in 0..out.len() { out[i] = 0.0 }
+    } else {
+        assert x.len() % k == 0 && tmp.len() >= k && out.len() == (x.len() / k) * n
+        if out.len() > 0 {
+            bt.ops.linear(x, bt.kernel_row(weight), .None, mut out, mut tmp, k)
+        }
+    }
+    if m.bias is .Some(b) {
+        assert bt.numel(b) == n
+        add_bias(b, mut out, n)
+    }
+}
+
+impl Module for Linear {
+    fn named_parameters(m: Linear, prefix: str, mut out: Vec<ParamSpec>) -> () {
+        out.push(ParamSpec { name: "${prefix}weight", shape: bt.shape(m.weight) })
+        if m.bias is .Some(b) {
+            out.push(ParamSpec { name: "${prefix}bias", shape: bt.shape(b) })
+        }
+    }
+
+    fn assign(mut m: Linear, name: str, move t: bt.Tensor) -> () fails { ParamError } {
+        if name == "weight" {
+            m.weight = take(name, bt.shape(m.weight), move t)?
+            return
+        }
+        if name == "bias" && m.bias is .Some(b) {
+            m.bias = .Some(take(name, bt.shape(b), move t)?)
+            return
+        }
+        fail .UnknownName { name: name.clone() }
+    }
+}
+
+priv fn take(name: str, want: Vec<u64>, move t: bt.Tensor) -> bt.Tensor fails { ParamError } {
+    let got = bt.shape(t)
+    if got != want { fail .ShapeMismatch { name: name.clone(), want: want.clone(), got } }
+    t
+}
+
+priv fn add_bias(bias: bt.Tensor, mut out: [f32], n: u64) -> () {
+    if n == 0 { return }
+    let row = bt.kernel_row(bias.as_view())
+    for i in 0..out.len() / n {
+        for j in 0..n { out[i * n + j] = out[i * n + j] + widened(row, j) }
+    }
+}
+
+priv fn widened(row: bt.ops.Row, j: u64) -> f32 {
+    match row {
+        .F32(x) => x[j]
+        .F16(x) => x[j].to_f32()
+        .Bf16(x) => bt.bf16_to_f32(x[j])
+    }
+}
