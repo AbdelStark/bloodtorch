@@ -9,6 +9,13 @@
       "command": "cd spec && lake exe emit --out ../fixtures/lean"
     },
     {
+      "path": "lean/broadcast_shape.json",
+      "bytes": 780832,
+      "sha256": "dc81e6d8b308e1d99800fbcdb71c8de8152ea39e242fb2ac7612761f87e4b9c6",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
       "path": "lean/decoder_layer.json",
       "bytes": 37274,
       "sha256": "883f41d76456f63b628c6676821f5b74c696098590256868c35a9e1b04255d90",

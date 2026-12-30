@@ -104,6 +104,21 @@ def llama(op: str, attrs: dict, i: Tensors) -> Tensors:
     return out
 
 
+def broadcast_shapes(attrs: dict, i: Tensors) -> torch.Tensor:
+    """The table of the Lean specification: one pair of shapes per row, padded in front with `absent`."""
+
+    def result(a: list[float], b: list[float]) -> list[float]:
+        a, b = ([int(size) for size in row if size != attrs["absent"]] for row in (a, b))
+        try:
+            shape = list(torch.broadcast_shapes(a, b))
+        except RuntimeError:
+            return [attrs["incompatible"]] * width
+        return [attrs["absent"]] * (width - len(shape)) + shape
+
+    width = i["a"].shape[1]
+    return torch.tensor([result(a, b) for a, b in zip(i["a"].tolist(), i["b"].tolist(), strict=True)], dtype=torch.float32)
+
+
 def reference(op: str, attrs: dict, i: Tensors) -> Tensors:
     """Outputs of one case according to PyTorch. Covers the cases below and those of the Lean traces."""
     match op:
@@ -143,6 +158,8 @@ def reference(op: str, attrs: dict, i: Tensors) -> Tensors:
             return {"cos": cos, "sin": sin}
         case "to_f32" | "to_f16" | "to_bf16":
             return {"out": i["x"].to(DTYPES[op.removeprefix("to_")])}
+        case "broadcast_shape":
+            return {"out": broadcast_shapes(attrs, i)}
         case "model" | "decoder_layer":
             return llama(op, attrs, i)
     raise ValueError(f"no reference for operation {op}")

@@ -190,6 +190,24 @@ def modelCases : Gen (List Case) := do
               [vec "model.norm.weight" norm, mat "lm_head.weight" 16 lmHead]
             outputs := probeTensors probes }]
 
+/-- Every shape with at most `rank` dimensions of sizes 0 to 3. -/
+def smallShapes : Nat → List (List Nat)
+  | 0 => [[]]
+  | rank + 1 => smallShapes rank ++ (indices (List.replicate (rank + 1) 4))
+
+/-- A shape as three numbers aligned at the last, with -1 for each absent leading dimension. -/
+def shapeRow (s : List Nat) : Vec Float32 :=
+  (List.replicate (3 - s.length) (-1) ++ s.map Float32.ofNat).toArray
+
+/-- The broadcast shape of every pair of small shapes. A trace holds tensors only, so row `i` of the
+two inputs is a pair of shapes and row `i` of the output is their broadcast, or -2 throughout. -/
+def broadcastCases : Gen (List Case) := do
+  let pairs := (smallShapes 3).flatMap fun a => (smallShapes 3).map fun b => (a, b)
+  let table (f : List Nat × List Nat → Vec Float32) := (pairs.map f).toArray
+  return [{ op := "broadcast_shape", name := "every_pair", attrs := [("absent", "-1"), ("incompatible", "-2")]
+            inputs := [mat "a" 3 (table fun p => shapeRow p.1), mat "b" 3 (table fun p => shapeRow p.2)]
+            outputs := [mat "out" 3 (table fun (a, b) => ((broadcastShape a b).map shapeRow).getD #[-2, -2, -2])] }]
+
 /-- File name, seed, and cases. Each file has its own seed, so adding one does not change the others. -/
 def suites : List (String × UInt32 × Gen (List Case)) :=
   [ ("sum", 1, sumCases), ("dot", 2, dotCases), ("matmul", 3, matmulCases), ("linear", 4, linearCases),
@@ -198,7 +216,7 @@ def suites : List (String × UInt32 × Gen (List Case)) :=
     ("gelu", 9, return (← rowCases "gelu" [("approximate", quote "none")] gelu)),
     ("gelu_tanh", 10, rowCases "gelu" [("approximate", quote "tanh")] geluTanh),
     ("rope", 11, ropeCases), ("attention", 12, attentionCases), ("decoder_layer", 13, decoderLayerCases),
-    ("model", 14, modelCases) ]
+    ("model", 14, modelCases), ("broadcast_shape", 15, broadcastCases) ]
 
 def main (args : List String) : IO UInt32 := do
   let ["--out", dir] := args
