@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - PyTorch tiny-model goldens covering bias, tying, and one or two KV heads.
 - `Llama.forward` for Llama and Qwen2, with RFC-0011 probe points, and `bloodtorch-parity llm`.
 - `Llama.step` and `Llama.prefill` for cached decode with `KvCache` and `BufferPool`.
+- `bt.models.Sampling`, `argmax`, and `sample_top_p` for greedy and nucleus selection.
 
 ### Numerics
 
