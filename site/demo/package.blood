@@ -1,0 +1,6 @@
+Package {
+    name: "bloodtorch_site"
+    caps: []
+    ffi: Ffi { symbols: ["btsite_*"] }
+    deps: [Dep { name: "bloodtorch", source: .Path { path: "../lib" } }]
+}

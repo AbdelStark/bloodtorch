@@ -1,0 +1,76 @@
+<section class="mask" id="attention" aria-labelledby="title">
+<svg id="mask" class="cells" viewBox="0 0 800 800" role="img" aria-label="A causal attention mask. The lower left triangle is lit and the future is dark."></svg>
+<div class="future">
+<h1 id="title"><span>Open weights,</span> <span>held to</span> <span>the light.</span></h1>
+</div>
+<div class="side">
+<p>bloodtorch is a tensor and inference library in Blood. Its names follow PyTorch, and its signatures say what each function may touch.</p>
+<form id="controls">
+<fieldset class="ids"><legend>Token ids, 0 to 31</legend><div id="ids"></div>
+<button type="button" id="less" aria-label="Remove the last token">Remove</button> <button type="button" id="more" aria-label="Add a token">Add</button></fieldset>
+<fieldset class="pick"><legend>Layer</legend>
+<label><input type="radio" name="layer" value="0" checked><span>1</span></label><label><input type="radio" name="layer" value="1"><span>2</span></label></fieldset>
+<fieldset class="pick"><legend>Head</legend>
+<label><input type="radio" name="head" value="0" checked><span>1</span></label><label><input type="radio" name="head" value="1"><span>2</span></label><label><input type="radio" name="head" value="2"><span>3</span></label><label><input type="radio" name="head" value="3"><span>4</span></label></fieldset>
+</form>
+<p class="reading" id="reading" aria-live="polite">The mask needs JavaScript and WebAssembly.</p>
+<p class="small quiet" id="agreement"></p>
+</div>
+</section>
+
+<section class="step one" aria-labelledby="future-title">
+<h2 id="future-title">Every future token stays dark</h2>
+<div>
+<p>Each row is a token, and each lit square is a token that it looks at. Brighter means more weight. No row looks to the right of the diagonal. The red square is the newest token, looking at itself.</p>
+<p>The kernels of the library computed this in your browser. The page puts them together into a model of two layers, because the library has no full forward pass yet. The weights are random and untrained, so the pattern has no meaning.</p>
+<p>For the Lean model of attention, the dark half is a theorem: <code>causal_prefix</code> says that a row depends only on what came before it. <a href="docs/lean-specification.html">All theorems</a></p>
+<details><summary>The numbers of this mask</summary><div class="table" tabindex="0" role="region" aria-label="Attention weights"><table id="numbers"></table></div></details>
+</div>
+</section>
+
+<section class="step two" aria-labelledby="names-title">
+<h2 id="names-title">Same names. Declared effects.</h2>
+<div class="pair">
+<div><h3>PyTorch</h3><pre tabindex="0"><code>def gate(x):
+    layer = nn.Linear(16, 32, bias=False)
+    return F.silu(layer(x))</code></pre></div>
+<div><h3>bloodtorch</h3>{{snippet}}</div>
+</div>
+<p>The second one is longer. It also says that it needs a device, that autograd may record it, and that a wrong shape is a <code>TensorError</code> which the caller has to handle. This snippet is part of the demo and compiles with every build of this page.</p>
+<p><a href="docs/from-pytorch.html">What stays the same, and what does not</a></p>
+</section>
+
+<section class="step three" aria-labelledby="files-title">
+<h2 id="files-title">A checkpoint is a file from a stranger</h2>
+<div>
+<p>The loader reads <code>.safetensors</code> files, whole or in shards, for the Llama and Qwen2 families. It checks the header, every offset, every name and every shape before it stores a tensor. If a check fails, the model stays as it was.</p>
+<p><a href="docs/loading.html">How loading works</a></p>
+</div>
+</section>
+
+<section class="step four" aria-labelledby="checked-title">
+<h2 id="checked-title">Checked against two references</h2>
+<div>
+<p>Each operation is compared with PyTorch and with a Lean model, on committed inputs, within 0.00001. A change may edit a kernel or its reference, and never both.</p>
+<p><a href="docs/accuracy.html">What is compared, and how</a></p>
+</div>
+</section>
+
+<section class="step five" aria-labelledby="state-title">
+<h2 id="state-title">What it can do today</h2>
+<div class="columns">
+<div><h3>Works</h3><ul>
+<li>Tensors, views, broadcasting, and <code>f32</code>, <code>f16</code>, <code>bf16</code></li>
+<li>Linear, Embedding, RMSNorm, LayerNorm and rotary positions</li>
+<li>Loading and validation of checkpoints</li>
+<li>The structure and the names of Llama and Qwen2, and a KV cache</li>
+</ul></div>
+<div><h3>Not yet</h3><ul>
+<li>A forward pass through a loaded model</li>
+<li>The tokenizer and text generation</li>
+<li>The command line and a chat playground</li>
+<li>Speed claims. There are none until they are measured</li>
+</ul></div>
+</div>
+<p><a class="button main" href="docs/development.html">Build it</a> <a class="button" href="docs/status.html">Full status</a></p>
+</section>

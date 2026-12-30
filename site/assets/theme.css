@@ -1,0 +1,5 @@
+/* bloodtorch: light through a mask. Everything known is lit, everything after it is dark. */
+::selection { background: var(--structure); color: var(--ground); }
+.docs .shelf { background: linear-gradient(115deg, color-mix(in srgb, var(--structure) 12%, transparent), transparent 24%); }
+article h1 { color: var(--structure); }
+.menu li a[aria-current] { box-shadow: inset 100px 0 0 var(--structure); }
