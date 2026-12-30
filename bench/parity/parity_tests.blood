@@ -2,7 +2,8 @@ namespace bt.bench.parity
 
 priv const TOLERANCES: str = r#"{"schema": "bloodtorch.tolerances.v1", "tolerances": [
   {"id": "T-OP", "quantity": "q", "rule": "absolute", "value": 1e-5, "basis": "b"},
-  {"id": "T-EXACT", "quantity": "q", "rule": "exact", "basis": "b"}]}"#
+  {"id": "T-EXACT", "quantity": "q", "rule": "exact", "basis": "b"},
+  {"id": "T-HIDDEN", "quantity": "q", "rule": "relative_to_max", "value": 1e-4, "basis": "b"}]}"#
 
 // silu(0) = 0 twice, and an operation that does not exist. `third` is the last expected value.
 priv fn silu_trace(third: str) -> str {
@@ -131,6 +132,17 @@ test "NaN equals NaN and infinities must match in sign" {
     assert largest_error([1.0], [1.005], .Relative(1.0e-2)).error <= 1.0e-2
     assert largest_error([1.0], [1.02], .Relative(1.0e-2)).error > 1.0e-2
     assert largest_error([1.0e-8], [0.0], .Relative(1.0e-2)).error <= 1.0e-2
+    assert largest_error([1.0, 2.0], [1.0, 2.002], .Absolute(0.0)).error > 0.001
+    let gap: f64 = 0.002
+    let budget: f64 = 1.0e-3 * 2.002
+    assert gap <= budget
+}
+
+test "relative-to-max tolerance loads from tolerances.json" {
+    provide { std.sys.MemFs } {
+        write_tree(silu_trace("00000000"), ["new"])?
+        assert tolerance("fixtures", "T-HIDDEN")? == .RelativeToMax(1.0e-4)
+    }
 }
 
 test "a bit pattern with the wrong number of digits is refused" {

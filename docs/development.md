@@ -79,7 +79,7 @@ CI installs the toolchain through `.github/actions/setup-blood`, which accepts o
 
 ### Parity reports
 
-`bloodtorch-parity` runs every trace of a suite through the library and compares the outputs with PyTorch (`ops`), PyTorch gradients and central differences (`grads`), the Lean specification (`lean`), the tokenizer suite (`tokenizer`), or the tiny Llama and Qwen2 models (`llm`):
+`bloodtorch-parity` runs every trace of a suite through the library and compares the outputs with PyTorch (`ops`), PyTorch gradients and central differences (`grads`), the Lean specification (`lean`), the tokenizer suite (`tokenizer`), or the tiny Llama and Qwen2 models and the pinned checkpoints (`llm`):
 
 ```sh
 blood run --release bt.bench.parity.main -- ops
@@ -87,8 +87,11 @@ blood run --release bt.bench.parity.main -- grads
 blood run --release bt.bench.parity.main -- lean --case linear/2x16x3 --report runs/lean.txt
 blood run --release bt.bench.parity.main -- tokenizer
 blood run --release bt.bench.parity.main -- llm --case tiny
+blood run --release bt.bench.parity.main -- llm
 blood run --release bt.bench.parity.main -- fingerprint
 ```
+
+`llm` without `--case tiny` also loads the pinned checkpoints from `.cache/models`, compares hidden states and logits at every RFC-0011 probe point, and checks greedy ids for every prompt. `uv run --directory tools python generate.py llm` downloads those files if they are missing. CI runs `llm --case tiny`.
 
 `--case` takes `<case>` or `<op>/<case>`. Each output gets a line with its largest error, and each problem a line that starts with `FAIL`:
 

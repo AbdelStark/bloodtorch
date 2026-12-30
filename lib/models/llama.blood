@@ -157,6 +157,7 @@ pub fn Llama.kv_shape(m: Llama, max_seq: u64) -> bt.KvShape {
 }
 
 /// Full sequence without a cache. Returns `[ids.len(), vocab_size]`. Used by parity tests.
+/// Activations are `F32`, even when the weights are half precision.
 ///
 /// Probe points are `embed`, `layers.{i}.input_layernorm`, `layers.{i}.self_attn`, `layers.{i}.mlp`,
 /// `layers.{i}`, `norm`, and `logits`. Each emits a tensor when `Probe.enabled()`, and a `begin`/`end`
@@ -174,7 +175,7 @@ pub fn Llama.forward(m: Llama, ids: [u32]) -> bt.Tensor
     let heads = m.config.num_heads
     let kv_heads = m.config.num_kv_heads
     let head_dim = m.config.head_dim
-    let h = m.model.embed_tokens.forward(ids)?
+    let h = f32_activations(move m.model.embed_tokens.forward(ids)?)?
     emit("embed", h)
     for i in 0..m.model.layers.len() {
         let layer = m.model.layers[i]
@@ -674,6 +675,11 @@ priv fn check_ids(m: Llama, ids: [u32]) -> () fails { ModelError } {
             fail .TokenOutOfRange { id, vocab: m.config.vocab_size }
         }
     }
+}
+
+priv fn f32_activations(move t: bt.Tensor) -> bt.Tensor fails { bt.TensorError } {
+    if bt.dtype(t) == .F32 { return t }
+    bt.from_storage(.F32(bt.to_vec(t)), bt.shape(t))?
 }
 
 priv fn emit(name: str, t: bt.Tensor) -> () needs { bt.Probe } {

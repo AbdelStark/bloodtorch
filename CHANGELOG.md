@@ -47,7 +47,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bt.hub.ChatFormat` for SmolLM2 and Qwen2.5 ChatML, selected by template digest.
 - Exact tokenizer parity in the native `parity` gate and in the Node `wasm` gate.
 - Checkpoint greedy ids, admission gaps, and hidden-state goldens for SmolLM2 and Qwen2.5.
+- Checkpoint hidden states, logits, and greedy ids compared by `bloodtorch-parity llm`.
 
 ### Numerics
 
-- Nothing yet.
+- `Llama.forward` keeps `f32` activations when checkpoint weights are `bf16`.
