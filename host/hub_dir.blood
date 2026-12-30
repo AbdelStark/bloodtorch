@@ -1,0 +1,97 @@
+namespace bt.host
+
+/// A model directory and the root that resolved paths must stay inside.
+@derive(Show, Eq) pub struct ModelRoot {
+    /// Directory that holds `config.json` and the checkpoint files.
+    pub dir: str
+    /// Directory that resolved paths must stay inside. The model directory, or the cache root.
+    pub contain: str
+}
+
+/// A local model directory. Resolved paths must stay inside `dir`.
+pub fn ModelRoot.at(dir: str) -> ModelRoot {
+    ModelRoot { dir: dir.clone(), contain: dir.clone() }
+}
+
+/// Reads files in `root.dir`. Symlinks are followed; the resolved path must stay in `root.contain`.
+pub layer HubDir(move root: ModelRoot): bt.HubIO needs { std.sys.Fs } {
+    fn size(file: str) -> u64 fails { bt.hub.LoadError } {
+        let path = contained_file(root, file)?
+        let st = std.sys.Fs.stat(path) catch {
+            e => raise_io(file, e)?
+        }
+        if st.kind != .File { fail .Io { file: file.clone(), detail: "not a regular file" } }
+        st.len
+    }
+
+    fn read_at(file: str, at: u64, mut into: [u8]) -> () fails { bt.hub.LoadError } {
+        let path = contained_file(root, file)?
+        let fd = std.sys.Fs.open(path, .Read) catch {
+            e => {
+                if e.kind == .NotFound { fail .NotFound { file: file.clone() } }
+                fail .Io { file: file.clone(), detail: io_detail(e.kind) }
+            }
+        }
+        defer std.sys.Fs.close_quiet(move fd)
+        let want = into.len()
+        if want == 0 { return }
+        let bytes = std.sys.Fs.read_exact_at(fd, at, want) catch {
+            e => {
+                if e.kind == .UnexpectedEof { fail .ShortRead { file: file.clone(), at, want } }
+                raise_io(file, e)?
+            }
+        }
+        if bytes.len() != want { fail .ShortRead { file: file.clone(), at, want } }
+        for i in 0..want { into[i] = bytes[i] }
+    }
+}
+
+priv fn contained_file(root: ModelRoot, file: str) -> str needs { std.sys.Fs } fails { bt.hub.LoadError } {
+    if !bare_name(file) { fail .UnsafePath { path: file.clone() } }
+    let joined = std.path.join(root.dir, file)
+    let resolved = resolve_path(file, joined)?
+    let contain = resolve_path(file, root.contain)?
+    if !std.path.is_under_in(std.path.host_flavor(), resolved, contain) {
+        fail .UnsafePath { path: file.clone() }
+    }
+    let st = std.sys.Fs.stat(resolved) catch {
+        e => raise_io(file, e)?
+    }
+    if st.kind != .File { fail .NotFound { file: file.clone() } }
+    resolved
+}
+
+priv fn resolve_path(file: str, path: str) -> str needs { std.sys.Fs } fails { bt.hub.LoadError } {
+    std.path.resolve(path) catch {
+        e => raise_io(file, e)?
+    }
+}
+
+priv fn raise_io<T>(file: str, e: std.sys.IoError) -> T fails { bt.hub.LoadError } {
+    if e.kind == .NotFound { fail .NotFound { file: file.clone() } }
+    fail .Io { file: file.clone(), detail: io_detail(e.kind) }
+}
+
+priv fn io_detail(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "not found"
+        .Denied => "permission denied"
+        .Exists => "already exists"
+        .NotDir => "not a directory"
+        .IsDir => "is a directory"
+        .Invalid => "invalid path"
+        .Other { .. } => "I/O error"
+        .NotEmpty => "directory is not empty"
+        .TimedOut => "timed out"
+        .BrokenPipe => "broken pipe"
+        .UnexpectedEof => "unexpected end of file"
+        .WouldBlock => "would block"
+        .NotPermitted => "operation not permitted"
+    }
+}
+
+priv fn bare_name(file: str) -> bool {
+    if file.is_empty() || file == "." || file == ".." { return false }
+    if file.contains("/") || file.contains("\\") { return false }
+    true
+}
