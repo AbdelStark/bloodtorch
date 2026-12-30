@@ -74,6 +74,23 @@ VALID = {
             }
         ],
     },
+    "tokenizer": {
+        "schema": "bloodtorch.tokenizer.v1",
+        "producer": {"name": "tokenizers", "version": "0.23.3", "platform": "linux-x86_64"},
+        "unicode": "18.0.0",
+        "cases": [
+            {
+                "case": f"c{i}",
+                "categories": ["latin"],
+                "text": "a",
+                "ids": [
+                    {"model": "smollm2-135m-instruct", "ids": [1]},
+                    {"model": "qwen2.5-0.5b-instruct", "ids": [2]},
+                ],
+            }
+            for i in range(400)
+        ],
+    },
 }
 
 
@@ -159,6 +176,7 @@ class Tree(unittest.TestCase):
                 "config.json",
                 "generation_config.json",
                 "tokenizer.json",
+                "tokenizer_config.json",
                 "model.safetensors",
             ])
 

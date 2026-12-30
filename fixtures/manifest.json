@@ -378,6 +378,13 @@
       "sha256": "a481664de3256bee6fe3def6c3efd232554a0b8b9e60aff3b53c6db2b5f83715",
       "producer": "torch 2.16.0",
       "command": "uv run --directory tools python generate.py tiny"
+    },
+    {
+      "path": "tokenizer/suite.json",
+      "bytes": 544472,
+      "sha256": "235971b91b66a12f83ac6b56d93a70abec634539e38cc03202a14d4419a24ba2",
+      "producer": "tokenizers 0.23.3",
+      "command": "uv run --directory tools python generate.py tokenizer"
     }
   ]
 }

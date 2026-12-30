@@ -17,6 +17,7 @@ from transformers import LlamaConfig, LlamaForCausalLM, Qwen2Config, Qwen2ForCau
 from transformers.models.llama.modeling_llama import LlamaRotaryEmbedding, apply_rotary_pos_emb
 
 import compare_traces
+import tokenizer_suite
 from fixtures import ROOT, check_document, load, record
 from trace_format import decode, encode
 
@@ -786,6 +787,8 @@ def check_tiny_from_inputs(directory: Path) -> list[str]:
 
 def check(suite: str, fixtures: Path) -> list[str]:
     """Differences between the committed traces of a suite and newly generated ones."""
+    if suite == "tokenizer":
+        return tokenizer_suite.check(fixtures)
     old = fixtures / suite
     committed = sorted(old.glob("*.json"))
     if suite == "grads" and committed and any(load(path)["producer"] != PRODUCER for path in committed):
@@ -816,7 +819,7 @@ def check(suite: str, fixtures: Path) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=SUITES)
+    parser.add_argument("suite", choices=[*SUITES, "tokenizer"])
     parser.add_argument("--check", action="store_true", help="compare with the committed files, and write nothing")
     parser.add_argument("--fixtures", type=Path, default=ROOT / "fixtures")
     args = parser.parse_args()
@@ -828,9 +831,15 @@ def main() -> int:
     if args.check:
         problems += check(args.suite, args.fixtures)
     elif not problems:
-        write(args.suite, args.fixtures / args.suite)
         command = f"uv run --directory tools python generate.py {args.suite}"
-        record(args.fixtures, args.suite, f"torch {PRODUCER['version']}", command)
+        if args.suite == "tokenizer":
+            tokenizer_suite.write(args.fixtures / "tokenizer")
+            problems += tokenizer_suite.problems_in(load(args.fixtures / "tokenizer" / tokenizer_suite.SUITE))
+            if not problems:
+                record(args.fixtures, "tokenizer", "tokenizers 0.23.3", command)
+        else:
+            write(args.suite, args.fixtures / args.suite)
+            record(args.fixtures, args.suite, f"torch {PRODUCER['version']}", command)
     print("\n".join(problems) or f"{args.suite}: ok")
     return 1 if problems else 0
 

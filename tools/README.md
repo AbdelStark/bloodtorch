@@ -10,6 +10,8 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 | `uv run --directory tools python generate.py grads --check` | Compare the committed gradient files with newly generated ones, and write nothing |
 | `uv run --directory tools python generate.py tiny` | Regenerate `fixtures/tiny/` with PyTorch tiny-model traces and record it in the manifest |
 | `uv run --directory tools python generate.py tiny --check` | Compare the committed tiny-model files with newly generated ones, and write nothing |
+| `uv run --directory tools python generate.py tokenizer` | Regenerate `fixtures/tokenizer/` from the pinned tokenizers and record it in the manifest |
+| `uv run --directory tools python generate.py tokenizer --check` | Compare the committed tokenizer suite with newly generated ids, and write nothing |
 | `uv run --directory tools python fixtures.py` | Validate every fixture against its schema and digest |
 | `uv run --directory tools python compare_traces.py <expected> <actual>` | Compare two directories of traces |
 | `uv run --directory tools python -m unittest discover tests` | Test the tools |
@@ -36,6 +38,13 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 2. Run `generate.py tiny`. Each case stores the weights, the token ids, and every probe point of RFC-0011.
 3. Review the difference. Each tensor is on one line, so unrelated lines must not change.
 4. Keep the directory below 5 MB. Open a pull request that contains no kernel change ([rules](../CONTRIBUTING.md#changing-what-a-kernel-computes)).
+
+## Regenerating the tokenizer suite
+
+1. The suite texts live in `tokenizer_suite.py`. Goldens come from `tokenizers` 0.23.3 for both pinned checkpoints. Chat cases are the strings `apply_chat_template` returns for the pinned `tokenizer_config.json` files.
+2. Run `generate.py tokenizer`. It downloads `tokenizer.json` and `tokenizer_config.json` into `.cache/models` if they are missing, and checks each digest against `fixtures/models.json`.
+3. Review the difference. Each case is one object, so unrelated cases must not change.
+4. Keep at least 400 strings, and keep every listed category present.
 
 ## Checking committed goldens
 

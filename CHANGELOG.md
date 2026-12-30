@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Website with a landing page, a live attention mask and guides, published from `main`.
 - Blood workspace with packages `bt`, `bloodtorch_host`, `bloodtorch_wasm`, `bloodtorch_cli`, and `bloodtorch_bench`, pinned to Blood 0.0.28.
-- JSON schemas `trace.v1`, `fixtures.v1`, `tolerances.v1`, and `models.v1`.
+- JSON schemas `trace.v1`, `fixtures.v1`, `tolerances.v1`, `models.v1`, and `tokenizer.v1`.
 - `bt.nn.Module`, `ParamSpec`, `ParamError`, `child_parameters`, `strip_field`, and `Linear`.
 - Stable error codes, message rendering, and `docs/error-codes.md`.
 - Pinned reference checkpoints, committed safetensors headers, and `fixtures/models.json`.
@@ -43,6 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bt.hub.PreTokenizer` for Digits, Isolated Split, and the GPT-2 byte-level pattern.
 - `bt.hub.nfc` for Unicode NFC normalization.
 - `bt.hub.Tokenizer` for `tokenizer.json`, added tokens, `encode`, `decode`, `token_to_id`, and `StreamDecoder`.
+- Tokenizer suite goldens for SmolLM2 and Qwen2.5, and `bloodtorch-parity tokenizer`.
 
 ### Numerics
 

@@ -9,6 +9,7 @@ import numpy as np
 import torch
 
 import generate
+import tokenizer_suite
 from fixtures import ROOT, load
 
 FIXTURES = ROOT / "fixtures"
@@ -39,6 +40,21 @@ class Generate(unittest.TestCase):
         problems = generate.check("grads", self.copy)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("grads/softmax.json", problems[0])
+
+    def test_check_finds_a_changed_tokenizer_golden(self):
+        path = self.copy / "tokenizer/suite.json"
+        document = load(path)
+        document["cases"][0]["ids"][0]["ids"] = [0]
+        path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        problems = generate.check("tokenizer", self.copy)
+        self.assertTrue(any("tokenizer/suite.json" in problem for problem in problems), problems)
+
+    def test_tokenizer_suite_covers_every_listed_category(self):
+        document = load(FIXTURES / "tokenizer/suite.json")
+        self.assertGreaterEqual(len(document["cases"]), 400)
+        self.assertEqual(tokenizer_suite.problems_in(document), [])
+        found = {category for case in document["cases"] for category in case["categories"]}
+        self.assertTrue(set(tokenizer_suite.CATEGORIES) <= found)
 
     def test_check_finds_a_changed_tiny_golden(self):
         self.flip("tiny/model.json", '"name": "logits"')

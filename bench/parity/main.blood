@@ -1,6 +1,6 @@
 namespace bt.bench.parity
 
-priv const USAGE: str = "usage: bloodtorch-parity ops|grads|lean|llm|fingerprint [--case <name>] [--report <file>]"
+priv const USAGE: str = "usage: bloodtorch-parity ops|grads|lean|tokenizer|llm|fingerprint [--case <name>] [--report <file>]"
 
 /// Compares the library with the fixtures. Exits with 0 if every case passes or is pending, 1 if one
 /// fails or a fixture is damaged, and 2 for wrong arguments or if no case ran.
@@ -38,7 +38,7 @@ priv fn compare(args: [str]) -> u8
         if out is .Some(path) { std.sys.write_text(path, text)? }
         return 0
     }
-    let known = !args.is_empty() && (args[0] == "ops" || args[0] == "grads" || args[0] == "lean" || args[0] == "llm")
+    let known = !args.is_empty() && (args[0] == "ops" || args[0] == "grads" || args[0] == "lean" || args[0] == "tokenizer" || args[0] == "llm")
     if !known || i != args.len() {
         std.sys.Stdio.eprintln(USAGE)
         return 2

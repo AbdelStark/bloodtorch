@@ -1,0 +1,164 @@
+// Tokenizer suite comparison. See RFC-0010 and RFC-0014.
+namespace bt.bench.parity
+
+@derive(std.Json) priv struct TokenIds { model: str, ids: Vec<u32> }
+@derive(std.Json) priv struct TokenCase { case: str, categories: Vec<str>, text: str, ids: Vec<TokenIds> }
+@derive(std.Json) priv struct TokenProducer { name: str, version: str, platform: str }
+@derive(std.Json) priv struct TokenSuite {
+    schema: str
+    producer: TokenProducer
+    unicode: str
+    cases: Vec<TokenCase>
+}
+@derive(std.Json) priv struct ModelFile { path: str, bytes: u64, sha256: str }
+@derive(std.Json) priv struct PinnedModel { repo: str, revision: str, license: str, files: Vec<ModelFile> }
+@derive(std.Json) priv struct Models { schema: str, models: Vec<PinnedModel> }
+
+/// Compares every tokenizer case, or the one named by `only`.
+pub fn run_tokenizer(root: str, only: Option<str>) -> Report
+    needs { std.sys.Fs }
+    fails { BadFixture }
+{
+    let suite = load_suite(root)?
+    let smol = load_tokenizer(root, "HuggingFaceTB/SmolLM2-135M-Instruct", "smollm2-135m-instruct")?
+    let qwen = load_tokenizer(root, "Qwen/Qwen2.5-0.5B-Instruct", "qwen2.5-0.5b-instruct")?
+    let pending = pending_cases(root, "tokenizer")?
+    let report = Report { lines: [], passed: 0, failed: 0, pending: 0 }
+    let listed: u64 = 0
+    for c in suite.cases {
+        if only is .Some(wanted) && wanted != c.case { continue }
+        let problem = compare_token_case(c, smol, qwen, mut report.lines)
+        if pending.contains(PendingCase { suite: "tokenizer", op: "encode", case: c.case.clone() }) {
+            listed += 1
+            if problem is .Some(why) {
+                report.pending += 1
+                report.lines.push("pending ${c.case}: $why")
+            } else {
+                report.failed += 1
+                report.lines.push("FAIL    ${c.case}: passes, so remove it from pending.json")
+            }
+        } else if problem is .Some(why) {
+            report.failed += 1
+            report.lines.push("FAIL    ${c.case}: $why")
+        } else {
+            report.passed += 1
+        }
+    }
+    if only is .None && listed != pending.len() {
+        report.failed += 1
+        report.lines.push("FAIL    pending.json names a case of tokenizer that does not exist, or one case twice")
+    }
+    report
+}
+
+priv fn compare_token_case(
+    c: TokenCase,
+    smol: bt.hub.Tokenizer,
+    qwen: bt.hub.Tokenizer,
+    mut lines: Vec<str>
+) -> Option<str> {
+    if c.ids.len() != 2 { return .Some("ids are not for both checkpoints") }
+    let first = compare_model(c, c.ids[0], "smollm2-135m-instruct", smol, mut lines)
+    let second = compare_model(c, c.ids[1], "qwen2.5-0.5b-instruct", qwen, mut lines)
+    if first is .Some(_) { first } else { second }
+}
+
+priv fn compare_model(
+    c: TokenCase,
+    expected: TokenIds,
+    model: str,
+    tokenizer: bt.hub.Tokenizer,
+    mut lines: Vec<str>
+) -> Option<str> {
+    if expected.model != model { return .Some("ids name ${expected.model} instead of $model") }
+    let got = try { bt.hub.Tokenizer.encode(tokenizer, c.text)? } catch {
+        bt.hub.TokenizeError.PatternBudget { at } => {
+            return .Some("$model exhausted the pattern budget at $at")
+        }
+        bt.hub.TokenizeError.UnknownId { id } => {
+            return .Some("$model produced unknown id $id")
+        }
+    }
+    let want = expected.ids
+    lines.push("        ${c.case} $model: ${got.len()} ids")
+    if got.len() != want.len() {
+        return .Some("$model has ${got.len()} ids instead of ${want.len()}")
+    }
+    for j in 0..got.len() {
+        if got[j] != want[j] {
+            return .Some("$model differs at $j, got ${got[j]}, want ${want[j]}")
+        }
+    }
+    .None
+}
+
+priv fn load_suite(root: str) -> TokenSuite needs { std.sys.Fs } fails { BadFixture } {
+    let path = "tokenizer/suite.json"
+    let text = listed_text(root, path)?
+    let suite = try { std.json.decode<TokenSuite>(text)? } catch {
+        std.json.Bad { .. } => fail BadFixture { path: path.clone(), reason: "not a valid bloodtorch.tokenizer.v1 document" }
+    }
+    let complete = std.json.encode(suite) == (try { std.json.Value.parse(text)? } catch {
+        std.json.Bad { .. } => fail BadFixture { path: path.clone(), reason: "not a valid bloodtorch.tokenizer.v1 document" }
+    }).encode()
+    if suite.schema != "bloodtorch.tokenizer.v1" || !complete {
+        fail BadFixture { path: path.clone(), reason: "not a valid bloodtorch.tokenizer.v1 document" }
+    }
+    if suite.cases.len() < 400 {
+        fail BadFixture { path: path.clone(), reason: "fewer than 400 cases" }
+    }
+    suite
+}
+
+priv fn load_tokenizer(root: str, repo: str, directory: str) -> bt.hub.Tokenizer
+    needs { std.sys.Fs }
+    fails { BadFixture }
+{
+    let models = document<Models>(root, "models.json")?
+    let pinned = pinned_digest(models, repo, "tokenizer.json")?
+    let path = ".cache/models/$directory/tokenizer.json"
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { kind, .. } => {
+            fail BadFixture { path: path.clone(), reason: "$kind; download the pinned tokenizer.json" }
+        }
+        std.Malformed { .. } => fail BadFixture { path: path.clone(), reason: "not UTF-8" }
+    }
+    if text.len() != pinned.0 || std.enc.hex_str(std.crypto.sha256(text)) != pinned.1 {
+        fail BadFixture { path: path.clone(), reason: "differs from its digest in models.json" }
+    }
+    try { bt.hub.Tokenizer.from_json(text)? } catch {
+        bt.hub.LoadError.NotFound { .. } | bt.hub.LoadError.Io { .. } | bt.hub.LoadError.ShortRead { .. }
+        | bt.hub.LoadError.HeaderTooLarge { .. } | bt.hub.LoadError.BadHeader { .. }
+        | bt.hub.LoadError.BadOffsets { .. } | bt.hub.LoadError.UnsupportedDType { .. }
+        | bt.hub.LoadError.DuplicateTensor { .. } | bt.hub.LoadError.MissingTensor { .. }
+        | bt.hub.LoadError.UnexpectedTensor { .. } | bt.hub.LoadError.BadIndex { .. }
+        | bt.hub.LoadError.UnsafePath { .. } | bt.hub.LoadError.ShapeMismatch { .. }
+        | bt.hub.LoadError.BadConfig { .. } | bt.hub.LoadError.UnsupportedConfig { .. }
+        | bt.hub.LoadError.BadTokenizer { .. } | bt.hub.LoadError.UnsupportedTokenizer { .. } => {
+            fail BadFixture { path: path.clone(), reason: "tokenizer.json is not supported" }
+        }
+    }
+}
+
+priv fn pinned_digest(models: Models, repo: str, name: str) -> (u64, str) fails { BadFixture } {
+    for model in models.models {
+        if model.repo != repo { continue }
+        for file in model.files {
+            if file.path == name { return (file.bytes, file.sha256.clone()) }
+        }
+    }
+    fail BadFixture { path: "models.json", reason: "no digest for $repo $name" }
+}
+
+priv fn listed_text(root: str, path: str) -> str needs { std.sys.Fs } fails { BadFixture } {
+    let manifest = document<Manifest>(root, "manifest.json")?
+    for file in manifest.files {
+        if file.path != path { continue }
+        let text = read(root, path)?
+        if text.len() != file.bytes || std.enc.hex_str(std.crypto.sha256(text)) != file.sha256 {
+            fail BadFixture { path: path.clone(), reason: "differs from its digest in manifest.json" }
+        }
+        return text
+    }
+    fail BadFixture { path: path.clone(), reason: "not listed in manifest.json" }
+}
