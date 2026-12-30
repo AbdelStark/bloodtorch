@@ -214,6 +214,18 @@ A tokenizer component or flag is not supported.
 
 Remedy: use a byte-level BPE tokenizer this loader supports.
 
+## tokenize.pattern_budget
+
+The pre-tokenizer pattern exhausted the regex step budget.
+
+Remedy: use a tokenizer whose patterns stay within the regex budget.
+
+## tokenize.unknown_id
+
+A token id is outside the tokenizer vocabulary.
+
+Remedy: pass ids produced by this tokenizer.
+
 ## generate.empty_prompt
 
 The prompt contains no tokens.

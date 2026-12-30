@@ -51,6 +51,13 @@ priv fn generate_cases() -> Vec<bt.models.GenerateError> {
     ]
 }
 
+priv fn tokenize_cases() -> Vec<bt.hub.TokenizeError> {
+    [
+        .PatternBudget { at: 4 },
+        .UnknownId { id: 9 }
+    ]
+}
+
 priv fn load_cases() -> Vec<bt.hub.LoadError> {
     [
         .NotFound { file: "model.safetensors" },
@@ -101,6 +108,10 @@ priv fn generate_codes() -> Vec<str> {
     [e.code().clone() for e in generate_cases()]
 }
 
+priv fn tokenize_codes() -> Vec<str> {
+    [e.code().clone() for e in tokenize_cases()]
+}
+
 priv fn all_codes() -> Vec<str> {
     let codes: Vec<str> = []
     for code in tensor_codes() { codes.push(code.clone()) }
@@ -110,6 +121,7 @@ priv fn all_codes() -> Vec<str> {
     for code in model_codes() { codes.push(code.clone()) }
     for code in load_codes() { codes.push(code.clone()) }
     for code in generate_codes() { codes.push(code.clone()) }
+    for code in tokenize_codes() { codes.push(code.clone()) }
     codes
 }
 
@@ -152,7 +164,9 @@ priv fn documented_codes() -> Vec<str> {
         "load.unsupported_tokenizer",
         "generate.empty_prompt",
         "generate.context_overflow",
-        "generate.bad_sampling"
+        "generate.bad_sampling",
+        "tokenize.pattern_budget",
+        "tokenize.unknown_id"
     ]
 }
 
@@ -177,6 +191,7 @@ test "each error type added later extends the test" {
     assert model_codes().len() == 4
     assert load_codes().len() == 17
     assert generate_codes().len() == 3
+    assert tokenize_codes().len() == 2
     assert all_codes().len() == documented_codes().len()
 }
 
@@ -302,4 +317,12 @@ test "every current error message includes a remedy" {
     for e in model_cases() { assert e.message().contains("\n  ") }
     for e in load_cases() { assert e.message().contains("\n  ") }
     for e in generate_cases() { assert e.message().contains("\n  ") }
+    for e in tokenize_cases() { assert e.message().contains("\n  ") }
+}
+
+test "tokenize error messages include the position or id" {
+    let budget = bt.hub.TokenizeError.PatternBudget { at: 12 }
+    assert budget.message().contains("12")
+    let unknown = bt.hub.TokenizeError.UnknownId { id: 7 }
+    assert unknown.message().contains("7")
 }
