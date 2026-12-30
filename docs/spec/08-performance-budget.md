@@ -1,0 +1,69 @@
+# 08 Performance budget
+
+Targets describe one thread. "Reference machine" is an Apple M4 Max with macOS 26; it is where the probes ran and where milestone snapshots are taken. Hosted runners report numbers but do not gate on them.
+
+## Measured basis
+
+From [feasibility probes](11-feasibility-evidence.md) on the reference machine:
+
+| Quantity | Value |
+|---|---|
+| Lane-structured dot product, 1,536 elements, native | 25 to 34 GFLOP/s |
+| Same, WebAssembly in Node 24 | 6.5 to 7.3 GFLOP/s |
+| Plain scalar loop, native | 2.0 to 2.4 GFLOP/s |
+| `bf16` to `f32` widening, native | 16 billion elements/s |
+
+One decode step of SmolLM2-135M-Instruct multiplies each of its 134.5 million parameters once, about 269 million floating-point operations. At the measured rates, that is roughly 8 to 11 ms of arithmetic plus 8 ms of widening. A scalar implementation would need more than 110 ms. These figures ignore memory latency, so budgets leave a factor of about two.
+
+## Budgets
+
+| Id | Metric | Native reference | Browser on same machine | Gate |
+|---|---|---|---|---|
+| PB-1 | `linear`, `f32` weights 576 by 1536 | >= 20 GFLOP/s | >= 5 GFLOP/s | warning |
+| PB-2 | `linear`, `bf16` weights 576 by 1536 | >= 10 GFLOP/s | >= 2.5 GFLOP/s | warning |
+| PB-3 | Decode, median, 128-token prompt | <= 40 ms/token | <= 150 ms/token | warning |
+| PB-4 | Decode, 95th percentile | <= 1.5 times median | <= 2 times median | warning |
+| PB-5 | Prefill, 128 tokens | >= 30 tokens/s | >= 8 tokens/s | warning |
+| PB-6 | Load from a warm file cache | <= 1.5 s | <= 6 s | warning |
+| PB-7 | Peak memory | Weights + KV cache + 64 MiB | Weights + KV cache + 96 MiB linear memory | hard from M5 |
+| PB-8 | Heap allocations per decoded token after warmup | 0 | 0 | hard |
+| PB-9 | `bloodtorch.wasm`, gzip -9 | | <= 1.5 MiB | hard |
+| PB-10 | Encoding, 1 MB of English text | <= 1 s | <= 4 s | warning |
+
+PB-9 is an estimate: probe modules were 15 to 19 KB before the tokenizer, JSON parser, and Unicode tables. RISK: Unicode tables may dominate. Resolution: the first full build in v0.1-M5 records a size breakdown. If the module exceeds the budget, dead tables are removed before the budget is reconsidered.
+
+For context, the tolerance of the browser user is the binding constraint: 150 ms per token is about seven tokens per second.
+
+## Memory accounting
+
+| Item | SmolLM2, `max_seq` 1,024 | Qwen2.5-0.5B, `max_seq` 2,048 |
+|---|---|---|
+| Weights, `bf16` | 269.0 MB | 988.1 MB |
+| KV cache, `f32` | 47.2 MB | 50.3 MB |
+| Logits | 0.2 MB | 0.6 MB |
+
+## Optimization order
+
+1. Lane-structured kernels (NUM-1) replace scalar reference loops.
+2. Row tiling in `linear`, so one input row is multiplied by several weight rows per pass.
+3. Fused loops for the SwiGLU block and normalization, as PRD section 6 suggests, provided bits do not change.
+4. Blocked prefill, so weights are read once for several positions.
+
+Each step is a separate change with before and after snapshots. Steps that do not improve the decode or prefill median by at least 5 percent on the reference machine are not merged, because they add code without a measurable benefit.
+
+## Profiling procedure
+
+1. `blood profile <entry> --lines` finds where time goes.
+2. `blood profile <entry> --fn <name> --asm` shows whether a loop vectorized and which bounds checks remain.
+3. `blood profile <entry> --alloc` lists allocations in the decode loop.
+4. `bloodtorch-bench compare` confirms the change on snapshots taken in one sitting.
+
+Results are compared only when `compare` accepts them.
+
+## Failure modes
+
+| Failure | Response |
+|---|---|
+| A timing budget is missed on the reference machine at a milestone | Milestone notes state the number; an issue is filed; release is not blocked |
+| A hard budget is missed | Gate fails |
+| Bit equality prevents reaching a budget | Amend NUM-1 for all targets through RFC-0004; never add an exception for one |
