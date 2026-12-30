@@ -1,4 +1,0 @@
-namespace bt
-
-// Placeholder until the package has code; keeps every member under `blood test`.
-test "lib package builds" { assert true }

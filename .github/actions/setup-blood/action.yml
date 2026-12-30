@@ -37,8 +37,5 @@ runs:
           tar -xzf "$ARCHIVE" -C ~/.blood-pinned
           cd "$GITHUB_WORKSPACE"
         fi
-        case "$(blood --version)" in
-          "blood $VERSION "*) blood --version ;;
-          *) echo "expected blood $VERSION, found $(blood --version)" >&2; exit 1 ;;
-        esac
+        tools/ci/check_toolchain.sh
         blood pkg fetch

@@ -11,6 +11,17 @@ blood --version            # inside the repository: blood 0.0.28 (...)
 
 `blood` reads the pin and switches to the matching release by itself. It asks before downloading one, and refuses to download without a terminal, so install the release first in scripts. The environment variable `BLOOD_TOOLCHAIN` overrides the pin; leave it unset.
 
+### Upgrading the pin
+
+A pin change is its own pull request with nothing else in it ([RFC-0001](rfcs/RFC-0001-language-target-and-toolchain-pin.md#moving-the-pin)):
+
+1. Install the release. Preview the source changes with `blood rewrite --to <version>`, then add `--apply`, which also moves the pin in `workspace.blood`.
+2. Run `blood pkg lock`.
+3. Replace the digests in `.github/actions/setup-blood/SHA256SUMS` with those of the new archives.
+4. Run `tools/ci/check_toolchain.sh`, and then every gate below.
+
+`lib/compiler_contract_tests.blood` holds one test for each compiler behavior that the design depends on. If one fails, the release breaks an assumption of an RFC: stay on the old pin, or change that RFC first.
+
 WebAssembly builds also need a Clang with the wasm32 backend and `wasm-ld`. The macOS system compiler has neither. `BLOOD_WASM_LD` selects the linker.
 
 The scripts in `tools/` need [uv](https://docs.astral.sh/uv/), which installs their pinned Python packages.
@@ -46,7 +57,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 
 | Gate | Runners | Local equivalent |
 |---|---|---|
-| `core` | Linux x86-64, macOS arm64 | `blood check && blood lint && blood test --release` |
+| `core` | Linux x86-64, macOS arm64 | `tools/ci/check_toolchain.sh && blood check && blood lint && blood test --release` |
 | `spec` | Linux x86-64 | See [spec/README.md](../spec/README.md#checks) |
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests` and `uv run python fixtures.py` |

@@ -1,3 +1,4 @@
+import os
 import re
 import shutil
 import subprocess
@@ -148,6 +149,14 @@ class Tree(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(["git", "init", "-q", directory], check=True)
             self.assertEqual(self.run_policy(directory), 1)
+
+    def test_toolchain_check(self):
+        check = policy.ROOT / "tools/ci/check_toolchain.sh"
+        unset = {k: v for k, v in os.environ.items() if k != "BLOOD_TOOLCHAIN"}
+        self.assertEqual(subprocess.run([check], env=unset, capture_output=True).returncode, 0)
+        # Fails whether or not the other release is installed: `blood` refuses one that is missing.
+        other = subprocess.run([check], env=unset | {"BLOOD_TOOLCHAIN": "0.0.27"}, capture_output=True, stdin=subprocess.DEVNULL)
+        self.assertNotEqual(other.returncode, 0)
 
     def test_compiler_refuses_unsafe_code_in_the_core(self):
         source = policy.ROOT / "tools/ci/negative/unsafe_core"
