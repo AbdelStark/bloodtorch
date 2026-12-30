@@ -72,6 +72,8 @@ The tests and traces use one configuration:
 uv run --directory tools python fixtures.py --record lean "lean 4.37.0" "cd spec && lake exe emit --out ../fixtures/lean"
 ```
 
+`broadcast_shape.json` is a table rather than an operation on data: each row of its inputs is a pair of shapes with at most three dimensions of sizes 0 to 3, padded in front with -1, and the same row of the output is their broadcast shape, or -2 if they are incompatible.
+
 Two runs on one platform write the same bytes. Another platform may differ in the last bits, because `exp`, `sin`, `cos`, `tanh`, and `pow` come from its C library, and in the `platform` field. Projection weights of the layer and the model are drawn from [-1/4, 1/4], which keeps activations near one, where the absolute tolerance T-OP is meaningful.
 
 ## Checks
