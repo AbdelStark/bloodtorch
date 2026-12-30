@@ -1,0 +1,32 @@
+namespace bt.host
+
+/// The seed that `RngLive` drew, so the run can be repeated.
+pub service ReportedSeed {
+    /// The seed reported for this live run.
+    fn seed() -> u64
+}
+
+/// Draws one seed from the system, reports it, then follows `bt.Rng.Replay`.
+/// Construction fails with an I/O error if the system source is unavailable.
+pub layer RngLive: bt.Rng, ReportedSeed needs { std.sys.Random } fails { std.sys.IoError } {
+    let drawn: u64 = draw_seed()?
+    let state: Shared<Mutex<std.rand.Rng>> = live_state(drawn)
+    fn uniform() -> f32 {
+        Shared.with_mutex<std.rand.Rng, f32>(state, |mut r: std.rand.Rng| { r.unit_f32() })
+    }
+    fn seed() -> u64 { drawn }
+}
+
+priv fn live_state(seed: u64) -> Shared<Mutex<std.rand.Rng>> {
+    Shared.new_mutex<std.rand.Rng>(std.rand.seeded(seed))
+}
+
+priv fn draw_seed() -> u64 needs { std.sys.Random } fails { std.sys.IoError } {
+    let bytes = std.sys.Random.bytes(8) catch {
+        e => fail std.sys.io_of(e.code, "random")
+    }
+    if bytes.len() != 8 { fail std.sys.io(.UnexpectedEof, "random") }
+    let reader = std.bytes.Reader.new(bytes.view_of())
+    if reader.u64_be() is .Some(seed) { return seed }
+    fail std.sys.io(.UnexpectedEof, "random")
+}

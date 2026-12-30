@@ -1,0 +1,37 @@
+namespace bt.host
+
+priv layer BrokenRandom: std.sys.Random {
+    fn bytes(_n: u64) -> Vec<u8> fails { std.os.Errno } {
+        fail std.os.Errno { code: 5 }
+    }
+}
+
+priv fn eight_ids(logits: [f32]) -> Vec<u32> needs { bt.Rng } {
+    let ids: Vec<u32> = []
+    for _i in 0..8 { ids.push(bt.models.sample_top_p(logits, 0.8, 0.9)) }
+    ids
+}
+
+test "replaying the reported seed gives the same ids" {
+    let logits: Vec<f32> = [0.2, 1.4, 0.7, 1.1, 0.3]
+    provide { std.sys.Random.Fixed, RngLive } {
+        let seed = ReportedSeed.seed()
+        let live = eight_ids(logits.view_of())
+        provide { bt.Rng.Replay(seed) } {
+            assert eight_ids(logits.view_of()) == live
+        }
+        assert live.len() == 8
+    }
+}
+
+test "failure of the system source is an I/O error" {
+    provide { BrokenRandom } {
+        let failed = false
+        try {
+            provide { RngLive } {}
+        } catch {
+            std.sys.IoError { kind: _, path: name } => { failed = name == "random" }
+        }
+        assert failed
+    }
+}
