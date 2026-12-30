@@ -135,10 +135,36 @@ jobs:
           BLOOD_CC: clang
           BLOOD_WASM_LD: wasm-ld
 
+  parity:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-blood
+      - name: Compare operations and Lean traces
+        run: |
+          mkdir -p runs
+          status=0
+          blood run --release bt.bench.parity.main -- ops --report runs/ops.txt || status=1
+          blood run --release bt.bench.parity.main -- lean --report runs/lean.txt || status=1
+          exit "$status"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parity-${{ matrix.os }}
+          path: runs/
+          if-no-files-found: warn
+
   # Branch protection requires this job only. It fails when a gate failed, was cancelled, or was skipped.
   required:
     if: always()
-    needs: [isolation, policy, spec, core, wasm]
+    needs: [isolation, policy, spec, core, wasm, parity]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
