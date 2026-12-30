@@ -54,6 +54,7 @@ Invariants keep these identifiers in code comments and test names, so a search f
 | `bloodtorch.pending.v1` | By hand | Parity tool, isolation gate | [0017](../rfcs/RFC-0017-ci-gates-isolation-and-site.md#isolation-rules) |
 | `bloodtorch.models.v1` | By hand | Host, site, CI | 0014, 0009 |
 | `bloodtorch.tokenizer.v1` | Generators | Parity tool, CI | 0010, 0014 |
+| `bloodtorch.llm.v1` | Generators | Parity tool, CI | 0012, 0014 |
 | `bloodtorch.bench.v1` | Benchmark harness | `compare`, site | [0016](../rfcs/RFC-0016-benchmark-harness.md) |
 | `bloodtorch.events.v1` | CLI `--json` | Scripts | [0012](../rfcs/RFC-0012-generation-sampling-and-cli.md) |
 | `bloodtorch.timings.v1` | Wasm module | Playground | [0015](../rfcs/RFC-0015-wasm-abi-and-playground.md) |

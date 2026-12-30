@@ -240,6 +240,27 @@
       "command": "cd spec && lake exe emit --out ../fixtures/lean"
     },
     {
+      "path": "llm/qwen2.5-0.5b-instruct.safetensors",
+      "bytes": 22064824,
+      "sha256": "76d2657d2deb971d309b31d671f07a2e34de83ec3ba6307b92121fe38b355a3d",
+      "producer": "transformers 5.27.1",
+      "command": "uv run --directory tools python generate.py llm"
+    },
+    {
+      "path": "llm/smollm2-135m-instruct.safetensors",
+      "bytes": 11952816,
+      "sha256": "cd3e06566fbc1d6adb19420b983352dcddc2f16279f99af2bef64cdf4dbaa075",
+      "producer": "transformers 5.27.1",
+      "command": "uv run --directory tools python generate.py llm"
+    },
+    {
+      "path": "llm/suite.json",
+      "bytes": 51033,
+      "sha256": "2f37b3e5f0d137ac90f104d26b4d2335ac7023a033b9667e71f9d8920bade17f",
+      "producer": "transformers 5.27.1",
+      "command": "uv run --directory tools python generate.py llm"
+    },
+    {
       "path": "ops/add.json",
       "bytes": 6122,
       "sha256": "bc1e5469676865ceed6ebf39fc2813997d24f0e4306334150d07b0184cffd944",

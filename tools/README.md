@@ -12,6 +12,8 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 | `uv run --directory tools python generate.py tiny --check` | Compare the committed tiny-model files with newly generated ones, and write nothing |
 | `uv run --directory tools python generate.py tokenizer` | Regenerate `fixtures/tokenizer/` from the pinned tokenizers and record it in the manifest |
 | `uv run --directory tools python generate.py tokenizer --check` | Compare the committed tokenizer suite with newly generated ids, and write nothing |
+| `uv run --directory tools python generate.py llm` | Regenerate `fixtures/llm/` from the pinned checkpoints and record it in the manifest |
+| `uv run --directory tools python generate.py llm --check` | Compare the committed checkpoint goldens with newly generated ids, gaps, and tensors, and write nothing |
 | `python3 tools/fetch_tokenizers.py` | Download the pinned `tokenizer.json` files into `.cache/models` |
 | `uv run --directory tools python fixtures.py` | Validate every fixture against its schema and digest |
 | `uv run --directory tools python compare_traces.py <expected> <actual>` | Compare two directories of traces |
@@ -40,6 +42,13 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 3. Review the difference. Each tensor is on one line, so unrelated lines must not change.
 4. Keep the directory below 5 MB. Open a pull request that contains no kernel change ([rules](../CONTRIBUTING.md#changing-what-a-kernel-computes)).
 
+## Regenerating the checkpoint goldens
+
+1. The eight prompts live in `llm_suite.py`. Each is rendered with `apply_chat_template` and `add_generation_prompt=True`. The context prompt is padded until the rendered ids have length 512.
+2. Run `generate.py llm`. It downloads the pinned checkpoint files into `.cache/models` if they are missing, and checks each digest against `fixtures/models.json`.
+3. Review the difference. Each prompt is one object. The hidden-state tensors are the system prompt at every RFC-0011 probe point.
+4. Keep the whole `fixtures/` tree below 50 MB. A prompt whose gap is below 0.01 stays in the suite and is marked not admitted.
+
 ## Regenerating the tokenizer suite
 
 1. The suite texts live in `tokenizer_suite.py`. Goldens come from `tokenizers` 0.23.3 for both pinned checkpoints. Chat cases are the strings `apply_chat_template` returns for the pinned `tokenizer_config.json` files.
@@ -49,7 +58,7 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 
 ## Checking committed goldens
 
-With `--check`, the bytes must be equal on the platform recorded in the files. On another platform the inputs must be equal and the outputs within 1e-6, or equal if they are half precision, because PyTorch chooses its vector code by processor. Gradient goldens on another platform are recomputed from the committed inputs, because a finite-difference retry can draw different values on another processor. Tiny-model goldens on another platform are recomputed from the committed weights, and the outputs must agree within 1e-5, the RFC-0011 bound for these models.
+With `--check`, the bytes must be equal on the platform recorded in the files. On another platform the inputs must be equal and the outputs within 1e-6, or equal if they are half precision, because PyTorch chooses its vector code by processor. Gradient goldens on another platform are recomputed from the committed inputs, because a finite-difference retry can draw different values on another processor. Tiny-model goldens on another platform are recomputed from the committed weights, and the outputs must agree within 1e-5, the RFC-0011 bound for these models. Checkpoint goldens on another platform are recomputed from the committed input ids. The greedy ids must be equal, and the hidden states and logits must meet T-HIDDEN and T-LOGIT.
 
 ## Half precision
 
