@@ -1,0 +1,53 @@
+namespace bt.ops.reference
+
+// Agreement with Lean and PyTorch is tested in bench/attention_tests.blood, which can read fixtures.
+
+test "attention over one row returns its value" {
+    let (q, key, value) = (uneven(4), uneven(4), uneven(5))
+    let weights: Vec<f32> = [0.0]
+    let out: Vec<f32> = Vec.filled(4, 9.0)
+    attend(q, key, value[0..4], 1, 4, mut weights, mut out)
+    assert out == value[0..4].to_vec() && weights == [1.0]
+}
+
+test "equal scores share the weight" {
+    let keys: Vec<f32> = Vec.filled(8, 1.0)
+    let weights: Vec<f32> = Vec.filled(4, 0.0)
+    let out: Vec<f32> = Vec.filled(2, 0.0)
+    attend([3.0, -1.0], keys, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 4, 2, mut weights, mut out)
+    assert weights == [0.25, 0.25, 0.25, 0.25] && out == [4.0, 5.0]
+}
+
+test "rows beyond len are neither read nor written" {
+    let (len, d) = (3u64, 5u64)
+    let q = uneven(d)
+    // Small keys, so that no weight rounds to 0 and hides its row.
+    let keys: Vec<f32> = []
+    for x in uneven(len * d) { keys.push(x * 1.0e-6) }
+    let values = uneven(len * d)
+    let weights: Vec<f32> = Vec.filled(len, 0.0)
+    let want: Vec<f32> = Vec.filled(d, 0.0)
+    attend(q, keys, values, len, d, mut weights, mut want)
+    for w in weights { assert w > 0.0 }
+
+    for _i in 0..4 * d {
+        keys.push(std.f32.NAN)
+        values.push(std.f32.NAN)
+    }
+    let longer: Vec<f32> = Vec.filled(len + 4, -1.0)
+    let out: Vec<f32> = Vec.filled(d, 0.0)
+    attend(q, keys, values, len, d, mut longer, mut out)
+    assert out == want && longer[0..len].to_vec() == weights
+    for i in len..len + 4 { assert longer[i] == -1.0 }
+}
+
+@budget(max_heap_allocs: 0) priv fn attend_without_heap(q: [f32], rows: [f32], mut weights: [f32], mut out: [f32]) {
+    attend(q, rows, rows, weights.len(), q.len(), mut weights, mut out)
+}
+
+test "attention does not allocate" {
+    let weights: Vec<f32> = Vec.filled(2, 0.0)
+    let out: Vec<f32> = Vec.filled(17, 0.0)
+    attend_without_heap(uneven(17), uneven(34), mut weights, mut out)
+    assert out != Vec.filled(17, 0.0)
+}
