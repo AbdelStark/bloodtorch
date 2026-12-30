@@ -27,6 +27,13 @@ priv fn param_cases() -> Vec<bt.nn.ParamError> {
     ]
 }
 
+priv fn cache_cases() -> Vec<CacheError> {
+    [
+        .Full { max_seq: 8 },
+        .TooLarge
+    ]
+}
+
 priv fn load_cases() -> Vec<bt.hub.LoadError> {
     [
         .NotFound { file: "model.safetensors" },
@@ -59,6 +66,10 @@ priv fn param_codes() -> Vec<str> {
     [e.code().clone() for e in param_cases()]
 }
 
+priv fn cache_codes() -> Vec<str> {
+    [e.code().clone() for e in cache_cases()]
+}
+
 priv fn load_codes() -> Vec<str> {
     [e.code().clone() for e in load_cases()]
 }
@@ -68,6 +79,7 @@ priv fn all_codes() -> Vec<str> {
     for code in tensor_codes() { codes.push(code.clone()) }
     for code in autograd_codes() { codes.push(code.clone()) }
     for code in param_codes() { codes.push(code.clone()) }
+    for code in cache_codes() { codes.push(code.clone()) }
     for code in load_codes() { codes.push(code.clone()) }
     codes
 }
@@ -86,6 +98,8 @@ priv fn documented_codes() -> Vec<str> {
         "autograd.node_out_of_range",
         "param.unknown_name",
         "param.shape_mismatch",
+        "cache.full",
+        "cache.too_large",
         "load.not_found",
         "load.io",
         "load.short_read",
@@ -121,6 +135,7 @@ test "each error type added later extends the test" {
     assert tensor_codes().len() == 7
     assert autograd_codes().len() == 3
     assert param_codes().len() == 2
+    assert cache_codes().len() == 2
     assert load_codes().len() == 15
     assert all_codes().len() == documented_codes().len()
 }
@@ -234,5 +249,6 @@ test "every current error message includes a remedy" {
     for e in tensor_cases() { assert e.message().contains("\n  ") }
     for e in autograd_cases() { assert e.message().contains("\n  ") }
     for e in param_cases() { assert e.message().contains("\n  ") }
+    for e in cache_cases() { assert e.message().contains("\n  ") }
     for e in load_cases() { assert e.message().contains("\n  ") }
 }

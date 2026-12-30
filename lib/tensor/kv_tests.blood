@@ -1,0 +1,169 @@
+namespace bt
+
+priv struct ListCache {
+    shape: KvShape
+    len: u64
+    pending: u64
+    keys: Vec<f32>
+    values: Vec<f32>
+}
+
+priv fn list_open(shape: KvShape) -> ListCache {
+    let n = shape.layers * shape.kv_heads * shape.max_seq * shape.head_dim
+    ListCache {
+        shape,
+        len: 0,
+        pending: 0,
+        keys: Vec.filled(n, 0.0),
+        values: Vec.filled(n, 0.0)
+    }
+}
+
+priv fn list_offset(shape: KvShape, layer: u64, head: u64, position: u64) -> u64 {
+    ((layer * shape.kv_heads + head) * shape.max_seq + position) * shape.head_dim
+}
+
+priv fn list_write(mut m: ListCache, layer: u64, k: [f32], v: [f32]) -> () {
+    for head in 0..m.shape.kv_heads {
+        let start = list_offset(m.shape, layer, head, m.len)
+        let src = head * m.shape.head_dim
+        for j in 0..m.shape.head_dim {
+            m.keys[start + j] = k[src + j]
+            m.values[start + j] = v[src + j]
+        }
+    }
+    m.pending += 1
+}
+
+priv fn list_row(data: Vec<f32>, shape: KvShape, len: u64, pending: u64, layer: u64, head: u64) -> Vec<f32> {
+    let visible = if layer < pending { len + 1 } else { len }
+    let start = list_offset(shape, layer, head, 0)
+    data.view_of()[start..start + visible * shape.head_dim].to_vec()
+}
+
+priv fn same_row(got: [f32], want: [f32]) -> bool {
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        if got[i] != want[i] { return false }
+    }
+    true
+}
+
+priv fn check_model(c: KvCache, m: ListCache) -> bool {
+    if c.seq_len() != m.len { return false }
+    let pending_bit: u64 = if m.pending > 0 { 1 } else { 0 }
+    if m.len + pending_bit > m.shape.max_seq { return false }
+    for layer in 0..m.shape.layers {
+        for head in 0..m.shape.kv_heads {
+            if !same_row(c.keys(layer, head), list_row(m.keys, m.shape, m.len, m.pending, layer, head)) {
+                return false
+            }
+            if !same_row(c.values(layer, head), list_row(m.values, m.shape, m.len, m.pending, layer, head)) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn fill_heads(width: u64, tag: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..width { out.push(tag + i.to_f32()) }
+    out
+}
+
+test "KvCache.bytes matches both reference shapes at 2048 positions" {
+    let smol = KvShape { layers: 30, kv_heads: 3, head_dim: 64, max_seq: 2048 }
+    let qwen = KvShape { layers: 24, kv_heads: 2, head_dim: 64, max_seq: 2048 }
+    assert KvCache.bytes(smol) == .Some(94371840)
+    assert KvCache.bytes(qwen) == .Some(50331648)
+}
+
+test "KvCache.bytes is None when the size overflows" {
+    let huge = KvShape { layers: std.u64.MAX, kv_heads: 2, head_dim: 2, max_seq: 2 }
+    assert KvCache.bytes(huge) == .None
+    match move (try KvCache.open(huge)) {
+        .Ok(c) => { c.close(); assert false }
+        .Err(e) => assert e == .TooLarge
+    }
+}
+
+test "write fails Full when seq_len equals max_seq" {
+    let shape = KvShape { layers: 1, kv_heads: 1, head_dim: 2, max_seq: 1 }
+    let c = KvCache.open(shape)?
+    let row: [f32] = [1.0, 2.0]
+    c.write(0, row, row) catch { e => { c.close(); fail e } }
+    c.commit()
+    let again = try c.write(0, row, row)
+    assert again.err() == .Some(.Full { max_seq: 1 })
+    c.close()
+}
+
+test "KV-2: a partial write followed by truncate leaves no visible change" {
+    let shape = KvShape { layers: 2, kv_heads: 1, head_dim: 2, max_seq: 4 }
+    let c = KvCache.open(shape)?
+    let first: [f32] = [1.0, 2.0]
+    let second: [f32] = [3.0, 4.0]
+    c.write(0, first, first) catch { e => { c.close(); fail e } }
+    c.write(1, first, first) catch { e => { c.close(); fail e } }
+    c.commit()
+    c.write(0, second, second) catch { e => { c.close(); fail e } }
+    assert c.keys(0, 0).len() == 4
+    assert c.keys(1, 0).len() == 2
+    c.truncate(c.seq_len())
+    assert c.seq_len() == 1
+    assert same_row(c.keys(0, 0), first)
+    assert same_row(c.keys(1, 0), first)
+    assert c.values(0, 0).len() == 2
+    c.close()
+}
+
+test "KV-4: a layer is visible only after it writes, in order 0 then 1" {
+    let shape = KvShape { layers: 2, kv_heads: 1, head_dim: 2, max_seq: 2 }
+    let c = KvCache.open(shape)?
+    let row: [f32] = [5.0, 6.0]
+    assert c.keys(0, 0).len() == 0
+    assert c.keys(1, 0).len() == 0
+    c.write(0, row, row) catch { e => { c.close(); fail e } }
+    assert same_row(c.keys(0, 0), row)
+    assert c.keys(1, 0).len() == 0
+    c.write(1, row, row) catch { e => { c.close(); fail e } }
+    assert same_row(c.keys(1, 0), row)
+    c.commit()
+    assert c.seq_len() == 1
+    c.close()
+}
+
+test "KV-1, KV-2, and KV-4: random write, commit, and truncate match a list model" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let shape = KvShape { layers: 3, kv_heads: 2, head_dim: 2, max_seq: 5 }
+    let c = KvCache.open(shape)?
+    let m = list_open(shape)
+    let width = shape.kv_heads * shape.head_dim
+    assert check_model(c, m)
+    for step in 0..80 {
+        let choice = r.below(3)
+        if choice == 0 && m.pending < shape.layers && m.len < shape.max_seq {
+            let k = fill_heads(width, step.to_f32())
+            let v = fill_heads(width, step.to_f32() + 0.5)
+            c.write(m.pending, k.view_of(), v.view_of()) catch { e => { c.close(); fail e } }
+            list_write(mut m, m.pending, k.view_of(), v.view_of())
+        } else if choice == 1 && m.pending == shape.layers {
+            c.commit()
+            m.len += 1
+            m.pending = 0
+        } else if m.len > 0 {
+            let keep = r.below(m.len + 1)
+            c.truncate(keep)
+            m.len = keep
+            m.pending = 0
+        }
+        assert check_model(c, m)
+    }
+    c.close()
+}
+
+test "CacheError codes are stable" {
+    assert CacheError.Full { max_seq: 8 }.code() == "cache.full"
+    assert CacheError.TooLarge.code() == "cache.too_large"
+}

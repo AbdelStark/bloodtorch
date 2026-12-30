@@ -1,0 +1,157 @@
+// Linear KV cache for decode. See RFC-0008.
+namespace bt
+
+/// Cache dimensions. Memory is `2 * layers * kv_heads * head_dim * max_seq * 4` bytes.
+@derive(Copy, Eq, Show) pub struct KvShape {
+    pub layers: u64
+    pub kv_heads: u64
+    pub head_dim: u64
+    pub max_seq: u64
+}
+
+/// Keys and values for every layer, allocated once for `max_seq` positions.
+///
+/// Layout is `[layer][head][position][head_dim]`. KV-1: `len + (pending > 0) <= max_seq`.
+/// KV-2: an accessor returns only positions written since the last `truncate`. KV-3: a slice
+/// borrowed from the cache cannot outlive the next `write`, `commit`, `truncate`, or `close`.
+/// KV-4: layers write in order `0..layers`.
+pub linear struct KvCache {
+    priv keys: Vec<f32>
+    priv values: Vec<f32>
+    priv shape: KvShape
+    priv len: u64
+    priv pending: u64
+}
+
+/// Why a cache operation failed.
+@derive(Copy, Eq, Show) pub enum CacheError {
+    /// `write` was called when `seq_len` already equals `max_seq`.
+    Full { max_seq: u64 }
+    /// The byte size overflows `u64`, or does not fit the address space.
+    TooLarge
+}
+
+/// Stable code of `e`, of the form `cache.<variant>`.
+pub fn CacheError.code(e: CacheError) -> str {
+    match e {
+        .Full { .. } => "cache.full"
+        .TooLarge => "cache.too_large"
+    }
+}
+
+/// One sentence that states what is wrong, then a remedy.
+pub fn CacheError.message(e: CacheError) -> str {
+    match e {
+        .Full { max_seq } =>
+            "The KV cache is full at ${max_seq} positions.\n  Open a cache with a larger max_seq, or stop generation."
+        .TooLarge =>
+            "The KV cache size does not fit in memory.\n  Use a smaller max_seq, or fewer layers, heads, or head dimensions."
+    }
+}
+
+/// Bytes of keys and values, or `None` when that size overflows or does not fit the address space.
+pub fn KvCache.bytes(shape: KvShape) -> Option<u64> {
+    let elements = cache_elements(shape) ?? return .None
+    if elements > max_cache_elements() { return .None }
+    let bytes = checked_mul(elements, 8) ?? return .None
+    if bytes > max_cache_bytes() { return .None }
+    .Some(bytes)
+}
+
+/// Allocates keys and values for `shape`. Fails with `TooLarge` before allocating.
+pub fn KvCache.open(shape: KvShape) -> KvCache fails { CacheError } {
+    let bytes = KvCache.bytes(shape) ?? fail .TooLarge
+    let elements = bytes / 8
+    KvCache {
+        keys: Vec.filled(elements, 0.0),
+        values: Vec.filled(elements, 0.0),
+        shape,
+        len: 0,
+        pending: 0
+    }
+}
+
+/// Writes one position for one layer at index `len`. `k` and `v` are `kv_heads * head_dim` long.
+///
+/// Fails with `Full` when the cache already holds `max_seq` positions. Traps when `layer` is not
+/// the next layer (KV-4), or when `k` or `v` has the wrong length.
+pub fn KvCache.write(mut c: KvCache, layer: u64, k: [f32], v: [f32]) -> () fails { CacheError } {
+    if c.len == c.shape.max_seq { fail .Full { max_seq: c.shape.max_seq } }
+    assert layer == c.pending
+    let width = c.shape.kv_heads * c.shape.head_dim
+    assert k.len() == width && v.len() == width
+    for head in 0..c.shape.kv_heads {
+        let start = cache_offset(c.shape, layer, head, c.len)
+        let src = head * c.shape.head_dim
+        for j in 0..c.shape.head_dim {
+            c.keys[start + j] = k[src + j]
+            c.values[start + j] = v[src + j]
+        }
+    }
+    c.pending += 1
+}
+
+/// Publishes the pending position. Traps unless every layer wrote it.
+pub fn KvCache.commit(mut c: KvCache) -> () requires c.pending == c.shape.layers {
+    c.len += 1
+    c.pending = 0
+}
+
+/// Discards positions at and beyond `len`, including a partial write.
+pub fn KvCache.truncate(mut c: KvCache, len: u64) -> () requires len <= c.len {
+    c.len = len
+    c.pending = 0
+}
+
+/// Number of committed positions.
+pub fn KvCache.seq_len(c: KvCache) -> u64 { c.len }
+
+/// Keys of one head. Covers `len + 1` positions after that layer wrote the current position, else `len`.
+///
+/// Traps when `layer` or `head` is out of range. The slice cannot outlive the next mutation (KV-3).
+pub fn KvCache.keys(c: KvCache, layer: u64, head: u64) -> [f32] {
+    cache_row(c.keys, c.shape, c.len, c.pending, layer, head)
+}
+
+/// Values of one head. Covers `len + 1` positions after that layer wrote the current position, else `len`.
+///
+/// Traps when `layer` or `head` is out of range. The slice cannot outlive the next mutation (KV-3).
+pub fn KvCache.values(c: KvCache, layer: u64, head: u64) -> [f32] {
+    cache_row(c.values, c.shape, c.len, c.pending, layer, head)
+}
+
+/// Releases the cache. A cache that is dropped without `close` does not compile.
+pub fn KvCache.close(move c: KvCache) -> () {
+    let KvCache { keys: _, values: _, shape: _, len: _, pending: _ } = c
+}
+
+priv fn cache_elements(shape: KvShape) -> Option<u64> {
+    let a = checked_mul(shape.layers, shape.kv_heads) ?? return .None
+    let b = checked_mul(a, shape.head_dim) ?? return .None
+    checked_mul(b, shape.max_seq)
+}
+
+priv fn checked_mul(a: u64, b: u64) -> Option<u64> {
+    if a != 0 && b > std.u64.MAX / a { return .None }
+    .Some(a * b)
+}
+
+priv fn max_cache_elements() -> u64 {
+    if std.mem.size_of<Box<u8>>() == 4 { 1 << 29 } else { 1 << 61 }
+}
+
+priv fn max_cache_bytes() -> u64 {
+    if std.mem.size_of<Box<u8>>() == 4 { (1 << 32) - 1 } else { std.u64.MAX }
+}
+
+priv fn cache_offset(shape: KvShape, layer: u64, head: u64, position: u64) -> u64 {
+    ((layer * shape.kv_heads + head) * shape.max_seq + position) * shape.head_dim
+}
+
+priv fn cache_row(data: Vec<f32>, shape: KvShape, len: u64, pending: u64, layer: u64, head: u64) -> [f32] {
+    assert layer < shape.layers && head < shape.kv_heads
+    let visible = if layer < pending { len + 1 } else { len }
+    let start = cache_offset(shape, layer, head, 0)
+    let view = data.view_of()
+    view[start..start + visible * shape.head_dim]
+}
