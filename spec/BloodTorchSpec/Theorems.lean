@@ -1,3 +1,4 @@
+import BloodTorchSpec.Attention
 import BloodTorchSpec.Broadcast
 import BloodTorchSpec.Layout
 
@@ -164,5 +165,62 @@ theorem expand_dims (l : Layout) (target : List Nat)
     obtain ⟨r, hr, hrev⟩ := h
     rw [List.map_reverse, hr, ← hrev, List.reverse_reverse]
   simp only [Layout.expand, List.map_reverse, expandRev_dims _ _ h', List.reverse_reverse]
+
+/-! ### Attention -/
+
+variable {α : Type} [Scalar α]
+
+/-- No position attends to a later one. -/
+theorem causal (q : Vec α) (k : Nat → Vec α) (d i j : Nat) (h : i < j) : attnWeight q k d i j = 0 := by
+  simp [attnWeight, weight, Nat.not_le.mpr h]
+
+/-- `a` and `b` hold the same rows at positions `0..=i`. -/
+def AgreeTo (i : Nat) (a b : Mat α) : Prop := ∀ p, p ≤ i → row a p = row b p
+
+theorem build_congr {β : Type} {n : Nat} {f g : Nat → β} (h : ∀ i, i < n → f i = g i) :
+    build n f = build n g := by
+  unfold build
+  congr 1
+  exact List.map_congr_left fun i hi => h i (List.mem_range.mp hi)
+
+theorem foldl_congr {β γ : Type} {f g : β → γ → β} :
+    ∀ (l : List γ) (b : β), (∀ b, ∀ c ∈ l, f b c = g b c) → l.foldl f b = l.foldl g b
+  | [], _, _ => rfl
+  | c :: cs, b, h => by
+      simp only [List.foldl_cons]
+      rw [h b c (by simp)]
+      exact foldl_congr cs _ fun b c hc => h b c (by simp [hc])
+
+theorem attend_congr (q : Vec α) {k k' v v' : Nat → Vec α} (d : Nat) {i : Nat}
+    (hk : ∀ j, j ≤ i → k j = k' j) (hv : ∀ j, j ≤ i → v j = v' j) :
+    attend q k v d i = attend q k' v' d i := by
+  have hp : probs q k d i = probs q k' d i := by
+    unfold probs
+    congr 1
+    exact build_congr fun j hj => by rw [hk j (by omega)]
+  unfold attend
+  simp only [hp]
+  refine foldl_congr _ _ fun acc j hj => ?_
+  rw [hv j (by have := List.mem_range.mp hj; omega)]
+
+omit [Scalar α] in
+theorem row_build {n i : Nat} (f : Nat → Vec α) (h : i < n) : row (build n f) i = f i := by
+  simp [row, build, h]
+
+/-- Output row `i` depends only on inputs at positions `0..=i`, whatever follows them. -/
+theorem causal_prefix (heads kvHeads d : Nat) {q k v q' k' v' : Mat α} {i : Nat}
+    (hi : i < q.size) (hi' : i < q'.size)
+    (hq : row q i = row q' i) (hk : AgreeTo i k k') (hv : AgreeTo i v v') :
+    row (groupedAttention heads kvHeads d q k v) i =
+      row (groupedAttention heads kvHeads d q' k' v') i := by
+  have heads_eq (r : Nat) := attend_congr (head (row q' i) d r) d (i := i)
+    (k := fun j => head (row k j) d (r / (heads / kvHeads)))
+    (k' := fun j => head (row k' j) d (r / (heads / kvHeads)))
+    (v := fun j => head (row v j) d (r / (heads / kvHeads)))
+    (v' := fun j => head (row v' j) d (r / (heads / kvHeads)))
+    (fun j hj => by simp only [hk j hj]) (fun j hj => by simp only [hv j hj])
+  unfold groupedAttention
+  rw [row_build _ hi, row_build _ hi']
+  simp only [groupedRow, hq, heads_eq]
 
 end BloodTorchSpec

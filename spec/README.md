@@ -23,6 +23,10 @@ cd spec && lake build
 | `dim_assoc`, `shape_assoc` | Broadcasting is associative, including which inputs fail |
 | `shape_comm` | Broadcasting is commutative |
 | `expand_dims` | Expanding a layout yields the requested shape whenever its own shape broadcasts to it |
+| `causal` | For `i < j`, the attention weight from position `i` to position `j` is `0` |
+| `causal_prefix` | Row `i` of the attention output depends only on inputs at positions up to `i` |
+
+The attention theorems hold for every `Scalar`, including `Float32`: the weight is the literal zero, chosen by comparing indices.
 
 `span_contiguous` needs positive dimensions, and `in_bounds` holds vacuously without them. `not_valid_of_zero_dim` covers the remaining case.
 
@@ -30,7 +34,7 @@ cd spec && lake build
 
 Operations are defined once over the class `Scalar` and evaluated at `Float32`. Each follows the [definition table of RFC-0004](../docs/rfcs/RFC-0004-numerical-contract-and-kernels.md#definitions), including evaluation order.
 
-| Definition in `Ops.lean` | Kernel in `bt.ops` |
+| Definition in `Ops.lean` and `Attention.lean` | Kernel in `bt.ops` |
 |---|---|
 | `sum` | The NUM-1 reduction inside every kernel |
 | `dot`, `linear`, `matmul` | The same names |
@@ -39,6 +43,7 @@ Operations are defined once over the class `Scalar` and evaluated at `Float32`. 
 | `silu` | `silu` |
 | `gelu`, `geluTanh` | `gelu` with `tanh_approx` false and true |
 | `rope` | `rope` |
+| `attend` | `attend` |
 | `ropeAngles` | `bt.nn.RotaryEmbedding`, before cosine and sine |
 
 The kernels use their own `exp`, `tanh`, `sin`, `cos`, and `erf`, and `Float32` in Lean uses those of the C library, so the two agree within tolerance T-OP, not in bits. Lean has no `erf`; `Scalar.lean` implements it in double precision and states its error.
