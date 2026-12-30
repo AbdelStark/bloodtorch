@@ -47,6 +47,11 @@ def is_header(path: Path, fixtures: Path) -> bool:
     return relative.parts[:1] == ("headers",)
 
 
+def is_corrupt(path: Path, fixtures: Path) -> bool:
+    relative = path.relative_to(fixtures)
+    return relative.parts[:1] == ("corrupt",)
+
+
 def check_header(path: Path) -> list[str]:
     """A safetensors header is a JSON object of tensors, not a bloodtorch schema document."""
     try:
@@ -62,6 +67,8 @@ def check_tree(fixtures: Path) -> list[str]:
     """Problems found in a fixture directory: documents, digests, and unlisted files."""
     problems = []
     for path in sorted(fixtures.rglob("*.json")):
+        if is_corrupt(path, fixtures):
+            continue
         try:
             found = check_header(path) if is_header(path, fixtures) else check_document(load(path))
         except ValueError as error:
@@ -83,7 +90,8 @@ def check_tree(fixtures: Path) -> list[str]:
         if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
             problems.append(f"{path}: content differs from the digest in manifest.json")
     present = {p.relative_to(fixtures).as_posix() for p in fixtures.rglob("*") if p.is_file()}
-    problems += [f"{path}: not listed in manifest.json" for path in sorted(present - listed - UNLISTED)]
+    unlisted = {path for path in present - listed - UNLISTED if not path.startswith("corrupt/")}
+    problems += [f"{path}: not listed in manifest.json" for path in sorted(unlisted)]
     return problems
 
 

@@ -1,0 +1,123 @@
+namespace bt.hub
+
+priv fn u64_le(n: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..8 { out.push((n >> (8 * i)).to_u8()) }
+    out
+}
+
+priv fn pack(json: str, data_len: u64) -> Vec<u8> {
+    pack_bytes(std.bytes.of_str(json).view_of(), data_len)
+}
+
+priv fn pack_bytes(header: [u8], data_len: u64) -> Vec<u8> {
+    let out = u64_le(header.len())
+    for b in header { out.push(b) }
+    for _ in 0..data_len { out.push(0) }
+    out
+}
+
+priv fn err_of(bytes: Vec<u8>) -> Option<LoadError> {
+    (try { parse_safetensors("model.safetensors", bytes.view_of())? }).err()
+}
+
+priv fn header_err(json: str, data_len: u64) -> Option<LoadError> {
+    (try { parse_header("model.safetensors", std.bytes.of_str(json).view_of(), 8 + json.len(), data_len)? }).err()
+}
+
+test "ST-1: a file shorter than 8 bytes is ShortRead" {
+    let short: Vec<u8> = [1, 2, 3]
+    assert err_of(short) == .Some(.ShortRead { file: "model.safetensors", at: 0, want: 8 })
+}
+
+test "ST-1: a truncated header is ShortRead" {
+    let bytes: Vec<u8> = [8, 0, 0, 0, 0, 0, 0, 0, '{', '}']
+    assert err_of(bytes) == .Some(.ShortRead { file: "model.safetensors", at: 8, want: 8 })
+}
+
+test "ST-1: a header longer than 100 MB is HeaderTooLarge" {
+    assert err_of(u64_le(100000001)) == .Some(.HeaderTooLarge { file: "model.safetensors", len: 100000001 })
+}
+
+test "ST-2: a header that is not a JSON object is BadHeader" {
+    let err = err_of(pack("[1]", 0))
+    assert err is .Some(.BadHeader { file, at: _, detail: _ }) && file == "model.safetensors"
+}
+
+test "ST-2: invalid JSON is BadHeader" {
+    let err = err_of(pack("{", 0))
+    assert err is .Some(.BadHeader { .. })
+}
+
+test "ST-2: a header that does not start with { is BadHeader" {
+    let err = err_of(pack(" {\"w\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,4]}}", 4))
+    assert err == .Some(.BadHeader { file: "model.safetensors", at: 0, detail: "header must start with {" })
+}
+
+test "ST-3: metadata values must be strings" {
+    let err = err_of(pack(r#"{"__metadata__":{"format":1},"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#, 4))
+    assert err is .Some(.BadHeader { detail, .. }) && detail == "__metadata__ values must be strings"
+}
+
+test "ST-4: a tensor missing a required field is BadHeader" {
+    let err = err_of(pack(r#"{"w":{"dtype":"F32","shape":[1]}}"#, 4))
+    assert err is .Some(.BadHeader { detail, .. }) && detail == "tensor needs dtype, shape, and data_offsets"
+}
+
+test "ST-4: a duplicate tensor name is DuplicateTensor" {
+    let json = r#"{"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#
+    assert err_of(pack(json, 4)) == .Some(.DuplicateTensor { tensor: "w" })
+}
+
+test "ST-5: an unsupported dtype is UnsupportedDType" {
+    assert err_of(pack(r#"{"w":{"dtype":"I64","shape":[1],"data_offsets":[0,4]}}"#, 4)) ==
+        .Some(.UnsupportedDType { tensor: "w", dtype: "I64" })
+}
+
+test "ST-6: offsets that do not match the shape are BadOffsets" {
+    assert err_of(pack(r#"{"w":{"dtype":"F32","shape":[2],"data_offsets":[0,4]}}"#, 4)) ==
+        .Some(.BadOffsets { tensor: "w", begin: 0, end: 4 })
+}
+
+test "ST-7: a gap between tensors is BadOffsets" {
+    let json = r#"{"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},"b":{"dtype":"F32","shape":[1],"data_offsets":[8,12]}}"#
+    assert err_of(pack(json, 12)) == .Some(.BadOffsets { tensor: "b", begin: 8, end: 12 })
+}
+
+test "empty tensors and trailing header spaces are accepted" {
+    let empty = parse_safetensors("model.safetensors", pack(r#"{"e":{"dtype":"F32","shape":[0],"data_offsets":[0,0]}}"#, 0).view_of())?
+    assert empty.tensors.len() == 1 && empty.tensors[0].name == "e" && empty.tensors[0].begin == 0 && empty.tensors[0].end == 0
+    let padded = parse_header("model.safetensors", std.bytes.of_str("{}  ").view_of(), 12, 0)?
+    assert padded.tensors.len() == 0
+    let scalar = parse_safetensors("model.safetensors", pack(r#"{"s":{"dtype":"BF16","shape":[],"data_offsets":[0,2]}}"#, 2).view_of())?
+    assert scalar.tensors[0].dtype == .Bf16 && scalar.tensors[0].shape.len() == 0
+}
+
+test "F32 F16 and BF16 tensors parse and sort by begin" {
+    let json = r#"{"b":{"dtype":"F16","shape":[1],"data_offsets":[4,6]},"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#
+    let header = parse_safetensors("model.safetensors", pack(json, 6).view_of())?
+    assert header.tensors.len() == 2
+    assert header.tensors[0].name == "a" && header.tensors[0].dtype == .F32
+    assert header.tensors[1].name == "b" && header.tensors[1].dtype == .F16
+}
+
+test "header nesting past 64 is BadHeader" {
+    let json = "{\"a\":"
+    for _ in 0..64 { json.push("[") }
+    for _ in 0..64 { json.push("]") }
+    json.push("}")
+    let err = header_err(json, 0)
+    assert err is .Some(.BadHeader { detail, .. }) && detail == "header nesting exceeds 64"
+}
+
+test "corrupt fixture payloads match the ST-1 to ST-7 errors" {
+    let short: Vec<u8> = [1, 2, 3]
+    assert err_of(short) is .Some(.ShortRead { .. })
+    assert err_of(pack("[1]", 0)) is .Some(.BadHeader { .. })
+    assert err_of(pack(r#"{"__metadata__":{"format":1},"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#, 4)) is .Some(.BadHeader { .. })
+    assert err_of(pack(r#"{"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#, 4)) is .Some(.DuplicateTensor { .. })
+    assert err_of(pack(r#"{"w":{"dtype":"I64","shape":[1],"data_offsets":[0,4]}}"#, 4)) is .Some(.UnsupportedDType { .. })
+    assert err_of(pack(r#"{"w":{"dtype":"F32","shape":[2],"data_offsets":[0,4]}}"#, 4)) is .Some(.BadOffsets { .. })
+    let gap = r#"{"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},"b":{"dtype":"F32","shape":[1],"data_offsets":[8,12]}}"#
+    assert err_of(pack(gap, 12)) is .Some(.BadOffsets { .. })
+}

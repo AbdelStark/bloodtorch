@@ -93,3 +93,33 @@ Remedy: check that the file is readable.
 The file ended before the requested bytes were read.
 
 Remedy: pass a complete checkpoint file.
+
+## load.header_too_large
+
+The safetensors header is longer than 100 MB.
+
+Remedy: pass a safetensors file whose header is at most 100000000 bytes.
+
+## load.bad_header
+
+The header is not a valid safetensors JSON object.
+
+Remedy: pass a safetensors file whose header is a JSON object of tensors.
+
+## load.bad_offsets
+
+Tensor offsets are out of range, overlap, leave a gap, or do not match the shape.
+
+Remedy: pass a safetensors file whose tensors pack the data section without gaps.
+
+## load.unsupported_dtype
+
+A tensor dtype is not `F32`, `F16`, or `BF16`.
+
+Remedy: convert the tensor to F32, F16, or BF16.
+
+## load.duplicate_tensor
+
+The same tensor name appears twice.
+
+Remedy: pass a checkpoint whose tensor names are unique.

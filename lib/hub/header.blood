@@ -1,0 +1,264 @@
+// Safetensors header validation, ST-1 to ST-7. See RFC-0009.
+namespace bt.hub
+
+priv const HEADER_LIMIT: u64 = 100000000
+priv const NESTING_LIMIT: u64 = 64
+
+/// One tensor in a safetensors header. Offsets are relative to the data section.
+pub struct TensorInfo {
+    pub name: str
+    pub dtype: bt.DType
+    pub shape: Vec<u64>
+    pub begin: u64
+    pub end: u64
+}
+
+/// Parsed header. `tensors` is sorted by `begin`.
+pub struct Header {
+    pub tensors: Vec<TensorInfo>
+    pub data_start: u64
+}
+
+/// Checks ST-1 and returns the header JSON, `data_start`, and `data_len`.
+pub fn split_safetensors(file: str, bytes: [u8]) -> (Vec<u8>, u64, u64) fails { LoadError } {
+    if bytes.len() < 8 { fail .ShortRead { file: file.clone(), at: 0, want: 8 } }
+    let n = read_u64_le(bytes, 0)
+    if n > HEADER_LIMIT { fail .HeaderTooLarge { file: file.clone(), len: n } }
+    if n > bytes.len() - 8 { fail .ShortRead { file: file.clone(), at: 8, want: n } }
+    let start = 8 + n
+    (bytes[8..start].to_vec(), start, bytes.len() - start)
+}
+
+/// Parses a complete safetensors file header. Checks ST-1 to ST-7.
+pub fn parse_safetensors(file: str, bytes: [u8]) -> Header fails { LoadError } {
+    let (json, data_start, data_len) = split_safetensors(file, bytes)?
+    parse_header(file, json.view_of(), data_start, data_len)?
+}
+
+/// Parses JSON header text. `data_len` is the byte length of the data section.
+pub fn parse_header(file: str, json: [u8], data_start: u64, data_len: u64) -> Header fails { LoadError } {
+    if json.len() > HEADER_LIMIT { fail .HeaderTooLarge { file: file.clone(), len: json.len() } }
+    if json.len() == 0 || json[0] != '{' {
+        fail .BadHeader { file: file.clone(), at: 0, detail: "header must start with {" }
+    }
+    try { std.bytes.validate_utf8(json)? } catch {
+        std.Malformed { at } => fail .BadHeader { file: file.clone(), at, detail: "header is not UTF-8" }
+    }
+    check_nesting(file, json)?
+    let cursor = std.json.Cursor.new(json)
+    if json_kind(file, cursor)? != .Object {
+        fail .BadHeader { file: file.clone(), at: 0, detail: "header root is not an object" }
+    }
+    let tensors: Vec<TensorInfo> = []
+    while (next_field(file, mut cursor)?) is .Some(field) {
+        let name = field_key(file, field)?
+        if name == "__metadata__" {
+            check_metadata(file, field.value)?
+        } else {
+            if has_name(tensors, name) { fail .DuplicateTensor { tensor: name.clone() } }
+            tensors.push(read_tensor(file, name, field.value, data_len)?)
+        }
+    }
+    check_trailing(file, json, cursor.offset())?
+    check_tiles(tensors, data_len)?
+    tensors.sort_by({ a, b => order_begin(a, b) })
+    Header { tensors, data_start }
+}
+
+priv fn json_kind(file: str, cursor: std.json.Cursor) -> std.json.Kind fails { LoadError } {
+    cursor.kind() catch { e => fail .BadHeader { file: file.clone(), at: e.offset(), detail: "header is not valid JSON" } }
+}
+
+priv fn next_field(file: str, mut cursor: std.json.Cursor) -> Option<std.json.Field> fails { LoadError } {
+    cursor.next_field() catch { e => fail .BadHeader { file: file.clone(), at: e.offset(), detail: "header is not valid JSON" } }
+}
+
+priv fn next_elem(file: str, mut cursor: std.json.Cursor) -> Option<std.json.Cursor> fails { LoadError } {
+    cursor.next_elem() catch { e => fail .BadHeader { file: file.clone(), at: e.offset(), detail: "header is not valid JSON" } }
+}
+
+priv fn field_key(file: str, field: std.json.Field) -> str fails { LoadError } {
+    field.key_str() catch { e => fail .BadHeader { file: file.clone(), at: e.offset(), detail: "header is not valid JSON" } }
+}
+
+priv fn json_u64(file: str, cursor: std.json.Cursor) -> u64 fails { LoadError } {
+    cursor.as_u64() catch { e => fail .BadHeader { file: file.clone(), at: e.offset(), detail: "header is not valid JSON" } }
+}
+
+priv fn json_str(file: str, cursor: std.json.Cursor) -> str fails { LoadError } {
+    cursor.as_str() catch { e => fail .BadHeader { file: file.clone(), at: e.offset(), detail: "header is not valid JSON" } }
+}
+
+priv fn read_u64_le(bytes: [u8], at: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..8 { n |= bytes[at + i].to_u64() << (8 * i) }
+    n
+}
+
+priv fn check_nesting(file: str, json: [u8]) -> () fails { LoadError } {
+    let depth: u64 = 0
+    let in_str = false
+    let escape = false
+    for i in 0..json.len() {
+        let b = json[i]
+        if in_str {
+            if escape { escape = false }
+            else if b == '\\' { escape = true }
+            else if b == '"' { in_str = false }
+        } else if b == '"' { in_str = true }
+        else if b == '{' || b == '[' {
+            depth += 1
+            if depth > NESTING_LIMIT {
+                fail .BadHeader { file: file.clone(), at: i, detail: "header nesting exceeds 64" }
+            }
+        } else if (b == '}' || b == ']') && depth > 0 { depth -= 1 }
+    }
+}
+
+priv fn check_metadata(file: str, value: std.json.Cursor) -> () fails { LoadError } {
+    if json_kind(file, value)? != .Object {
+        fail .BadHeader { file: file.clone(), at: value.offset(), detail: "__metadata__ must be an object" }
+    }
+    let fields = value
+    while (next_field(file, mut fields)?) is .Some(field) {
+        if json_kind(file, field.value)? != .Str {
+            fail .BadHeader { file: file.clone(), at: field.value.offset(), detail: "__metadata__ values must be strings" }
+        }
+    }
+}
+
+priv fn read_tensor(file: str, name: str, value: std.json.Cursor, data_len: u64) -> TensorInfo fails { LoadError } {
+    if json_kind(file, value)? != .Object {
+        fail .BadHeader { file: file.clone(), at: value.offset(), detail: "tensor entry must be an object" }
+    }
+    let dtype_text = ""
+    let shape: Vec<u64> = []
+    let begin: u64 = 0
+    let end: u64 = 0
+    let seen_dtype = false
+    let seen_shape = false
+    let seen_offsets = false
+    let fields = value
+    let count: u64 = 0
+    while (next_field(file, mut fields)?) is .Some(field) {
+        count += 1
+        if field.key_eq("dtype") {
+            if seen_dtype { fail .BadHeader { file: file.clone(), at: field.value.offset(), detail: "duplicate dtype" } }
+            if json_kind(file, field.value)? != .Str {
+                fail .BadHeader { file: file.clone(), at: field.value.offset(), detail: "dtype must be a string" }
+            }
+            dtype_text = json_str(file, field.value)?
+            seen_dtype = true
+        } else if field.key_eq("shape") {
+            if seen_shape { fail .BadHeader { file: file.clone(), at: field.value.offset(), detail: "duplicate shape" } }
+            shape = read_shape(file, field.value)?
+            seen_shape = true
+        } else if field.key_eq("data_offsets") {
+            if seen_offsets { fail .BadHeader { file: file.clone(), at: field.value.offset(), detail: "duplicate data_offsets" } }
+            let pair = read_offsets(file, field.value)?
+            begin = pair.0
+            end = pair.1
+            seen_offsets = true
+        } else {
+            fail .BadHeader { file: file.clone(), at: field.value.offset(), detail: "tensor entry has an unknown field" }
+        }
+    }
+    if count != 3 || !seen_dtype || !seen_shape || !seen_offsets {
+        fail .BadHeader { file: file.clone(), at: value.offset(), detail: "tensor needs dtype, shape, and data_offsets" }
+    }
+    let dtype = parse_dtype(name, dtype_text)?
+    check_span(name, shape, dtype, begin, end, data_len)?
+    TensorInfo { name: name.clone(), dtype, shape, begin, end }
+}
+
+priv fn read_shape(file: str, value: std.json.Cursor) -> Vec<u64> fails { LoadError } {
+    if json_kind(file, value)? != .Array {
+        fail .BadHeader { file: file.clone(), at: value.offset(), detail: "shape must be an array" }
+    }
+    let shape: Vec<u64> = []
+    let elems = value
+    while (next_elem(file, mut elems)?) is .Some(elem) {
+        shape.push(json_u64(file, elem)?)
+    }
+    shape
+}
+
+priv fn read_offsets(file: str, value: std.json.Cursor) -> (u64, u64) fails { LoadError } {
+    if json_kind(file, value)? != .Array {
+        fail .BadHeader { file: file.clone(), at: value.offset(), detail: "data_offsets must be an array" }
+    }
+    let elems = value
+    let .Some(first) = next_elem(file, mut elems)? else {
+        fail .BadHeader { file: file.clone(), at: value.offset(), detail: "data_offsets needs two integers" }
+    }
+    let .Some(second) = next_elem(file, mut elems)? else {
+        fail .BadHeader { file: file.clone(), at: value.offset(), detail: "data_offsets needs two integers" }
+    }
+    if next_elem(file, mut elems)? is .Some(_) {
+        fail .BadHeader { file: file.clone(), at: value.offset(), detail: "data_offsets needs two integers" }
+    }
+    (json_u64(file, first)?, json_u64(file, second)?)
+}
+
+priv fn parse_dtype(name: str, dtype: str) -> bt.DType fails { LoadError } {
+    if dtype == "F32" { return .F32 }
+    if dtype == "F16" { return .F16 }
+    if dtype == "BF16" { return .Bf16 }
+    fail .UnsupportedDType { tensor: name.clone(), dtype: dtype.clone() }
+}
+
+priv fn elem_size(dtype: bt.DType) -> u64 {
+    match dtype { .F32 => 4, .F16 => 2, .Bf16 => 2 }
+}
+
+priv fn check_span(name: str, shape: Vec<u64>, dtype: bt.DType, begin: u64, end: u64, data_len: u64) -> () fails { LoadError } {
+    if begin > end || end > data_len { fail .BadOffsets { tensor: name.clone(), begin, end } }
+    let count: u64 = 1
+    for dim in shape {
+        if dim != 0 && count > std.u64.MAX / dim { fail .BadOffsets { tensor: name.clone(), begin, end } }
+        count *= dim
+    }
+    let width = elem_size(dtype)
+    if count != 0 && count > std.u64.MAX / width { fail .BadOffsets { tensor: name.clone(), begin, end } }
+    if end - begin != count * width { fail .BadOffsets { tensor: name.clone(), begin, end } }
+}
+
+priv fn check_tiles(tensors: Vec<TensorInfo>, data_len: u64) -> () fails { LoadError } {
+    let ordered = tensors.clone()
+    ordered.sort_by({ a, b => order_begin(a, b) })
+    if ordered.len() == 0 {
+        if data_len != 0 { fail .BadOffsets { tensor: "", begin: 0, end: 0 } }
+        return
+    }
+    if ordered[0].begin != 0 {
+        fail .BadOffsets { tensor: ordered[0].name.clone(), begin: ordered[0].begin, end: ordered[0].end }
+    }
+    for i in 1..ordered.len() {
+        if ordered[i].begin != ordered[i - 1].end {
+            fail .BadOffsets { tensor: ordered[i].name.clone(), begin: ordered[i].begin, end: ordered[i].end }
+        }
+    }
+    let last = ordered[ordered.len() - 1]
+    if last.end != data_len {
+        fail .BadOffsets { tensor: last.name.clone(), begin: last.begin, end: last.end }
+    }
+}
+
+priv fn order_begin(a: TensorInfo, b: TensorInfo) -> Ordering {
+    if a.begin < b.begin { return .Less }
+    if a.begin > b.begin { return .Greater }
+    .Equal
+}
+
+priv fn check_trailing(file: str, json: [u8], at: u64) -> () fails { LoadError } {
+    for i in at..json.len() {
+        if json[i] != ' ' {
+            fail .BadHeader { file: file.clone(), at: i, detail: "trailing bytes after the header object" }
+        }
+    }
+}
+
+priv fn has_name(tensors: Vec<TensorInfo>, name: str) -> bool {
+    for tensor in tensors { if tensor.name == name { return true } }
+    false
+}
