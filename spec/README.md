@@ -25,3 +25,20 @@ cd spec && lake build
 | `expand_dims` | Expanding a layout yields the requested shape whenever its own shape broadcasts to it |
 
 `span_contiguous` needs positive dimensions, and `in_bounds` holds vacuously without them. `not_valid_of_zero_dim` covers the remaining case.
+
+## What is executed
+
+Operations are defined once over the class `Scalar` and evaluated at `Float32`. Each follows the [definition table of RFC-0004](../docs/rfcs/RFC-0004-numerical-contract-and-kernels.md#definitions), including evaluation order.
+
+| Definition in `Ops.lean` | Kernel in `bt.ops` |
+|---|---|
+| `sum` | The NUM-1 reduction inside every kernel |
+| `dot`, `linear`, `matmul` | The same names |
+| `softmax` | `softmax` |
+| `rmsNorm`, `layerNorm` | `rms_norm`, `layer_norm` |
+| `silu` | `silu` |
+| `gelu`, `geluTanh` | `gelu` with `tanh_approx` false and true |
+| `rope` | `rope` |
+| `ropeAngles` | `bt.nn.RotaryEmbedding`, before cosine and sine |
+
+The kernels use their own `exp`, `tanh`, `sin`, `cos`, and `erf`, and `Float32` in Lean uses those of the C library, so the two agree within tolerance T-OP, not in bits. Lean has no `erf`; `Scalar.lean` implements it in double precision and states its error.

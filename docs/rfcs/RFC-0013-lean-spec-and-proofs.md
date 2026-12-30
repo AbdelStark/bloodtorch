@@ -68,15 +68,18 @@ Zero-size dimensions need separate treatment. `Valid` is unsatisfiable when a di
 ### Scalars
 
 ```text
-class Scalar (α : Type) extends Zero α, One α, Add α, Sub α, Mul α, Div α, Neg α where
+class Scalar (α : Type) extends Zero α, One α, Add α, Sub α, Mul α, Div α, Neg α, Max α where
   exp : α → α
   sqrt : α → α
   sin : α → α
   cos : α → α
   tanh : α → α
   erf : α → α
+  pow : α → α → α
   ofNat : Nat → α
 ```
+
+`Max` is needed by softmax, and `pow` by the rotary frequencies.
 
 Definitions are generic over `Scalar`. Theorems use only the structure, so they hold for every instance, including `Float32`. The distribution provides no `erf` for `Float32`, so the instance implements one in `Float` with a documented error bound and rounds.
 
