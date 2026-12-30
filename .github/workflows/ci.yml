@@ -144,6 +144,7 @@ jobs:
           grep '^fingerprint ' runs/wasm.txt > runs/fingerprint.txt
           node wasm/test/abi.mjs
           node --test site/test
+          node site/test/storage.browser.mjs
         env:
           BLOOD_CC: clang
           BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld

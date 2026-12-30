@@ -146,6 +146,7 @@ for (const path of site.modules ?? []) {
   modules[path] = { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
 }
 write('data/build.json', JSON.stringify({ project: site.name, commit, drawn, blood: toolchain, modules }, null, 2) + '\n')
+write('data/models.json', read('fixtures/models.json'))
 
 // The pages of the documentation, in reading order. `source` is a path in the repository.
 const sections = site.docs.map(({ title, pages, folder, out }) => ({

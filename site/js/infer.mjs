@@ -1,9 +1,19 @@
+import {
+  StorageError,
+  clearCache,
+  closeStoredFiles,
+  downloadModel,
+  loadManifest,
+  openStoredFiles,
+} from './storage.mjs'
+
 const SIMD = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11)
 const DEFAULT_MODULE = new URL('../../wasm/bloodtorch.wasm', import.meta.url)
 
 const port = await connect()
 let instance = null
 let files = new Map()
+let stored = null
 let handle = 0n
 let stop = false
 let busy = false
@@ -31,10 +41,7 @@ function queue(data) {
 async function dispatch(data) {
   if (data.type === 'load') return load(data)
   if (data.type === 'generate') return generate(data)
-  if (data.type === 'clear-cache') {
-    fail(data.id, 'unsupported', 'Cache storage is not available yet.', true)
-    return
-  }
+  if (data.type === 'clear-cache') return clear(data)
   fail(data.id, 'bad-message', `Unknown message type ${data.type}.`, true)
 }
 
@@ -43,24 +50,35 @@ async function load(data) {
   poisoned = false
   closeModel()
   instance = null
+  closeStoredFiles(stored)
+  stored = null
   files = new Map()
   if (!WebAssembly.validate(SIMD)) {
     fail(data.id, 'simd', 'This browser does not support WebAssembly SIMD.', false)
     return
   }
-  if (data.source === 'hub') {
-    fail(data.id, 'unsupported', 'Hub download is not available yet.', true)
-    return
-  }
-  if (!Array.isArray(data.source)) {
+  if (data.source !== 'hub' && !Array.isArray(data.source)) {
     fail(data.id, 'bad-message', 'load.source must be "hub" or a list of files.', true)
     return
   }
   const started = now()
   try {
-    port.send({ v: 1, type: 'progress', id: data.id, phase: 'load', loaded: 0, total: data.source.length })
-    files = await readFiles(data.source)
-    port.send({ v: 1, type: 'progress', id: data.id, phase: 'load', loaded: data.source.length, total: data.source.length })
+    closeStoredFiles(stored)
+    stored = null
+    if (data.source === 'hub') {
+      const manifest = await loadManifest(data.manifest)
+      const total = manifest.files.reduce((sum, file) => sum + file.bytes, 0)
+      port.send({ v: 1, type: 'progress', id: data.id, phase: 'download', loaded: 0, total })
+      await downloadModel(manifest, (loaded, all) => {
+        port.send({ v: 1, type: 'progress', id: data.id, phase: 'download', loaded, total: all })
+      })
+      stored = await openStoredFiles(manifest.files.map((file) => file.path))
+      files = stored
+    } else {
+      port.send({ v: 1, type: 'progress', id: data.id, phase: 'load', loaded: 0, total: data.source.length })
+      files = await readFiles(data.source)
+      port.send({ v: 1, type: 'progress', id: data.id, phase: 'load', loaded: data.source.length, total: data.source.length })
+    }
     const bytes = await readModule(data.module)
     instance = await instantiate(bytes)
     if (instance.exports.bt_abi_version() !== 1) {
@@ -71,6 +89,9 @@ async function load(data) {
       const error = lastError()
       closeModel()
       instance = null
+      closeStoredFiles(stored)
+      stored = null
+      files = new Map()
       fail(data.id, error.code ?? 'load', error.message ?? 'The model did not load.', true)
       return
     }
@@ -85,7 +106,29 @@ async function load(data) {
     const trap = takeTrap()
     instance = null
     handle = 0n
+    closeStoredFiles(stored)
+    stored = null
+    files = new Map()
+    if (error instanceof StorageError) {
+      fail(data.id, error.code, error.message, error.recoverable)
+      return
+    }
     fail(data.id, trap ? 'trap' : 'load', trap ?? error.message, true)
+  }
+}
+
+async function clear(data) {
+  stop = false
+  closeModel()
+  instance = null
+  closeStoredFiles(stored)
+  stored = null
+  files = new Map()
+  try {
+    await clearCache()
+    port.send({ v: 1, type: 'done', id: data.id, reason: 'cleared', tokens: 0, text: '', seed: '0' })
+  } catch (error) {
+    fail(data.id, 'io', error.message, true)
   }
 }
 
@@ -264,17 +307,27 @@ function takeTrap() {
 function modelName() {
   const config = files.get('config.json')
   if (!config) return 'model'
-  const bytes = config instanceof Uint8Array ? config : fileBytes(config, 0, config.size, false)
+  const size = fileBytes(config, 0, 0, true)
+  if (size === null) return 'model'
+  const bytes = fileBytes(config, 0, size, false)
   if (!bytes) return 'model'
   try { return JSON.parse(new TextDecoder().decode(bytes)).model_type ?? 'model' } catch { return 'model' }
+}
+
+function bytePayload(bytes) {
+  if (bytes instanceof Uint8Array) return bytes
+  if (bytes instanceof ArrayBuffer) return new Uint8Array(bytes)
+  if (ArrayBuffer.isView(bytes)) return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  return null
 }
 
 async function readFiles(list) {
   const out = new Map()
   for (const item of list) {
     if (!item?.name) throw new Error('A model file is missing its name.')
-    if (item.bytes) {
-      out.set(item.name, item.bytes instanceof Uint8Array ? item.bytes : new Uint8Array(item.bytes))
+    const payload = bytePayload(item.bytes)
+    if (payload) {
+      out.set(item.name, payload)
       continue
     }
     if (typeof FileReaderSync === 'function') out.set(item.name, item)
@@ -289,6 +342,15 @@ function fileBytes(entry, start, want, sizeOnly) {
     if (sizeOnly) return entry.length
     if (start + want > entry.length) return null
     return entry.subarray(start, start + want)
+  }
+  if (typeof entry.getSize === 'function' && typeof entry.read === 'function') {
+    const size = entry.getSize()
+    if (sizeOnly) return size
+    if (start + want > size) return null
+    const out = new Uint8Array(want)
+    const got = entry.read(out, { at: start })
+    if (got !== want) return null
+    return out
   }
   if (sizeOnly) return entry.size
   if (start + want > entry.size) return null
