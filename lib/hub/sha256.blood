@@ -1,0 +1,22 @@
+// Streaming SHA-256 of a HubIO file. See RFC-0009.
+namespace bt.hub
+
+priv const HASH_CHUNK: u64 = 1048576
+
+/// SHA-256 of `file`. Bytes are read through `HubIO` in chunks of at most 1 MiB.
+pub fn sha256(file: str) -> [u8; 32] needs { bt.HubIO } fails { LoadError } {
+    let size = bt.HubIO.size(file)?
+    let hasher = std.crypto.Sha256.new()
+    let z: u8 = 0
+    let buf: Vec<u8> = Vec.filled(HASH_CHUNK, z)
+    let at: u64 = 0
+    while at < size {
+        let remain = size - at
+        let n = if remain < HASH_CHUNK { remain } else { HASH_CHUNK }
+        let piece = buf.slice_mut(0, n)
+        bt.HubIO.read_at(file, at, mut piece)?
+        hasher.update(piece)
+        at += n
+    }
+    hasher.finish()
+}

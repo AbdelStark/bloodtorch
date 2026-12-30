@@ -33,6 +33,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `Llama.step` and `Llama.prefill` for cached decode with `KvCache` and `BufferPool`.
 - `bt.models.Sampling`, `argmax`, and `sample_top_p` for greedy and nucleus selection.
 - `bt.models.Session` for pull-based generation with EOS, token-limit, and context-full stops.
+- `bt.hub.sha256` for streaming SHA-256 of a `HubIO` file.
 
 ### Numerics
 
