@@ -1,0 +1,8 @@
+namespace bt.ops
+
+test "a row knows its length in each dtype" {
+    let f: Vec<f32> = [1.0, 2.0]
+    let h: Vec<f16> = [std.f16.from_bits(0x3c00)]
+    let b: Vec<u16> = []
+    assert Row.F32(f).len() == 2 && Row.F16(h).len() == 1 && Row.Bf16(b).len() == 0
+}
