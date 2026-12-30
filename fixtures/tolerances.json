@@ -26,15 +26,15 @@
       "id": "T-HIDDEN",
       "quantity": "Hidden state after each layer of a checkpoint",
       "rule": "relative_to_max",
-      "value": 1e-4,
-      "basis": "Initial value, OQ-3"
+      "value": 9.061320702197734e-5,
+      "basis": "Twice the observed maximum 4.530660351098867e-5 at qwen2.5-0.5b-instruct layers.1.input_layernorm on darwin-arm64"
     },
     {
       "id": "T-LOGIT",
       "quantity": "Final logits of a checkpoint",
       "rule": "relative_to_max",
-      "value": 1e-3,
-      "basis": "Initial value, OQ-3"
+      "value": 2.9114570869098632e-5,
+      "basis": "Twice the observed maximum 1.4557285434549316e-5 at qwen2.5-0.5b-instruct logits on darwin-arm64"
     },
     {
       "id": "T-PROB",

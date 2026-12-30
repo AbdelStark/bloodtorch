@@ -28,7 +28,7 @@ CI caches downloaded weights under `.cache/models`. The cache key is the digest 
 | [`llm/`](llm/) | Checkpoint prompts, greedy ids, gaps, hidden states, and logits |
 | [`lean/`](lean/) | Traces emitted by the Lean specification |
 | [`manifest.json`](manifest.json) | Size and digest of every generated file |
-| [`tolerances.json`](tolerances.json) | Comparison tolerances |
+| [`tolerances.json`](tolerances.json) | Comparison tolerances. T-HIDDEN and T-LOGIT are twice the observed checkpoint maxima recorded in RFC-0014 |
 | [`pending.json`](pending.json) | Cases that fail until the library catches up |
 
 [`tokenizer/suite.json`](tokenizer/suite.json) holds at least 400 strings. The categories are 20 scripts (`latin`, `greek`, `cyrillic`, `arabic`, `hebrew`, `devanagari`, `bengali`, `gurmukhi`, `gujarati`, `tamil`, `telugu`, `kannada`, `malayalam`, `thai`, `hangul`, `hiragana`, `katakana`, `han`, `georgian`, `armenian`), five programming languages (`python`, `javascript`, `rust`, `c`, `go`), emoji with joiners, combining marks, mixed newlines, long digit runs, leading and trailing spaces, embedded added tokens, and rendered chat conversations. Goldens are the ids from `tokenizers` 0.23.3. Chat texts are the strings `transformers` 5.27.1 `apply_chat_template` returns. The suite records Unicode 18.0.0. Equality is exact.
