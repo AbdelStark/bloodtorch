@@ -6,7 +6,7 @@ pub struct Report { pub lines: Vec<str>, pub passed: u64, pub failed: u64, pub p
 /// Compares every case of a suite whose name is `only`, either `case` or `op/case`, or all of them.
 /// Nothing is compared if any fixture of the suite is damaged.
 pub fn run_suite(root: str, suite: str, only: Option<str>) -> Report
-    needs { bt.Device, std.sys.Fs }
+    needs { bt.Device, bt.Autograd, std.sys.Fs }
     fails { BadFixture }
 {
     let cases = suite_cases(root, suite)?
@@ -43,7 +43,7 @@ pub fn run_suite(root: str, suite: str, only: Option<str>) -> Report
 }
 
 // Adds a line for each output and returns why the case fails, or `None` if it passes.
-priv fn compare_case(c: TraceCase, tolerance: Tolerance, mut lines: Vec<str>) -> Option<str> needs { bt.Device } {
+priv fn compare_case(c: TraceCase, tolerance: Tolerance, mut lines: Vec<str>) -> Option<str> needs { bt.Device, bt.Autograd } {
     let outputs = try { run_case(c)? } catch {
         std.Malformed { .. } | std.Overflow { .. } | std.NotFound { .. } => {
             return .Some("an input or attribute is missing or malformed")

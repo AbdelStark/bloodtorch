@@ -106,7 +106,7 @@ pub fn gelu<A: bt.AsView>(x: A, approximate: Approximate) -> bt.Tensor needs { b
 pub fn scaled_dot_product_attention<Q: bt.AsView, K: bt.AsView, V: bt.AsView>(q: Q, k: K, v: V, is_causal: bool) -> bt.Tensor needs { bt.Device, bt.Autograd } fails { bt.TensorError }
 ```
 
-Tensor arithmetic lives beside `Tensor`: `bt.add`, `bt.sub`, `bt.mul`, `bt.matmul`, `bt.sum`, `bt.mean`, with `dim: Option<i64>` and `keepdim: bool` for reductions, matching PyTorch semantics.
+Tensor arithmetic is in the namespace of `Tensor`, and in the module `nn` because it uses kernels: `bt.add`, `bt.sub`, `bt.mul`, `bt.matmul`, `bt.sum`, `bt.mean`, with `dim: Option<i64>` and `keepdim: bool` for reductions, matching PyTorch semantics.
 
 ```blood
 namespace bt

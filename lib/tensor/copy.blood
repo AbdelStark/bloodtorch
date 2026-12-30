@@ -1,6 +1,6 @@
 // Shape operations that copy elements. See RFC-0003, Shape operations.
 //
-// The dtype is kept. The result is not recorded for autograd.
+// The dtype is kept.
 namespace bt
 
 /// The same elements, in row-major order, under another shape. PyTorch: `t.reshape(shape)`, which may
@@ -9,23 +9,27 @@ namespace bt
 /// Fails with `NumelMismatch` if the element counts differ.
 ///
 /// `bt.reshape(bt.arange(6)?, [2, 3])?` has the rows `0 1 2` and `3 4 5`.
-pub fn reshape<A: AsView>(a: A, shape: [u64]) -> Tensor fails { TensorError } {
+pub fn reshape<A: AsView>(a: A, shape: [u64]) -> Tensor needs { Autograd } fails { TensorError } {
     let v = a.as_view()
     let layout = layout_contiguous("reshape", shape)?
     let (want, got) = (layout.numel(), v.layout.numel())
     if want != got { fail .NumelMismatch { op: "reshape", want, got } }
-    Tensor { storage: gather(v), layout, node: .None }
+    // The input in row-major order has offset 0, which is what `layout` counts from.
+    let node = tape_input(v)
+    if node.is_some() { node = Autograd.record(.View { a: node, layout }, shape) }
+    Tensor { storage: gather(v), layout, node }
 }
 
 /// An owned copy in row-major order. PyTorch: `t.contiguous()`, which returns `t` itself when nothing
 /// has to move.
 ///
 /// `bt.contiguous(t.as_view().transpose(0, 1)?)` is the transpose as a tensor.
-pub fn contiguous<A: AsView>(a: A) -> Tensor {
+pub fn contiguous<A: AsView>(a: A) -> Tensor needs { Autograd } {
     let v = a.as_view()
-    // The sizes come from a valid layout, so this cannot fail.
-    let layout = layout_restrided(v.layout)
-    Tensor { storage: gather(v), layout, node: .None }
+    let node = tape_input(v)
+    let t = tape_copy(v)
+    t.node = node
+    t
 }
 
 /// Joins tensors along dimension `dim`. PyTorch: `torch.cat(parts, dim)`.
@@ -34,7 +38,7 @@ pub fn contiguous<A: AsView>(a: A) -> Tensor {
 /// `RankMismatch`. Mixed dtypes are promoted. An empty list fails with `NumelMismatch`.
 ///
 /// `bt.cat([bt.zeros([1, 2])?, bt.ones([3, 2])?], 0)?` has shape `[4, 2]`.
-pub fn cat(parts: [Tensor], dim: i64) -> Tensor fails { TensorError } {
+pub fn cat(parts: [Tensor], dim: i64) -> Tensor needs { Autograd } fails { TensorError } {
     if parts.is_empty() { fail .NumelMismatch { op: "cat", want: 1, got: 0 } }
     let first = parts[0].layout
     let axis = resolve_dim("cat", dim, first.rank)?
@@ -49,7 +53,7 @@ pub fn cat(parts: [Tensor], dim: i64) -> Tensor fails { TensorError } {
             }
         }
         shape[axis] = shape[axis].checked_add(l.dims[axis]) ?? fail .SizeOverflow { op: "cat" }
-        kind = promote(kind, storage_dtype(parts[i].storage))
+        kind = promote_types(kind, storage_dtype(parts[i].storage))
     }
     let layout = layout_for("cat", shape)?
     let n = layout.numel()
@@ -72,7 +76,19 @@ pub fn cat(parts: [Tensor], dim: i64) -> Tensor fails { TensorError } {
         }
     }
     assert storage_len(storage) == n
-    Tensor { storage, layout, node: .None }
+    let t = Tensor { storage, layout, node: .None }
+    if Autograd.enabled() {
+        let nodes: Vec<Option<bt.autograd.NodeId>> = []
+        let sizes: Vec<u64> = []
+        let recorded = false
+        for part in parts {
+            nodes.push(part.node)
+            sizes.push(part.layout.dims[axis])
+            recorded = recorded || part.node.is_some()
+        }
+        if recorded { t.node = Autograd.record(.Cat { parts: nodes, sizes, dim: axis }, shape) }
+    }
+    t
 }
 
 priv fn push_all<T: std.Copy>(mut out: Vec<T>, xs: [T]) { for x in xs { out.push(x) } }

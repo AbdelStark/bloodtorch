@@ -1,0 +1,202 @@
+// Tensor arithmetic. It lives here and not in lib/tensor because it uses kernels. See RFC-0007.
+//
+// Every operation computes in `f32` and rounds once to the dtype of its result.
+namespace bt
+
+/// `a + b` with broadcasting. PyTorch: `torch.add(a, b)`.
+///
+/// Fails with `ShapeMismatch` if the shapes do not broadcast. Mixed dtypes are promoted.
+///
+/// `bt.add(bt.ones([2, 3])?, bt.arange(3)?)?` has two rows `1 2 3`.
+pub fn add<A: AsView, B: AsView>(a: A, b: B) -> Tensor needs { Device, Autograd } fails { TensorError } {
+    let x = a.as_view()
+    let y = b.as_view()
+    let out = elementwise("add", x, y, { p, q => p + q })?
+    if Autograd.enabled() {
+        let (m, n) = (tape_input(x), tape_input(y))
+        if m.is_some() || n.is_some() {
+            out.node = Autograd.record(.Add { a: m, b: n, a_shape: shape(x), b_shape: shape(y) }, shape(out))
+        }
+    }
+    out
+}
+
+/// `a - b` with broadcasting. PyTorch: `torch.sub(a, b)`. Shapes and dtypes combine as in `bt.add`.
+///
+/// `bt.sub(bt.arange(3)?, bt.ones([])?)?` holds -1, 0, and 1.
+pub fn sub<A: AsView, B: AsView>(a: A, b: B) -> Tensor needs { Device, Autograd } fails { TensorError } {
+    let x = a.as_view()
+    let y = b.as_view()
+    let out = elementwise("sub", x, y, { p, q => p - q })?
+    if Autograd.enabled() {
+        let (m, n) = (tape_input(x), tape_input(y))
+        if m.is_some() || n.is_some() {
+            out.node = Autograd.record(.Sub { a: m, b: n, a_shape: shape(x), b_shape: shape(y) }, shape(out))
+        }
+    }
+    out
+}
+
+/// Elementwise `a * b` with broadcasting. PyTorch: `torch.mul(a, b)`. Shapes and dtypes combine as in
+/// `bt.add`.
+///
+/// `bt.mul(bt.arange(3)?, bt.full([], 2.0)?)?` holds 0, 2, and 4.
+pub fn mul<A: AsView, B: AsView>(a: A, b: B) -> Tensor needs { Device, Autograd } fails { TensorError } {
+    let x = a.as_view()
+    let y = b.as_view()
+    let out = elementwise("mul", x, y, { p, q => p * q })?
+    if Autograd.enabled() {
+        let (m, n) = (tape_input(x), tape_input(y))
+        if m.is_some() || n.is_some() {
+            out.node = Autograd.record(.Mul { a: m, b: n, a_val: tape_copy(x), b_val: tape_copy(y) }, shape(out))
+        }
+    }
+    out
+}
+
+priv fn elementwise(op: str, x: TensorView, y: TensorView, f: (f32, f32) -> f32) -> Tensor fails { TensorError } {
+    let out_shape = broadcast_dims(op, layout_dims(x.layout), layout_dims(y.layout))?
+    let out = kernel_buffer(op, out_shape)?
+    let p = to_vec(expand(x, out_shape))
+    let q = to_vec(expand(y, out_shape))
+    for i in 0..out.len() { out[i] = f(p[i], q[i]) }
+    tape_output(op, move out, out_shape, promote_types(dtype(x), dtype(y)), .None)?
+}
+
+// The sizes other than that of dimension `axis`.
+priv fn without(shape: [u64], axis: u64) -> Vec<u64> {
+    let out = shape[0..axis].to_vec()
+    for i in axis + 1..shape.len() { out.push(shape[i]) }
+    out
+}
+
+/// Matrix product over the last two dimensions; the dimensions before them broadcast. PyTorch:
+/// `torch.matmul(a, b)`.
+///
+/// As in PyTorch, a 1-D `a` counts as one row and a 1-D `b` as one column, and the result lacks that
+/// dimension. Fails with `ShapeMismatch` if the inner sizes differ or the other dimensions do not
+/// broadcast, and with `RankMismatch` for a scalar.
+///
+/// `bt.matmul(bt.ones([2, 3])?, bt.ones([3, 4])?)?` is a 2 by 4 tensor of threes.
+pub fn matmul<A: AsView, B: AsView>(a: A, b: B) -> Tensor needs { Device, Autograd } fails { TensorError } {
+    let x = a.as_view()
+    let y = b.as_view()
+    let (lhs, rhs) = (shape(x), shape(y))
+    let (r, s) = (lhs.len(), rhs.len())
+    if r == 0 || s == 0 { fail .RankMismatch { op: "matmul", want: 1, got: 0 } }
+    if lhs[r - 1] != rhs[if s == 1 { 0 } else { s - 2 }] { fail .ShapeMismatch { op: "matmul", lhs, rhs } }
+    if r == 1 {
+        let out = matmul(x.unsqueeze(0)?, y)?
+        // The row dimension is the one before the columns, or the only one if `b` has no columns.
+        return reshape(out, without(shape(out), if s == 1 { 0 } else { s - 2 }))?
+    }
+    if s == 1 {
+        let out = matmul(x, y.unsqueeze(1)?)?
+        return reshape(out, lhs[0..r - 1])?
+    }
+
+    let (m, k, n) = (lhs[r - 2], lhs[r - 1], rhs[s - 1])
+    let batch = try { broadcast_dims("matmul", lhs[0..r - 2], rhs[0..s - 2])? } catch {
+        // Name the whole shapes, not only the part that does not broadcast.
+        _ => fail .ShapeMismatch { op: "matmul", lhs, rhs }
+    }
+    let out_shape = batch.clone()
+    out_shape.push(m)
+    out_shape.push(n)
+    let data = kernel_buffer("matmul", out_shape)?
+    // Without this test, broadcasting an input to an empty result could overflow.
+    if !data.is_empty() {
+        let left = batch.clone()
+        left.push(m)
+        left.push(k)
+        let right = move batch
+        right.push(k)
+        right.push(n)
+        let p = to_vec(expand(x, left))
+        let q = to_vec(expand(y, right))
+        for i in 0..data.len() / (m * n) {
+            bt.ops.matmul(
+                p[i * m * k..(i + 1) * m * k],
+                q[i * k * n..(i + 1) * k * n],
+                mut data[i * m * n..(i + 1) * m * n],
+                m,
+                k,
+                n,
+            )
+        }
+    }
+    let out = tape_output("matmul", move data, out_shape, promote_types(dtype(x), dtype(y)), .None)?
+    if Autograd.enabled() {
+        let (i, j) = (tape_input(x), tape_input(y))
+        if i.is_some() || j.is_some() {
+            out.node = Autograd.record(.MatMul { a: i, b: j, a_val: tape_copy(x), b_val: tape_copy(y) }, out_shape)
+        }
+    }
+    out
+}
+
+/// Sum over dimension `dim`, or over all elements without one. PyTorch: `torch.sum(a, dim, keepdim)`.
+///
+/// `keepdim` keeps each summed dimension with size 1. The order of the additions is fixed (NUM-1). A
+/// `dim` for a scalar fails with `DimOutOfRange`.
+///
+/// `bt.sum(bt.ones([2, 3])?, .Some(-1), false)?` holds 3 and 3.
+pub fn sum<A: AsView>(a: A, dim: Option<i64>, keepdim: bool) -> Tensor
+    needs { Device, Autograd }
+    fails { TensorError }
+{
+    reduce(false, a.as_view(), dim, keepdim)?
+}
+
+/// Mean over dimension `dim`, or over all elements without one. PyTorch: `torch.mean(a, dim, keepdim)`.
+///
+/// `keepdim` keeps each reduced dimension with size 1. The mean of no elements is NaN.
+///
+/// `bt.mean(bt.arange(5)?, .None, false)?` is the scalar 2.
+pub fn mean<A: AsView>(a: A, dim: Option<i64>, keepdim: bool) -> Tensor
+    needs { Device, Autograd }
+    fails { TensorError }
+{
+    reduce(true, a.as_view(), dim, keepdim)?
+}
+
+priv fn reduce(averaged: bool, x: TensorView, dim: Option<i64>, keepdim: bool) -> Tensor
+    needs { Autograd }
+    fails { TensorError }
+{
+    let op = if averaged { "mean" } else { "sum" }
+    let a_shape = shape(x)
+    let axis: Option<u64> = if dim is .Some(d) { .Some(resolve_dim(op, d, a_shape.len())?) } else { .None }
+    let out_shape: Vec<u64> = if keepdim { Vec.filled(a_shape.len(), 1) } else { [] }
+    let n = numel(x)
+    let turned = x
+    if axis is .Some(i) {
+        n = a_shape[i]
+        out_shape = without(a_shape, i)
+        if keepdim {
+            out_shape = a_shape.clone()
+            out_shape[i] = 1
+        }
+        // With the reduced dimension last, the terms of each sum are neighbours.
+        let order: Vec<i64> = []
+        for j in 0..a_shape.len() { if j != i { order.push(j.to_i64()) } }
+        order.push(i.to_i64())
+        turned = x.permute(order)?
+    }
+    let terms = to_vec(turned)
+    let data = kernel_buffer(op, out_shape)?
+    for i in 0..data.len() {
+        let total = bt.ops.sum(terms[i * n..(i + 1) * n])
+        data[i] = if averaged { total / n.to_f32() } else { total }
+    }
+    let out = tape_output(op, move data, out_shape, dtype(x), .None)?
+    if Autograd.enabled() {
+        let node = tape_input(x)
+        if node.is_some() {
+            let entry: bt.autograd.TapeOp =
+                if averaged { .Mean { a: node, a_shape, dim: axis } } else { .Sum { a: node, a_shape, dim: axis } }
+            out.node = Autograd.record(move entry, out_shape)
+        }
+    }
+    out
+}

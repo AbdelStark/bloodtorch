@@ -15,7 +15,10 @@ pub struct Tensor {
 @derive(Copy) pub struct TensorView {
     priv storage: view Storage
     priv layout: Layout
+    // Position on the tape of the tensor that this borrows from.
     priv node: Option<bt.autograd.NodeId>
+    // Whether a shape operation made this, so that it is not the tensor at `node` itself.
+    priv derived: bool
 }
 
 /// What an operation accepts: a `Tensor` or a `TensorView`.
@@ -25,7 +28,7 @@ pub trait AsView {
 }
 
 impl AsView for Tensor {
-    fn as_view(t: Tensor) -> TensorView { TensorView { storage: t.storage, layout: t.layout, node: t.node } }
+    fn as_view(t: Tensor) -> TensorView { TensorView { storage: t.storage, layout: t.layout, node: t.node, derived: false } }
 }
 
 impl AsView for TensorView {

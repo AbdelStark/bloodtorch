@@ -40,8 +40,8 @@ test "an expanded view repeats elements without copying them" (seed: u64) {
 
 test "promotion follows the table of RFC-0003" {
     for d in [DType.F32, DType.F16, DType.Bf16] {
-        assert promote(d, d) == d
-        assert promote(d, .F32) == .F32 && promote(.F32, d) == .F32
+        assert promote_types(d, d) == d
+        assert promote_types(d, .F32) == .F32 && promote_types(.F32, d) == .F32
     }
-    assert promote(.F16, .Bf16) == .F32 && promote(.Bf16, .F16) == .F32
+    assert promote_types(.F16, .Bf16) == .F32 && promote_types(.Bf16, .F16) == .F32
 }

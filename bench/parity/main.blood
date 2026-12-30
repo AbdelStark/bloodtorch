@@ -5,7 +5,7 @@ priv const USAGE: str = "usage: bloodtorch-parity ops|grads|lean [--case <name>]
 /// Compares the library with the fixtures. Exits with 0 if every case passes or is pending, 1 if one
 /// fails or a fixture is damaged, and 2 for wrong arguments or if no case ran.
 pub fn main() -> u8 {
-    provide { std.sys.Host, bt.Device.CpuHost } {
+    provide { std.sys.Host, bt.Device.CpuHost, bt.Autograd.NoGrad } {
         try { compare(std.os.args())? } catch {
             BadFixture { path, reason } => { std.sys.Stdio.eprintln("fixtures/$path: $reason"); 1 }
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1 }
@@ -14,7 +14,7 @@ pub fn main() -> u8 {
 }
 
 priv fn compare(args: [str]) -> u8
-    needs { bt.Device, std.sys.Fs, std.sys.Stdio }
+    needs { bt.Device, bt.Autograd, std.sys.Fs, std.sys.Stdio }
     fails { BadFixture, std.sys.IoError }
 {
     let only: Option<str> = .None

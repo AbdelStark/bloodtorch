@@ -1,0 +1,33 @@
+// What an operation needs to record itself. The functions are public because the layers in other
+// namespaces need them too. They are internal and not part of the supported API.
+namespace bt
+
+/// Internal. Position of `v` on the tape, for a `TapeOp` that has `v` as an input. A view made by shape
+/// operations is recorded first, so that its gradient reaches the tensor it borrows from. `None` if
+/// nothing is recorded or if the tensor has no position.
+pub fn tape_input(v: TensorView) -> Option<bt.autograd.NodeId> needs { Autograd } {
+    if !Autograd.enabled() || v.node.is_none() { return .None }
+    if !v.derived { return v.node }
+    // A tensor owns its elements from offset 0, so the layout holds positions in that tensor.
+    Autograd.record(.View { a: v.node, layout: v.layout }, layout_dims(v.layout))
+}
+
+/// Internal. An owned and unrecorded copy, for a `TapeOp` that saves a value.
+pub fn tape_copy(v: TensorView) -> Tensor {
+    // The sizes come from a valid layout, so this cannot fail.
+    Tensor { storage: gather(v), layout: layout_restrided(v.layout), node: .None }
+}
+
+/// Internal. The result of an operation that computed in `f32`: rounds the elements to `dtype` and
+/// attaches the tape position. `op` is the public function that an error names.
+pub fn tape_output(
+    op: str,
+    move data: Vec<f32>,
+    shape: [u64],
+    dtype: DType,
+    node: Option<bt.autograd.NodeId>,
+) -> Tensor fails { TensorError } {
+    let t = with_storage(op, storage_from(move data, dtype), shape)?
+    t.node = node
+    t
+}

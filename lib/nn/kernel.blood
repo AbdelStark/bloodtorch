@@ -1,0 +1,20 @@
+// Between tensors and the kernels of bt.ops. The functions are public because the layers in other
+// namespaces need them too. They are internal and not part of the supported API.
+namespace bt
+
+/// Internal. The elements of a contiguous view, as a kernel reads them. Copies nothing.
+pub fn kernel_row(v: TensorView) -> bt.ops.Row from { v } {
+    assert is_contiguous(v)
+    let from = v.layout.offset
+    let to = from + v.layout.numel()
+    match v.storage {
+        .F32(x) => .F32(x[from..to])
+        .F16(x) => .F16(x[from..to])
+        .Bf16(x) => .Bf16(x[from..to])
+    }
+}
+
+/// Internal. Zeros for the result of a kernel. `op` is the public function that an error names.
+pub fn kernel_buffer(op: str, shape: [u64]) -> Vec<f32> fails { TensorError } {
+    Vec.filled(layout_for(op, shape)?.numel(), 0.0)
+}

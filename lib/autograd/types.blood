@@ -25,10 +25,11 @@ pub enum TapeOp {
     Sum { a: Option<NodeId>, a_shape: Vec<u64>, dim: Option<u64> }
     /// Mean over one dimension, or over all without `dim`.
     Mean { a: Option<NodeId>, a_shape: Vec<u64>, dim: Option<u64> }
-    /// Same elements in the same order under another shape.
-    Reshape { a: Option<NodeId>, a_shape: Vec<u64> }
-    /// Dimension `i` of the output is dimension `dims[i]` of the input.
-    Permute { a: Option<NodeId>, dims: Vec<u64> }
+    /// Any sequence of shape operations. The output element at an index is the input element at
+    /// `layout.position(index)`, counted in row-major order.
+    View { a: Option<NodeId>, layout: bt.Layout }
+    /// The inputs joined along `dim`, where `parts[i]` has size `sizes[i]`.
+    Cat { parts: Vec<Option<NodeId>>, sizes: Vec<u64>, dim: u64 }
     /// Softmax along the last dimension. Its rule needs the output only.
     Softmax { a: Option<NodeId>, out: bt.Tensor }
     /// `a * sigmoid(a)`.

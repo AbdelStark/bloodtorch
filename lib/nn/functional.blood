@@ -1,0 +1,145 @@
+// Operations without parameters of their own. See RFC-0007.
+namespace bt.nn.functional
+
+/// Form of the GELU activation.
+@derive(Copy, Eq, Show) pub enum Approximate {
+    /// `x * (1 + erf(x / sqrt(2))) / 2`.
+    None
+    /// The approximation of the same function with `tanh`.
+    Tanh
+}
+
+/// `x @ weight^T + bias`, where `weight` has shape `[out, in]`. PyTorch: `F.linear(x, weight, bias)`.
+///
+/// `x` has shape `[.., in]` and the result `[.., out]`. Fails with `RankMismatch` unless `weight` has 2
+/// dimensions, and with `ShapeMismatch` if a size does not fit. Unlike PyTorch, it accepts mixed dtypes
+/// and promotes them.
+///
+/// `bt.nn.functional.linear(bt.ones([3])?, bt.ones([2, 3])?, .None)?` holds 3 and 3.
+pub fn linear<A: bt.AsView, W: bt.AsView>(x: A, weight: W, bias: Option<bt.Tensor>) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let input = x.as_view()
+    let w = weight.as_view()
+    let (lhs, rhs) = (bt.shape(input), bt.shape(w))
+    let r = lhs.len()
+    if rhs.len() != 2 { fail .RankMismatch { op: "linear", want: 2, got: rhs.len() } }
+    if r == 0 { fail .RankMismatch { op: "linear", want: 1, got: 0 } }
+    let (n, k) = (rhs[0], rhs[1])
+    if lhs[r - 1] != k { fail .ShapeMismatch { op: "linear", lhs, rhs } }
+    if bias is .Some(b) && bt.shape(b) != [n] { fail .ShapeMismatch { op: "linear", lhs: rhs, rhs: bt.shape(b) } }
+    if r == 1 {
+        // The tape knows matrices only.
+        let row = linear(input.unsqueeze(0)?, w, bias)?
+        return bt.reshape(row, [n])?
+    }
+    if !bt.is_contiguous(w) { return linear(input, bt.contiguous(w), bias)? }
+
+    let dtype = bt.promote_types(bt.dtype(input), bt.dtype(w))
+    let offsets: Vec<f32> = []
+    if bias is .Some(b) {
+        dtype = bt.promote_types(dtype, bt.dtype(b))
+        offsets = bt.to_vec(b)
+    }
+    let shape = lhs[0..r - 1].to_vec()
+    shape.push(n)
+    let out = bt.kernel_buffer("linear", shape)?
+    if k > 0 {
+        let tmp: Vec<f32> = Vec.filled(bt.Device.plan().weight_tile * k, 0.0)
+        let b: Option<[f32]> = if bias.is_some() { .Some(offsets) } else { .None }
+        bt.ops.linear(bt.to_vec(input), bt.kernel_row(w), b, mut out, mut tmp, k)
+    } else if bias.is_some() {
+        // An empty sum plus the bias. The kernel needs at least one input feature.
+        for i in 0..out.len() { out[i] = offsets[i % n] }
+    }
+
+    let node: Option<bt.autograd.NodeId> = .None
+    if bt.Autograd.enabled() {
+        // Recorded as the operations that it equals.
+        let columns = w.transpose(0, 1)?
+        let (a, b) = (bt.tape_input(input), bt.tape_input(columns))
+        if a.is_some() || b.is_some() {
+            node = bt.Autograd.record(
+                .MatMul { a, b, a_val: bt.tape_copy(input), b_val: bt.tape_copy(columns) },
+                shape,
+            )
+        }
+        if bias is .Some(t) {
+            let c = bt.tape_input(t.as_view())
+            if node.is_some() || c.is_some() {
+                node = bt.Autograd.record(.Add { a: node, b: c, a_shape: shape.clone(), b_shape: [n] }, shape)
+            }
+        }
+    }
+    bt.tape_output("linear", move out, shape, dtype, node)?
+}
+
+/// `exp(x) / sum(exp(x))` along dimension `dim`. PyTorch: `F.softmax(x, dim)`.
+///
+/// Large inputs do not overflow. A scalar has no dimension and fails with `DimOutOfRange`; PyTorch
+/// returns 1 for it.
+///
+/// `bt.nn.functional.softmax(bt.zeros([2, 4])?, -1)?` holds eight quarters.
+pub fn softmax<A: bt.AsView>(x: A, dim: i64) -> bt.Tensor needs { bt.Device, bt.Autograd } fails { bt.TensorError } {
+    let input = x.as_view()
+    let shape = bt.shape(input)
+    let rank = shape.len()
+    let last = rank.to_i64() - 1
+    if dim < -last - 1 || dim > last { fail .DimOutOfRange { op: "softmax", dim, rank } }
+    if dim != last && dim != -1 {
+        // The kernel and the backward rule work on the last dimension.
+        let turned = softmax(input.transpose(dim, last)?, last)?
+        return bt.contiguous(turned.as_view().transpose(dim, last)?)
+    }
+    let out = bt.kernel_buffer("softmax", shape)?
+    if !out.is_empty() { bt.ops.softmax(bt.to_vec(input), mut out, shape[rank - 1]) }
+    let node: Option<bt.autograd.NodeId> = .None
+    if bt.Autograd.enabled() {
+        let a = bt.tape_input(input)
+        if a.is_some() {
+            let saved = bt.tape_output("softmax", out.clone(), shape, bt.dtype(input), .None)?
+            node = bt.Autograd.record(.Softmax { a, out: move saved }, shape)
+        }
+    }
+    bt.tape_output("softmax", move out, shape, bt.dtype(input), node)?
+}
+
+/// `x * sigmoid(x)` for each element. PyTorch: `F.silu(x)`.
+///
+/// `bt.nn.functional.silu(bt.zeros([3])?)?` holds three zeros.
+pub fn silu<A: bt.AsView>(x: A) -> bt.Tensor needs { bt.Device, bt.Autograd } fails { bt.TensorError } {
+    let input = x.as_view()
+    let shape = bt.shape(input)
+    let out = bt.kernel_buffer("silu", shape)?
+    bt.ops.silu(bt.to_vec(input), mut out)
+    let node: Option<bt.autograd.NodeId> = .None
+    if bt.Autograd.enabled() {
+        let a = bt.tape_input(input)
+        if a.is_some() { node = bt.Autograd.record(.Silu { a, a_val: bt.tape_copy(input) }, shape) }
+    }
+    bt.tape_output("silu", move out, shape, bt.dtype(input), node)?
+}
+
+/// `x` times the probability that a standard normal variable is below `x`, for each element. PyTorch:
+/// `F.gelu(x, approximate=...)`.
+///
+/// `bt.nn.functional.gelu(bt.zeros([3])?, .None)?` holds three zeros.
+pub fn gelu<A: bt.AsView>(x: A, approximate: Approximate) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let input = x.as_view()
+    let shape = bt.shape(input)
+    let out = bt.kernel_buffer("gelu", shape)?
+    bt.ops.gelu(bt.to_vec(input), approximate == .Tanh, mut out)
+    let node: Option<bt.autograd.NodeId> = .None
+    if bt.Autograd.enabled() {
+        let a = bt.tape_input(input)
+        if a.is_some() {
+            let kind: bt.autograd.Gelu = if approximate == .Tanh { .Tanh } else { .Erf }
+            node = bt.Autograd.record(.Gelu { a, a_val: bt.tape_copy(input), kind }, shape)
+        }
+    }
+    bt.tape_output("gelu", move out, shape, bt.dtype(input), node)?
+}

@@ -3,51 +3,51 @@ namespace bt.bench.parity
 
 /// The outputs of the operation of `c`, or `None` if the library has no such operation yet.
 pub fn run_case(c: TraceCase) -> Option<Vec<bt.Tensor>>
-    needs { bt.Device }
+    needs { bt.Device, bt.Autograd }
     fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
 {
-    // The kernels return f32. Rounding to a half-precision result belongs to the tensor operations.
-    let wide = c.outputs[0].dtype == "f32"
-    let n = c.outputs[0].bits.len()
-    let out: Vec<f32> = Vec.filled(n, 0.0)
+    .Some([match c.op {
+        "add" => bt.add(input(c, "a")?, input(c, "b")?)?
+        "sub" => bt.sub(input(c, "a")?, input(c, "b")?)?
+        "mul" => bt.mul(input(c, "a")?, input(c, "b")?)?
+        "matmul" => bt.matmul(input(c, "a")?, input(c, "b")?)?
+        // Lean has no attributes for `sum` and `softmax`: it reduces everything and the last dimension.
+        "sum" => bt.sum(input(c, "x")?, dimension(c)?, flag(c, "keepdim")?)?
+        "mean" => bt.mean(input(c, "x")?, dimension(c)?, flag(c, "keepdim")?)?
+        "linear" => bt.nn.functional.linear(input(c, "x")?, input(c, "weight")?, optional(c, "bias")?)?
+        "softmax" => bt.nn.functional.softmax(input(c, "x")?, dimension(c)? ?? -1)?
+        "silu" => bt.nn.functional.silu(input(c, "x")?)?
+        "gelu" => {
+            let tanh = attribute(c, "approximate")?.as_str() == .Some("tanh")
+            bt.nn.functional.gelu(input(c, "x")?, if tanh { .Tanh } else { .None })?
+        }
+        "broadcast_shape" => broadcast_table(c)?
+        "to_f32" => convert(c, .F32)?
+        "to_f16" => convert(c, .F16)?
+        "to_bf16" => convert(c, .Bf16)?
+        "dot" | "rms_norm" | "layer_norm" | "rope" | "attention" | "scaled_dot_product_attention" => kernel(c)?
+        _ => { return .None }
+    }])
+}
+
+// Operations that exist only as kernels until their layers land.
+priv fn kernel(c: TraceCase) -> bt.Tensor fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound } {
+    let out: Vec<f32> = Vec.filled(c.outputs[0].bits.len(), 0.0)
     match c.op {
-        "broadcast_shape" => { return .Some([broadcast_table(c)?]) }
-        "to_f32" | "to_f16" | "to_bf16" => { return .Some([convert(c)?]) }
         "dot" => { out[0] = bt.ops.dot(values(c, "a")?, values(c, "b")?) }
-        "linear" => {
-            let weight = storage(c, "weight")?
-            let k = shape(c, "weight")?[1]
-            let tmp: Vec<f32> = Vec.filled(bt.Device.plan().weight_tile * k, 0.0)
-            let bias = optional(c, "bias")?
-            let b: Option<[f32]> = if bias.is_empty() { .None } else { .Some(bias) }
-            bt.ops.linear(values(c, "x")?, row(weight), b, mut out, mut tmp, k)
-        }
-        "matmul" if wide => {
-            let a = shape(c, "a")?
-            let b = shape(c, "b")?
-            if a.len() != 2 || b.len() != 2 { return .None }
-            bt.ops.matmul(values(c, "a")?, values(c, "b")?, mut out, a[0], a[1], b[1])
-        }
-        "softmax" if wide => {
-            let x = shape(c, "x")?
-            // Lean always takes the last dimension and has no attribute for it.
-            let dim = number(c, "dim") ?? -1.0
-            if dim != -1.0 && dim != (x.len() - 1).to_f64() { return .None }
-            bt.ops.softmax(values(c, "x")?, mut out, x[x.len() - 1])
-        }
         "rms_norm" => {
-            let weight = storage(c, "weight")?
-            bt.ops.rms_norm(values(c, "x")?, row(weight), number(c, "eps")?.to_f32(), mut out, shape(c, "weight")?[0])
+            let weight = input(c, "weight")?
+            let d = bt.numel(weight)
+            bt.ops.rms_norm(values(c, "x")?, bt.kernel_row(weight.as_view()), number(c, "eps")?.to_f32(), mut out, d)
         }
         "layer_norm" => {
-            let (weight, bias) = (optional(c, "weight")?, optional(c, "bias")?)
+            let weight = if optional(c, "weight")? is .Some(t) { bt.to_vec(t) } else { [] }
+            let bias = if optional(c, "bias")? is .Some(t) { bt.to_vec(t) } else { [] }
             let w: Option<bt.ops.Row> = if weight.is_empty() { .None } else { .Some(.F32(weight)) }
             let b: Option<bt.ops.Row> = if bias.is_empty() { .None } else { .Some(.F32(bias)) }
             let x = shape(c, "x")?
             bt.ops.layer_norm(values(c, "x")?, w, b, number(c, "eps")?.to_f32(), mut out, x[x.len() - 1])
         }
-        "silu" if wide => bt.ops.silu(values(c, "x")?, mut out)
-        "gelu" if wide => bt.ops.gelu(values(c, "x")?, attribute(c, "approximate")?.as_str() == .Some("tanh"), mut out)
         "rope" => {
             let x = shape(c, "x")?
             let d = x[x.len() - 1]
@@ -56,10 +56,9 @@ pub fn run_case(c: TraceCase) -> Option<Vec<bt.Tensor>>
             bt.ops.rope(mut out, cos, sin, d)
         }
         "attention" => grouped_attention(c, mut out)?
-        "scaled_dot_product_attention" => batched_attention(c, mut out)?
-        _ => { return .None }
+        _ => batched_attention(c, mut out)?
     }
-    .Some([bt.tensor(move out, c.outputs[0].shape)?])
+    bt.tensor(move out, c.outputs[0].shape)?
 }
 
 // cos and sin of RFC-0011, computed here because RotaryEmbedding does not exist yet (#46).
@@ -125,22 +124,11 @@ priv fn batched_attention(c: TraceCase, mut out: [f32]) -> ()
     }
 }
 
-priv fn convert(c: TraceCase) -> bt.Tensor fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound } {
-    let x = values(c, "x")?
-    let converted: bt.Storage = match c.op {
-        "to_f32" => .F32(move x)
-        "to_f16" => {
-            let v: Vec<f16> = []
-            for e in x { v.push(e.to_f16()) }
-            .F16(move v)
-        }
-        _ => {
-            let v: Vec<u16> = []
-            for e in x { v.push(bt.f32_to_bf16(e)) }
-            .Bf16(move v)
-        }
-    }
-    bt.from_storage(move converted, shape(c, "x")?)?
+// `tape_output` holds the only conversion from f32 to each dtype.
+priv fn convert(c: TraceCase, dtype: bt.DType) -> bt.Tensor
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    bt.tape_output(c.op, values(c, "x")?, shape(c, "x")?, dtype, .None)?
 }
 
 // Lean writes many pairs of shapes as rows of one table, with `absent` before the first size. The row of
@@ -171,36 +159,33 @@ priv fn unpadded(row: [f32], absent: f32) -> Vec<u64> {
     sizes
 }
 
-priv fn input(c: TraceCase, name: str) -> view TraceTensor fails { std.NotFound } {
+priv fn trace_input(c: TraceCase, name: str) -> view TraceTensor fails { std.NotFound } {
     for i in 0..c.inputs.len() { if c.inputs[i].name == name { return c.inputs[i] } }
     fail std.NotFound {}
 }
 
-priv fn shape(c: TraceCase, name: str) -> Vec<u64> fails { std.NotFound } { input(c, name)?.shape.clone() }
-
-priv fn storage(c: TraceCase, name: str) -> bt.Storage
+priv fn input(c: TraceCase, name: str) -> bt.Tensor
     fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
 {
-    trace_storage(input(c, name)?)?
+    let t = trace_input(c, name)?
+    bt.from_storage(trace_storage(t)?, t.shape)?
 }
+
+priv fn optional(c: TraceCase, name: str) -> Option<bt.Tensor>
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    for t in c.inputs { if t.name == name { return .Some(input(c, name)?) } }
+    .None
+}
+
+priv fn shape(c: TraceCase, name: str) -> Vec<u64> fails { std.NotFound } { trace_input(c, name)?.shape.clone() }
 
 // The input widened to f32.
 priv fn values(c: TraceCase, name: str) -> Vec<f32>
     fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
 {
-    let t = input(c, name)?
-    bt.to_vec(bt.from_storage(trace_storage(t)?, t.shape)?)
+    bt.to_vec(input(c, name)?)
 }
-
-// The input widened to f32, or nothing if the case has no such input.
-priv fn optional(c: TraceCase, name: str) -> Vec<f32>
-    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
-{
-    for t in c.inputs { if t.name == name { return values(c, name)? } }
-    []
-}
-
-priv fn row(s: bt.Storage) -> bt.ops.Row { match s { .F32(v) => .F32(v), .F16(v) => .F16(v), .Bf16(v) => .Bf16(v) } }
 
 priv fn attribute(c: TraceCase, name: str) -> view std.json.Value fails { std.NotFound } {
     if c.attrs.get_view(name) is .Some(v) { return v }
@@ -208,3 +193,13 @@ priv fn attribute(c: TraceCase, name: str) -> view std.json.Value fails { std.No
 }
 
 priv fn number(c: TraceCase, name: str) -> f64 fails { std.NotFound } { attribute(c, name)?.as_f64() ?? fail std.NotFound {} }
+
+// The attribute `dim`, which may be null or missing. An attribute that is not a number fails.
+priv fn dimension(c: TraceCase) -> Option<i64> fails { std.NotFound } {
+    if c.attrs.get_view("dim") is .Some(v) && !(v is .Null) { return .Some(number(c, "dim")?.to_i64()) }
+    .None
+}
+
+priv fn flag(c: TraceCase, name: str) -> bool fails { std.NotFound } {
+    if c.attrs.get_view(name) is .Some(v) { v.as_bool() ?? fail std.NotFound {} } else { false }
+}
