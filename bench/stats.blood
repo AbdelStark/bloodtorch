@@ -1,0 +1,36 @@
+namespace bt.bench
+
+/// The value at fraction `p` of the sorted samples, interpolated linearly between order statistics:
+/// position `p * (n - 1)`, counted from 0.
+pub fn percentile(sorted: [f64], p: f64) -> f64 requires sorted.len() > 0 && p >= 0.0 && p <= 1.0 {
+    let position = p * (sorted.len() - 1).to_f64()
+    let below = position.floor().to_u64()
+    if below + 1 == sorted.len() { return sorted[below] }
+    sorted[below] + (sorted[below + 1] - sorted[below]) * (position - below.to_f64())
+}
+
+/// Durations of repeated runs. A sample is the total of `batch` runs.
+pub struct Timing { pub batch: u64, pub nanoseconds: Vec<u64> }
+
+// A shorter sample would measure the resolution of the clock.
+priv const MIN_SAMPLE_NS: u64 = 1_000_000
+
+/// Times `iterations` samples of `run` after `warmup` untimed runs. The batch doubles until every
+/// sample lasts at least 1 ms.
+pub fn measure(warmup: u64, iterations: u64, run: () -> ()) -> Timing needs { std.sys.Clock } {
+    for _i in 0..warmup { run() }
+    let batch: u64 = 1
+    let nanoseconds: Vec<u64> = Vec.with_capacity(iterations)
+    while nanoseconds.len() < iterations {
+        let start = std.sys.Clock.now()
+        for _i in 0..batch { run() }
+        let elapsed = std.sys.Clock.now() - start
+        if elapsed < MIN_SAMPLE_NS {
+            batch = batch * 2
+            nanoseconds.clear()
+        } else {
+            nanoseconds.push(elapsed)
+        }
+    }
+    Timing { batch, nanoseconds }
+}

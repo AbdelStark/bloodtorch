@@ -1,0 +1,61 @@
+namespace bt.bench
+
+// Protocol v0.1, RFC-0016.
+priv const WEIGHT_ROWS: u64 = 576
+priv const WEIGHT_COLUMNS: u64 = 1536
+priv const WARMUP: u64 = 20
+priv const ITERATIONS: u64 = 100
+
+/// `linear` with 576 by 1536 weights in `f32` and `bf16`, and 1 and 32 input rows, in GFLOP/s.
+pub fn bench_matmul() -> Vec<BenchResult> needs { std.sys.Clock } {
+    let r = std.rand.seeded(0)
+    let wide: Vec<f32> = []
+    let half: Vec<u16> = []
+    for _i in 0..WEIGHT_ROWS * WEIGHT_COLUMNS {
+        let w = r.range_f32(-1.0, 1.0)
+        wide.push(w)
+        half.push((w.to_bits() >> 16).to_u16())
+    }
+    let results: Vec<BenchResult> = []
+    for dtype in ["f32", "bf16"] {
+        let weights: bt.ops.Row = if dtype == "f32" { .F32(wide) } else { .Bf16(half) }
+        for rows in [1u64, 32] { results.push(bench_linear(weights, dtype, rows)) }
+    }
+    results
+}
+
+priv fn bench_linear(weights: bt.ops.Row, dtype: str, rows: u64) -> BenchResult needs { std.sys.Clock } {
+    let r = std.rand.seeded(1)
+    let x: Vec<f32> = []
+    for _i in 0..rows * WEIGHT_COLUMNS { x.push(r.range_f32(-1.0, 1.0)) }
+    let out: Vec<f32> = Vec.filled(rows * WEIGHT_ROWS, 0.0)
+    let tmp: Vec<f32> = Vec.filled(WEIGHT_COLUMNS, 0.0)
+    // shortcut: measures the reference kernel, which is the only one; switch with bt.ops.linear (#31).
+    let timing = measure(WARMUP, ITERATIONS, { =>
+        bt.ops.reference.linear(x, weights, .None, mut out, mut tmp, WEIGHT_COLUMNS)
+        let _ = out[0].black_box()
+    })
+    // One multiplication and one addition for each term.
+    let operations = (2 * rows * WEIGHT_COLUMNS * WEIGHT_ROWS * timing.batch).to_f64()
+    let rates: Vec<f64> = []
+    for ns in timing.nanoseconds { rates.push(operations / ns.to_f64()) }
+    result("matmul", Params { input_rows: rows, weight_dtype: dtype.clone() }, "GFLOP/s", WARMUP, timing.batch, move rates)
+}
+
+priv fn result(name: str, move params: Params, unit: str, warmup: u64, batch: u64, move values: Vec<f64>) -> BenchResult {
+    values.sort_by({ a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } })
+    BenchResult {
+        name: name.clone(),
+        params,
+        unit: unit.clone(),
+        iterations: values.len(),
+        warmup,
+        batch,
+        samples: values.len(),
+        median: percentile(values, 0.5),
+        q1: percentile(values, 0.25),
+        q3: percentile(values, 0.75),
+        min: values[0],
+        max: values[values.len() - 1],
+    }
+}

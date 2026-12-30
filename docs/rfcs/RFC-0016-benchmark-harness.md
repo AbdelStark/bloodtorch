@@ -51,7 +51,7 @@ Schema `bloodtorch.bench.v1`:
   "protocol": "v0.1",
   "created": "2026-12-30T00:00:00Z",
   "source": { "commit": "0000000000000000000000000000000000000000", "dirty": false },
-  "toolchain": { "blood": "0.0.28", "cpu_target": "generic", "flags": [] },
+  "toolchain": { "blood": "0.0.28", "cpu_target": "default", "flags": ["--release"] },
   "target": "aarch64-apple-darwin",
   "host": { "cpu": "example", "cores": 1, "memory_bytes": 1, "os": "example", "runner": "local", "js_engine": null },
   "model": { "repo": "HuggingFaceTB/SmolLM2-135M-Instruct", "revision": "example", "dtype": "bf16" },
@@ -62,6 +62,7 @@ Schema `bloodtorch.bench.v1`:
       "unit": "ms/token",
       "iterations": 5,
       "warmup": 1,
+      "batch": 1,
       "samples": 315,
       "median": 0.0, "q1": 0.0, "q3": 0.0, "min": 0.0, "max": 0.0, "p95": 0.0
     }
@@ -69,7 +70,9 @@ Schema `bloodtorch.bench.v1`:
 }
 ```
 
-Values above illustrate types only. Fields are required unless shown as `null`. `p95` appears only for `decode`. For `bundle` and `memory`, `iterations` is 1 and the statistics are equal.
+Values above illustrate types only. Fields are required, and `js_engine` may be `null`, as may `model` in a snapshot without a model benchmark. `batch` is the number of runs that one sample times together. A benchmark that the platform cannot measure has only `name`, `params`, and a `skipped` reason. `p95` appears only for `decode`. For `bundle` and `memory`, `iterations` is 1 and the statistics are equal.
+
+A program cannot see how it was compiled. The protocol therefore fixes the build to `blood run --release` without other flags, and `cpu_target` is the value of `BLOOD_CPU`, or `default`.
 
 ### Commands
 
@@ -78,7 +81,7 @@ bloodtorch-bench run [--only <name>] [--out <file>]
 bloodtorch-bench compare <base> <head>
 ```
 
-`compare` refuses snapshots whose protocol, target, CPU, `cpu_target`, or model differ. A change is a regression when the head median exceeds the base median by more than 10 percent and the interquartile ranges do not overlap.
+`compare` refuses snapshots whose protocol, target, CPU, `cpu_target`, or model differ. A change is a regression when the head median is worse than the base median by more than 10 percent and the interquartile ranges do not overlap. Units that end in `/s` are better when larger, all others when smaller. The exit code is 1 for a refusal and 0 otherwise, also after a regression.
 
 ### WebAssembly
 

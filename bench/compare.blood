@@ -1,0 +1,30 @@
+namespace bt.bench
+
+@derive(std.Eq) pub enum Verdict { Regression, Improvement, Unchanged }
+
+/// What differs between two snapshots that makes a comparison meaningless, or `None`.
+pub fn refusal(base: Snapshot, head: Snapshot) -> Option<str> {
+    if base.protocol != head.protocol { return .Some("protocol") }
+    if base.target != head.target { return .Some("target") }
+    if base.host.cpu != head.host.cpu { return .Some("CPU") }
+    if base.toolchain.cpu_target != head.toolchain.cpu_target { return .Some("cpu_target") }
+    if base.model != head.model { return .Some("model") }
+    .None
+}
+
+/// A change counts when the medians differ by more than 10 percent of the better one and the
+/// interquartile ranges do not overlap.
+pub fn verdict(base: BenchResult, head: BenchResult) -> Verdict requires base.unit == head.unit {
+    if worse(base, head) { return .Regression }
+    if worse(head, base) { return .Improvement }
+    .Unchanged
+}
+
+// Whether `b` is worse than `a`. A rate is better when it is larger, a duration or a size when smaller.
+priv fn worse(a: BenchResult, b: BenchResult) -> bool {
+    if a.unit.ends_with("/s") {
+        a.median > 1.1 * b.median && b.q3 < a.q1
+    } else {
+        b.median > 1.1 * a.median && b.q1 > a.q3
+    }
+}
