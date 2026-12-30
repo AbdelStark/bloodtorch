@@ -201,3 +201,21 @@ Remedy: pass a `config.json` and `generation_config.json` that match the support
 A known configuration field has a value this loader does not support.
 
 Remedy: use a Llama or Qwen2 checkpoint whose configuration this loader supports.
+
+## generate.empty_prompt
+
+The prompt contains no tokens.
+
+Remedy: pass a prompt that encodes to at least one token.
+
+## generate.context_overflow
+
+The prompt fills or exceeds `max_seq`.
+
+Remedy: shorten the prompt, or raise `max_seq`.
+
+## generate.bad_sampling
+
+`temperature` is not finite and positive, or `top_p` is outside (0, 1].
+
+Remedy: use a finite temperature above 0 and `top_p` in (0, 1].

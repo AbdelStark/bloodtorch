@@ -1,0 +1,203 @@
+// Pull-based generation session. See RFC-0012.
+namespace bt.models
+
+/// Why generation stopped.
+@derive(Copy, Eq, Show) pub enum StopReason { Eos, MaxTokens, ContextFull }
+
+/// Token limit and selection rule for one session.
+pub struct GenerateOptions {
+    pub max_new_tokens: u64
+    pub sampling: Sampling
+}
+
+/// One pull from a session: a generated id, or the reason generation ended.
+@derive(Copy, Eq, Show) pub enum Next { Token(u32), Done(StopReason) }
+
+/// Why a session could not start.
+@derive(Show, Eq) pub enum GenerateError {
+    /// The prompt contains no tokens.
+    EmptyPrompt
+    /// The prompt fills or exceeds `max_seq`.
+    ContextOverflow { prompt: u64, max_seq: u64 }
+    /// `temperature` or `top_p` is outside the allowed range.
+    BadSampling { field: str }
+}
+
+/// Stable code of `e`, of the form `generate.<variant>`.
+pub fn GenerateError.code(e: GenerateError) -> str {
+    match e {
+        .EmptyPrompt => "generate.empty_prompt"
+        .ContextOverflow { .. } => "generate.context_overflow"
+        .BadSampling { .. } => "generate.bad_sampling"
+    }
+}
+
+/// One sentence that states what is wrong, then a remedy.
+pub fn GenerateError.message(e: GenerateError) -> str {
+    match e {
+        .EmptyPrompt =>
+            "The prompt contains no tokens.\n  Pass a prompt that encodes to at least one token."
+        .ContextOverflow { prompt, max_seq } =>
+            "The prompt has ${prompt} tokens, which fills or exceeds the context of ${max_seq}.\n  Shorten the prompt, or raise max_seq."
+        .BadSampling { field } =>
+            "Sampling field ${bt.escape_name(field)} is outside the allowed range.\n  Use a finite temperature above 0 and top_p in (0, 1]."
+    }
+}
+
+/// Owns the cache and scratch buffers for one conversation turn.
+pub linear struct Session {
+    priv cache: bt.KvCache
+    priv pool: bt.BufferPool
+    priv logits: Vec<f32>
+    priv produced: u64
+    priv options: GenerateOptions
+    priv done: Option<StopReason>
+}
+
+/// Checks the prompt and sampling values, allocates the cache and scratch, and prefills `prompt`.
+///
+/// An empty prompt fails with `EmptyPrompt`. A prompt whose length is at least `max_seq` fails with
+/// `ContextOverflow`. Both fail before any cache or scratch is allocated. A non-finite or non-positive
+/// temperature, or a `top_p` outside (0, 1], fails with `BadSampling`. Prefill failures are the same as
+/// `Llama.prefill`. The model is borrowed and is not stored.
+pub fn Session.open(
+    m: bt.models.llama.Llama,
+    prompt: [u32],
+    move options: GenerateOptions,
+    max_seq: u64,
+) -> Session
+    needs { bt.Device, bt.Probe }
+    fails { GenerateError, bt.models.llama.ModelError, bt.CacheError }
+{
+    if prompt.len() == 0 { fail .EmptyPrompt }
+    if prompt.len() >= max_seq { fail .ContextOverflow { prompt: prompt.len(), max_seq } }
+    check_sampling(options.sampling)?
+    let cache = bt.KvCache.open(m.kv_shape(max_seq))?
+    let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+    let logits: Vec<f32> = Vec.filled(m.config.vocab_size, 0.0)
+    let model_fail: Option<bt.models.llama.ModelError> = .None
+    let cache_fail: Option<bt.CacheError> = .None
+    try { m.prefill(prompt, mut cache, mut pool, mut logits)?; () } catch {
+        bt.models.llama.ModelError.TokenOutOfRange { id, vocab } => {
+            model_fail = .Some(.TokenOutOfRange { id, vocab })
+        }
+        bt.models.llama.ModelError.PositionOutOfRange { position, max } => {
+            model_fail = .Some(.PositionOutOfRange { position, max })
+        }
+        bt.models.llama.ModelError.CacheMismatch => { model_fail = .Some(.CacheMismatch) }
+        bt.models.llama.ModelError.NonFiniteLogits { position } => {
+            model_fail = .Some(.NonFiniteLogits { position })
+        }
+        bt.CacheError.Full { max_seq: full } => { cache_fail = .Some(.Full { max_seq: full }) }
+        bt.CacheError.TooLarge => { cache_fail = .Some(.TooLarge) }
+    }
+    if model_fail is .Some(e) {
+        cache.close()
+        pool.close()
+        fail e
+    }
+    if cache_fail is .Some(e) {
+        cache.close()
+        pool.close()
+        fail e
+    }
+    Session { cache, pool, logits, produced: 0, options, done: .None }
+}
+
+/// Selects a token from the current logits, then runs the model on it unless generation is done.
+///
+/// An end-of-sequence id from `ModelConfig.eos_token_ids` ends generation and is not returned.
+/// After `max_new_tokens` ids, the next pull is `Done(MaxTokens)`. When the cache cannot take
+/// another position after a generated id, the next pull is `Done(ContextFull)`. A NaN or infinite
+/// logit fails with `NonFiniteLogits`. After `Done`, later pulls return the same reason.
+pub fn Session.next(mut s: Session, m: bt.models.llama.Llama) -> Next
+    needs { bt.Device, bt.Rng, bt.Probe }
+    fails { bt.models.llama.ModelError, bt.CacheError }
+{
+    if s.done is .Some(reason) { return .Done(reason) }
+    if s.produced >= s.options.max_new_tokens {
+        s.done = .Some(.MaxTokens)
+        return .Done(.MaxTokens)
+    }
+    let id = select(s.logits.view_of(), s.options.sampling)
+    if is_eos(m.config.eos_token_ids, id) {
+        s.done = .Some(.Eos)
+        return .Done(.Eos)
+    }
+    s.produced += 1
+    if s.produced >= s.options.max_new_tokens {
+        s.done = .Some(.MaxTokens)
+        return .Token(id)
+    }
+    if s.cache.seq_len() >= s.cache.shape.max_seq {
+        s.done = .Some(.ContextFull)
+        return .Token(id)
+    }
+    feed(mut s, m, id)?
+    .Token(id)
+}
+
+/// Releases the cache and scratch. A session dropped without `close` does not compile.
+pub fn Session.close(move s: Session) -> () {
+    let Session { cache, pool, logits: _, produced: _, options: _, done: _ } = s
+    cache.close()
+    pool.close()
+}
+
+priv fn check_sampling(sampling: Sampling) -> () fails { GenerateError } {
+    match sampling {
+        .Greedy => ()
+        .TopP { temperature, top_p } => {
+            if !std.f32.is_finite(temperature) || temperature <= 0.0 {
+                fail .BadSampling { field: "temperature" }
+            }
+            if !std.f32.is_finite(top_p) || top_p <= 0.0 || top_p > 1.0 {
+                fail .BadSampling { field: "top_p" }
+            }
+        }
+    }
+}
+
+priv fn select(logits: [f32], sampling: Sampling) -> u32 needs { bt.Rng } {
+    match sampling {
+        .Greedy => argmax(logits)
+        .TopP { temperature, top_p } => sample_top_p(logits, temperature, top_p)
+    }
+}
+
+priv fn is_eos(ids: Vec<u32>, id: u32) -> bool {
+    for eos in ids {
+        if eos == id { return true }
+    }
+    false
+}
+
+priv fn feed(mut s: Session, m: bt.models.llama.Llama, id: u32) -> ()
+    needs { bt.Device, bt.Probe }
+    fails { bt.models.llama.ModelError, bt.CacheError }
+{
+    let held = std.mem.take(mut s.logits)
+    let slot: Option<Vec<f32>> = .Some(held)
+    let model_fail: Option<bt.models.llama.ModelError> = .None
+    let cache_fail: Option<bt.CacheError> = .None
+    try { m.step(id, mut s.cache, mut s.pool, mut slot)?; () } catch {
+        bt.models.llama.ModelError.TokenOutOfRange { id: token, vocab } => {
+            model_fail = .Some(.TokenOutOfRange { id: token, vocab })
+        }
+        bt.models.llama.ModelError.PositionOutOfRange { position, max } => {
+            model_fail = .Some(.PositionOutOfRange { position, max })
+        }
+        bt.models.llama.ModelError.CacheMismatch => { model_fail = .Some(.CacheMismatch) }
+        bt.models.llama.ModelError.NonFiniteLogits { position } => {
+            model_fail = .Some(.NonFiniteLogits { position })
+        }
+        bt.CacheError.Full { max_seq } => { cache_fail = .Some(.Full { max_seq }) }
+        bt.CacheError.TooLarge => { cache_fail = .Some(.TooLarge) }
+    }
+    match slot {
+        .Some(row) => { s.logits = row }
+        .None => ()
+    }
+    if model_fail is .Some(e) { fail e }
+    if cache_fail is .Some(e) { fail e }
+}

@@ -1,0 +1,236 @@
+namespace bt.models
+
+priv fn tiny_config(move eos: Vec<u32>) -> bt.hub.ModelConfig fails { bt.hub.LoadError } {
+    let text = "{\"model_type\":\"llama\",\"vocab_size\":32,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":4,\"num_key_value_heads\":2,\"max_position_embeddings\":32,\"rms_norm_eps\":1e-5,\"hidden_act\":\"silu\",\"tie_word_embeddings\":true,\"attention_bias\":false,\"mlp_bias\":false,\"eos_token_id\":2}"
+    let config = bt.hub.parse_config(text, .None)?
+    config.eos_token_ids = eos
+    config
+}
+
+priv fn filled(move eos: Vec<u32>) -> bt.models.llama.Llama
+    fails { bt.hub.LoadError, bt.nn.ParamError, bt.TensorError }
+{
+    let m = bt.models.llama.Llama.new(tiny_config(move eos)?)?
+    let specs: Vec<bt.nn.ParamSpec> = []
+    m.named_parameters("", mut specs)
+    for i in 0..specs.len() {
+        m.assign(specs[i].name.clone(), patterned(specs[i].shape.clone(), (i + 1).to_f32() / 16.0)?)?
+    }
+    m
+}
+
+priv fn patterned(shape: Vec<u64>, scale: f32) -> bt.Tensor fails { bt.TensorError } {
+    let n = numel(shape)
+    let data: Vec<f32> = []
+    for i in 0..n { data.push(((i % 7).to_f32() - 3.0) * scale) }
+    bt.tensor(move data, shape.view_of())?
+}
+
+priv fn numel(shape: Vec<u64>) -> u64 {
+    let n: u64 = 1
+    for d in shape { n = n * d }
+    n
+}
+
+priv fn greedy(max_new_tokens: u64) -> GenerateOptions {
+    GenerateOptions { max_new_tokens, sampling: .Greedy }
+}
+
+priv fn collect(mut s: Session, m: bt.models.llama.Llama, limit: u64) -> Vec<u32>
+    needs { bt.Device, bt.Rng, bt.Probe }
+    fails { bt.models.llama.ModelError, bt.CacheError }
+{
+    let ids: Vec<u32> = []
+    for _ in 0..limit {
+        match s.next(m)? {
+            .Token(id) => ids.push(id)
+            .Done(_) => return ids
+        }
+    }
+    ids
+}
+
+priv fn stop_reason(mut s: Session, m: bt.models.llama.Llama, limit: u64) -> StopReason
+    needs { bt.Device, bt.Rng, bt.Probe }
+    fails { bt.models.llama.ModelError, bt.CacheError }
+{
+    for _ in 0..limit {
+        match s.next(m)? {
+            .Token(_) => ()
+            .Done(reason) => return reason
+        }
+    }
+    .MaxTokens
+}
+
+test "GEN-2: each configured end id stops generation and is not returned" {
+    provide { bt.Device.CpuHost, bt.Probe.Off, bt.Rng.Replay(1) } {
+        let plain = filled([])?
+        let first = Session.open(plain, [3, 1, 4], greedy(8), 16)?
+        defer first.close()
+        let baseline = collect(mut first, plain, 9)?
+        assert baseline.len() > 0
+        let end = baseline[0]
+        let stopped = filled([end])?
+        let session = Session.open(stopped, [3, 1, 4], greedy(8), 16)?
+        defer session.close()
+        let ids = collect(mut session, stopped, 9)?
+        assert ids.len() == 0
+        assert stop_reason(mut session, stopped, 1)? == .Eos
+
+        let last = baseline[baseline.len() - 1]
+        let later = filled([last])?
+        let walk = Session.open(later, [3, 1, 4], greedy(8), 16)?
+        defer walk.close()
+        let seen = collect(mut walk, later, 9)?
+        let cut: u64 = 0
+        for i in 0..baseline.len() {
+            if baseline[i] == last { cut = i; break }
+        }
+        assert seen.len() == cut
+        for i in 0..seen.len() { assert seen[i] == baseline[i] }
+        assert stop_reason(mut walk, later, 1)? == .Eos
+
+        let both = filled([end, 31])?
+        let dual = Session.open(both, [3, 1, 4], greedy(8), 16)?
+        defer dual.close()
+        assert dual.next(both)? == .Done(.Eos)
+    }
+}
+
+test "generation stops at the token limit" {
+    provide { bt.Device.CpuHost, bt.Probe.Off, bt.Rng.Replay(1) } {
+        let m = filled([])?
+        let s = Session.open(m, [3, 1, 4], greedy(3), 16)?
+        defer s.close()
+        let ids = collect(mut s, m, 8)?
+        assert ids.len() == 3
+        assert s.next(m)? == .Done(.MaxTokens)
+        assert s.next(m)? == .Done(.MaxTokens)
+    }
+}
+
+test "generation stops when the cache is full" {
+    provide { bt.Device.CpuHost, bt.Probe.Off, bt.Rng.Replay(1) } {
+        let m = filled([])?
+        let s = Session.open(m, [3, 1, 4], greedy(16), 5)?
+        defer s.close()
+        let ids = collect(mut s, m, 16)?
+        assert ids.len() == 3
+        assert s.next(m)? == .Done(.ContextFull)
+        assert s.next(m)? == .Done(.ContextFull)
+    }
+}
+
+test "empty and oversized prompts fail before allocation" {
+    provide { bt.Device.CpuHost, bt.Probe.Off } {
+        let m = filled([])?
+        let empty_before = std.perf.heap_allocs()
+        let empty = false
+        try { let s = Session.open(m, [], greedy(4), 16)?; s.close(); () } catch {
+            GenerateError.EmptyPrompt => { empty = true }
+            GenerateError.ContextOverflow { .. } | GenerateError.BadSampling { .. } => { empty = false }
+            bt.models.llama.ModelError.TokenOutOfRange { .. }
+            | bt.models.llama.ModelError.PositionOutOfRange { .. }
+            | bt.models.llama.ModelError.CacheMismatch
+            | bt.models.llama.ModelError.NonFiniteLogits { .. } => { empty = false }
+            bt.CacheError.Full { .. } | bt.CacheError.TooLarge => { empty = false }
+        }
+        assert empty
+        assert std.perf.heap_allocs() == empty_before
+
+        let over_before = std.perf.heap_allocs()
+        let overflow = false
+        try { let s = Session.open(m, [1, 2, 3, 4], greedy(4), 4)?; s.close(); () } catch {
+            GenerateError.ContextOverflow { prompt, max_seq } => { overflow = prompt == 4 && max_seq == 4 }
+            GenerateError.EmptyPrompt | GenerateError.BadSampling { .. } => { overflow = false }
+            bt.models.llama.ModelError.TokenOutOfRange { .. }
+            | bt.models.llama.ModelError.PositionOutOfRange { .. }
+            | bt.models.llama.ModelError.CacheMismatch
+            | bt.models.llama.ModelError.NonFiniteLogits { .. } => { overflow = false }
+            bt.CacheError.Full { .. } | bt.CacheError.TooLarge => { overflow = false }
+        }
+        assert overflow
+        assert std.perf.heap_allocs() == over_before
+
+        let longer_before = std.perf.heap_allocs()
+        let longer = false
+        try { let s = Session.open(m, [1, 2, 3, 4, 5], greedy(4), 4)?; s.close(); () } catch {
+            GenerateError.ContextOverflow { prompt, max_seq } => { longer = prompt == 5 && max_seq == 4 }
+            GenerateError.EmptyPrompt | GenerateError.BadSampling { .. } => { longer = false }
+            bt.models.llama.ModelError.TokenOutOfRange { .. }
+            | bt.models.llama.ModelError.PositionOutOfRange { .. }
+            | bt.models.llama.ModelError.CacheMismatch
+            | bt.models.llama.ModelError.NonFiniteLogits { .. } => { longer = false }
+            bt.CacheError.Full { .. } | bt.CacheError.TooLarge => { longer = false }
+        }
+        assert longer
+        assert std.perf.heap_allocs() == longer_before
+    }
+}
+
+test "bad sampling values fail before allocation" {
+    provide { bt.Device.CpuHost, bt.Probe.Off } {
+        let m = filled([])?
+        check_bad(m, GenerateOptions { max_new_tokens: 4, sampling: .TopP { temperature: 0.0, top_p: 1.0 } }, "temperature")
+        check_bad(m, GenerateOptions { max_new_tokens: 4, sampling: .TopP { temperature: -1.0, top_p: 1.0 } }, "temperature")
+        check_bad(m, GenerateOptions { max_new_tokens: 4, sampling: .TopP { temperature: 1.0, top_p: 0.0 } }, "top_p")
+        check_bad(m, GenerateOptions { max_new_tokens: 4, sampling: .TopP { temperature: 1.0, top_p: 1.1 } }, "top_p")
+        let nan = 0.0 / 0.0
+        let inf = 1.0 / 0.0
+        check_bad(m, GenerateOptions { max_new_tokens: 4, sampling: .TopP { temperature: nan, top_p: 1.0 } }, "temperature")
+        check_bad(m, GenerateOptions { max_new_tokens: 4, sampling: .TopP { temperature: inf, top_p: 1.0 } }, "temperature")
+        check_bad(m, GenerateOptions { max_new_tokens: 4, sampling: .TopP { temperature: 1.0, top_p: nan } }, "top_p")
+        let s = Session.open(m, [1], GenerateOptions { max_new_tokens: 1, sampling: .TopP { temperature: 1.0, top_p: 1.0 } }, 8)?
+        s.close()
+    }
+}
+
+priv fn check_bad(m: bt.models.llama.Llama, move options: GenerateOptions, field: str) -> ()
+    needs { bt.Device, bt.Probe }
+{
+    let before = std.perf.heap_allocs()
+    let matched = false
+    try { let s = Session.open(m, [1], move options, 8)?; s.close(); () } catch {
+        GenerateError.BadSampling { field: got } => { matched = got == field }
+        GenerateError.EmptyPrompt | GenerateError.ContextOverflow { .. } => { matched = false }
+        bt.models.llama.ModelError.TokenOutOfRange { .. }
+        | bt.models.llama.ModelError.PositionOutOfRange { .. }
+        | bt.models.llama.ModelError.CacheMismatch
+        | bt.models.llama.ModelError.NonFiniteLogits { .. } => { matched = false }
+        bt.CacheError.Full { .. } | bt.CacheError.TooLarge => { matched = false }
+    }
+    assert matched
+    assert std.perf.heap_allocs() == before
+}
+
+test "equal seeds give equal ids" {
+    provide { bt.Device.CpuHost, bt.Probe.Off } {
+        let m = filled([])?
+        let options = GenerateOptions { max_new_tokens: 8, sampling: .TopP { temperature: 0.8, top_p: 0.9 } }
+        let left: Vec<u32> = []
+        provide { bt.Rng.Replay(11) } {
+            let s = Session.open(m, [3, 1, 4], options, 16)?
+            defer s.close()
+            left = collect(mut s, m, 9)?
+        }
+        let right: Vec<u32> = []
+        provide { bt.Rng.Replay(11) } {
+            let again = GenerateOptions { max_new_tokens: 8, sampling: .TopP { temperature: 0.8, top_p: 0.9 } }
+            let s = Session.open(m, [3, 1, 4], again, 16)?
+            defer s.close()
+            right = collect(mut s, m, 9)?
+        }
+        assert left.len() == 8
+        assert left == right
+    }
+}
+
+test "a zero token limit stops before the first id" {
+    provide { bt.Device.CpuHost, bt.Probe.Off, bt.Rng.Replay(1) } {
+        let m = filled([])?
+        let s = Session.open(m, [3, 1, 4], greedy(0), 16)?
+        defer s.close()
+        assert s.next(m)? == .Done(.MaxTokens)
+    }
+}
