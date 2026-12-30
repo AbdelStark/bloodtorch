@@ -1,0 +1,48 @@
+namespace bt.bench.parity
+
+priv const USAGE: str = "usage: bloodtorch-parity ops|grads|lean [--case <name>] [--report <file>]"
+
+/// Compares the library with the fixtures. Exits with 0 if every case passes or is pending, 1 if one
+/// fails or a fixture is damaged, and 2 for wrong arguments or if no case ran.
+pub fn main() -> u8 {
+    provide { std.sys.Host, bt.Device.CpuHost } {
+        try { compare(std.os.args())? } catch {
+            BadFixture { path, reason } => { std.sys.Stdio.eprintln("fixtures/$path: $reason"); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1 }
+        }
+    }
+}
+
+priv fn compare(args: [str]) -> u8
+    needs { bt.Device, std.sys.Fs, std.sys.Stdio }
+    fails { BadFixture, std.sys.IoError }
+{
+    let only: Option<str> = .None
+    let out: Option<str> = .None
+    let i: u64 = 1
+    while i + 1 < args.len() {
+        match args[i] {
+            "--case" => only = .Some(args[i + 1].clone())
+            "--report" => out = .Some(args[i + 1].clone())
+            _ => break
+        }
+        i += 2
+    }
+    let known = !args.is_empty() && (args[0] == "ops" || args[0] == "grads" || args[0] == "lean")
+    if !known || i != args.len() {
+        std.sys.Stdio.eprintln(USAGE)
+        return 2
+    }
+    let report = run_suite("fixtures", args[0], only)?
+    let ran = report.passed + report.failed
+    report.lines.push("${args[0]}: ${report.passed} passed, ${report.failed} failed, ${report.pending} pending")
+    let text = std.text.join(report.lines, "\n")
+    text.push("\n")
+    std.sys.Stdio.write_out(text)?
+    if out is .Some(path) { std.sys.write_text(path, text)? }
+    if ran == 0 {
+        std.sys.Stdio.eprintln("no case ran")
+        return 2
+    }
+    if report.failed > 0 { 1 } else { 0 }
+}

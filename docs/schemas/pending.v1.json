@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "bloodtorch.pending.v1",
-  "description": "Cases that a reference change left failing until the kernel change that follows it. See RFC-0017.",
+  "description": "Cases that fail until a library change catches up with their reference. See RFC-0017.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "cases"],

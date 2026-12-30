@@ -1,6 +1,6 @@
 # Benchmarks
 
-`bloodtorch-bench` runs the protocol of [RFC-0016](../docs/rfcs/RFC-0016-benchmark-harness.md) and writes a [`bench.v1`](../docs/schemas/bench.v1.json) snapshot. It has two benchmarks so far, `matmul` and `kernels`. The other files in this directory compare kernels with the traces under `fixtures/`.
+`bloodtorch-bench` runs the protocol of [RFC-0016](../docs/rfcs/RFC-0016-benchmark-harness.md) and writes a [`bench.v1`](../docs/schemas/bench.v1.json) snapshot. It has two benchmarks so far, `matmul` and `kernels`. `parity/` holds `bloodtorch-parity`, which compares the library with the traces under `fixtures/` ([how to read its report](../docs/development.md#parity-reports)).
 
 ## Record
 

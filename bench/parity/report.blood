@@ -1,0 +1,98 @@
+namespace bt.bench.parity
+
+/// The result of a suite: a line for each compared output, and how many cases ended each way.
+pub struct Report { pub lines: Vec<str>, pub passed: u64, pub failed: u64, pub pending: u64 }
+
+/// Compares every case of a suite whose name is `only`, either `case` or `op/case`, or all of them.
+/// Nothing is compared if any fixture of the suite is damaged.
+pub fn run_suite(root: str, suite: str, only: Option<str>) -> Report
+    needs { bt.Device, std.sys.Fs }
+    fails { BadFixture }
+{
+    let cases = suite_cases(root, suite)?
+    let (kernels, conversions) = (tolerance(root, "T-OP")?, tolerance(root, "T-EXACT")?)
+    let pending = pending_cases(root, suite)?
+    let report = Report { lines: [], passed: 0, failed: 0, pending: 0 }
+    let listed: u64 = 0
+    for c in cases {
+        let name = "${c.op}/${c.case}"
+        if only is .Some(wanted) && wanted != name && wanted != c.case { continue }
+        let exact = c.op.starts_with("to_") || c.op == "broadcast_shape"
+        let problem = compare_case(c, if exact { conversions } else { kernels }, mut report.lines)
+        if pending.contains(PendingCase { suite: suite.clone(), op: c.op.clone(), case: c.case.clone() }) {
+            listed += 1
+            if problem is .Some(why) {
+                report.pending += 1
+                report.lines.push("pending $name: $why")
+            } else {
+                report.failed += 1
+                report.lines.push("FAIL    $name: passes, so remove it from pending.json")
+            }
+        } else if problem is .Some(why) {
+            report.failed += 1
+            report.lines.push("FAIL    $name: $why")
+        } else {
+            report.passed += 1
+        }
+    }
+    if only is .None && listed != pending.len() {
+        report.failed += 1
+        report.lines.push("FAIL    pending.json names a case of $suite that does not exist, or one case twice")
+    }
+    report
+}
+
+// Adds a line for each output and returns why the case fails, or `None` if it passes.
+priv fn compare_case(c: TraceCase, tolerance: Tolerance, mut lines: Vec<str>) -> Option<str> needs { bt.Device } {
+    let outputs = try { run_case(c)? } catch {
+        std.Malformed { .. } | std.Overflow { .. } | std.NotFound { .. } => {
+            return .Some("an input or attribute is missing or malformed")
+        }
+        e => { return .Some("the operation failed with $e") }
+    }
+    let .Some(got) = outputs else { return .Some("not implemented") }
+    if got.len() != c.outputs.len() { return .Some("it has ${got.len()} outputs instead of ${c.outputs.len()}") }
+    let problem: Option<str> = .None
+    for i in 0..got.len() {
+        let expected = c.outputs[i]
+        let want = try { bt.from_storage(trace_storage(expected)?, expected.shape)? } catch {
+            std.Malformed { .. } | std.Overflow { .. } => { return .Some("output ${expected.name} is malformed") }
+            e => { return .Some("output ${expected.name} is malformed: $e") }
+        }
+        if bt.shape(got[i]) != expected.shape || bt.dtype(got[i]) != bt.dtype(want) {
+            return .Some("output ${expected.name} has another shape or dtype")
+        }
+        let (a, b) = (bt.to_vec(got[i]), bt.to_vec(want))
+        let worst = largest_error(a, b, tolerance)
+        let line = "${c.op}/${c.case} ${expected.name}: max error ${worst.error}"
+        if !a.is_empty() { line.push(" at ${worst.at}, got ${bits(a[worst.at])}, want ${bits(b[worst.at])}") }
+        lines.push("        $line")
+        let limit = if tolerance is .Absolute(value) { value } else { 0.0 }
+        if !(worst.error <= limit) { problem = .Some("output ${expected.name} is out of tolerance") }
+    }
+    problem
+}
+
+@derive(Copy, std.Eq) priv struct Deviation { error: f64, at: u64 }
+
+// The first position with the largest error. NaN equals NaN, and an infinity only itself. With
+// `Tolerance.Exact`, a different sign of zero is an infinite error too.
+priv fn largest_error(got: [f32], want: [f32], tolerance: Tolerance) -> Deviation requires got.len() == want.len() {
+    let worst = Deviation { error: 0.0, at: 0 }
+    for i in 0..got.len() {
+        let (a, b) = (got[i], want[i])
+        if a.to_bits() == b.to_bits() || (std.f32.is_nan(a) && std.f32.is_nan(b)) { continue }
+        let error = (a.to_f64() - b.to_f64()).abs()
+        // NaN: one side is NaN, or the infinities differ in sign.
+        if error != error || (tolerance == .Exact && error == 0.0) { error = std.f64.INFINITY }
+        if error > worst.error { worst = Deviation { error, at: i } }
+    }
+    worst
+}
+
+// A value in decimal and as the bit pattern that fixtures contain.
+priv fn bits(x: f32) -> str {
+    let pattern: Vec<u8> = []
+    pattern.push_u32_be(x.to_bits())
+    "$x (${std.enc.hex_str(pattern)})"
+}

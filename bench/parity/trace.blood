@@ -1,6 +1,7 @@
-namespace bt.bench
+// Documents of `bloodtorch.trace.v1`. See RFC-0014.
+namespace bt.bench.parity
 
-/// A tensor of `bloodtorch.trace.v1`: bit patterns in hexadecimal, in row-major order.
+/// A tensor: bit patterns in hexadecimal, in row-major order.
 @derive(std.Json) pub struct TraceTensor { pub name: str, pub dtype: str, pub shape: Vec<u64>, pub bits: Vec<str> }
 
 /// Inputs and expected outputs of one operation. `attrs` holds the arguments that are not tensors.
@@ -14,16 +15,21 @@ namespace bt.bench
 
 @derive(std.Json) priv struct TraceProducer { name: str, version: str, platform: str }
 
-/// A document of `bloodtorch.trace.v1`.
+/// A trace document.
 @derive(std.Json) pub struct Trace { schema: str, producer: TraceProducer, pub cases: Vec<TraceCase> }
 
-/// Reads a trace file.
-pub fn read_trace(path: str) -> Trace needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    std.json.decode<Trace>(std.sys.Fs.read_text(path)?)?
+/// Parses a trace. Another schema or an unknown field fails with `Malformed` (TR-3).
+pub fn parse_trace(text: str) -> Trace fails { std.Malformed, std.json.Bad } {
+    let trace = std.json.decode<Trace>(text)?
+    // The decoder ignores unknown fields, so a document with one is longer than what was decoded.
+    let complete = std.json.encode(trace) == std.json.Value.parse(text)?.encode()
+    if trace.schema != "bloodtorch.trace.v1" || !complete { fail std.Malformed { at: 0 } }
+    trace
 }
 
-/// The elements of a trace tensor.
-pub fn trace_storage(t: TraceTensor) -> bt.Storage fails { std.Malformed, std.Overflow } {
+/// The elements of a trace tensor. Fails if the bits do not fit its dtype or shape.
+pub fn trace_storage(t: TraceTensor) -> bt.Storage fails { std.Malformed, std.Overflow, bt.TensorError } {
+    if bt.Layout.contiguous(t.shape)?.numel() != t.bits.len() { fail std.Malformed { at: 0 } }
     match t.dtype {
         "f32" => {
             let v: Vec<f32> = Vec.with_capacity(t.bits.len())
@@ -50,19 +56,4 @@ priv fn pattern(text: str, digits: u64) -> u64 fails { std.Malformed, std.Overfl
     let value = std.bytes.parse_u64(text, 16, mut at)?
     if text.len() != digits || at != digits { fail std.Malformed { at } }
     value
-}
-
-@derive(std.Json) priv struct ToleranceEntry { id: str, value: Option<f64> }
-@derive(std.Json) priv struct ToleranceTable { schema: str, tolerances: Vec<ToleranceEntry> }
-
-/// A value of fixtures/tolerances.json, the only place where tolerances are written.
-pub fn tolerance(id: str) -> f64
-    needs { std.sys.Fs }
-    fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound }
-{
-    let table = std.json.decode<ToleranceTable>(std.sys.Fs.read_text("fixtures/tolerances.json")?)?
-    for t in table.tolerances {
-        if t.id == id && t.value is .Some(value) { return value }
-    }
-    fail std.NotFound {}
 }
