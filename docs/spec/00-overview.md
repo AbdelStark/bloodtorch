@@ -81,7 +81,7 @@ Each is a reinterpretation forced by the language or by data, not a reduction in
 
 | Id | RISK | Resolution |
 |---|---|---|
-| R-1 | `x86_64` kernels may not equal arm64 in bits; only arm64 and wasm were measured | First CI parity run in v0.1-M2 |
+| R-1 | `x86_64` kernels may not equal arm64 in bits; only arm64 and wasm were measured | Closed: the kernel fingerprint is 6378266249168343634 on arm64, x86-64, and wasm32 |
 | R-2 | `f32` rotary frequencies may differ from PyTorch in the last bit | Closed: `inv_freq` equals PyTorch for theta 1e5 and 1e6; `cos` and `sin` differ by at most 1.1920929e-7 (2 ULP) at positions 0, 1, 2,000, and 8,191 |
 | R-3 | Checkpoint-level tolerances are estimates | Calibration issue in v0.1-M4 ([RFC-0014](../rfcs/RFC-0014-golden-traces-and-differential-testing.md)) |
 | R-4 | Regex and `std` use different Unicode versions | Code-point sweep in v0.1-M3 ([RFC-0010](../rfcs/RFC-0010-tokenizer-and-chat-templates.md)) |

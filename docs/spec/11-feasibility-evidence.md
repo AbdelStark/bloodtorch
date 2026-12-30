@@ -34,7 +34,15 @@ Every `blood` interface block in RFC-0003 to RFC-0012 and RFC-0015 was extracted
 | arm64 native | 2575953179898346814 |
 | wasm32 in Node | 2575953179898346814 |
 
-Not measured: `x86_64`, other browsers' engines, and `cos`, which the fingerprint omits.
+The CI fingerprint in `bt.ops.fingerprint` also covers every kernel and `cos`. Pull request 173 reported the same value on all three targets:
+
+| Target | Fingerprint |
+|---|---|
+| arm64 native | 6378266249168343634 |
+| x86-64 native | 6378266249168343634 |
+| wasm32 in Node | 6378266249168343634 |
+
+Not measured: other browsers' engines.
 
 ## Speed
 
