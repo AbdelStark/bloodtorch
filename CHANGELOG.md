@@ -57,6 +57,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Inference worker for the RFC-0015 protocol: load local files, generate, stop between tokens, and replace the instance after a trap.
 - Browser download of the pinned SmolLM2 checkpoint into origin private storage, with resume, SHA-256 checks, local files, and cache clearing.
 - Browser playground that downloads or opens local SmolLM2 files, streams generated text, and shows the seed and per-layer timings.
+- `bloodtorch-bench` measures SmolLM2 prefill, decode, and memory under RFC-0016, and rejects a decode whose ids differ from the golden.
 
 ### Numerics
 

@@ -22,21 +22,26 @@ pub const PROTOCOL: str = "v0.1"
     @std.Json(omit_empty) pub weight_dtype: Option<str> = .None
     @std.Json(omit_empty) pub kernel: Option<str> = .None
     @std.Json(omit_empty) pub length: Option<u64> = .None
+    @std.Json(omit_empty) pub prompt_tokens: Option<u64> = .None
+    @std.Json(omit_empty) pub new_tokens: Option<u64> = .None
+    @std.Json(omit_empty) pub stage: Option<str> = .None
 }
 
 @derive(std.Json) pub struct BenchResult {
     pub name: str
     pub params: Params
-    pub unit: str
-    pub iterations: u64
-    pub warmup: u64
-    pub batch: u64
-    pub samples: u64
-    pub median: f64
-    pub q1: f64
-    pub q3: f64
-    pub min: f64
-    pub max: f64
+    @std.Json(omit_empty) pub skipped: Option<str> = .None
+    @std.Json(omit_empty) pub unit: Option<str> = .None
+    @std.Json(omit_empty) pub iterations: Option<u64> = .None
+    @std.Json(omit_empty) pub warmup: Option<u64> = .None
+    @std.Json(omit_empty) pub batch: Option<u64> = .None
+    @std.Json(omit_empty) pub samples: Option<u64> = .None
+    @std.Json(omit_empty) pub median: Option<f64> = .None
+    @std.Json(omit_empty) pub q1: Option<f64> = .None
+    @std.Json(omit_empty) pub q3: Option<f64> = .None
+    @std.Json(omit_empty) pub min: Option<f64> = .None
+    @std.Json(omit_empty) pub max: Option<f64> = .None
+    @std.Json(omit_empty) pub p95: Option<f64> = .None
 }
 
 @derive(std.Json) pub struct Snapshot {
@@ -62,7 +67,7 @@ pub fn read_snapshot(path: str) -> Snapshot
 }
 
 /// A snapshot of this machine and working tree around `results`. It names neither the host nor a user.
-pub fn snapshot(move results: Vec<BenchResult>) -> Snapshot
+pub fn snapshot(move results: Vec<BenchResult>, move model: Option<ModelInfo>) -> Snapshot
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std.Overflow, std.NotFound }
 {
@@ -86,7 +91,7 @@ pub fn snapshot(move results: Vec<BenchResult>) -> Snapshot
         },
         target: target()?,
         host: host_info()?,
-        model: .None,
+        model,
         results,
     }
 }
@@ -158,15 +163,55 @@ pub fn result(
     BenchResult {
         name: name.clone(),
         params,
-        unit: unit.clone(),
-        iterations: values.len(),
-        warmup,
-        batch,
-        samples: values.len(),
-        median: percentile(values, 0.5),
-        q1: percentile(values, 0.25),
-        q3: percentile(values, 0.75),
-        min: values[0],
-        max: values[values.len() - 1],
+        skipped: .None,
+        unit: .Some(unit.clone()),
+        iterations: .Some(values.len()),
+        warmup: .Some(warmup),
+        batch: .Some(batch),
+        samples: .Some(values.len()),
+        median: .Some(percentile(values, 0.5)),
+        q1: .Some(percentile(values, 0.25)),
+        q3: .Some(percentile(values, 0.75)),
+        min: .Some(values[0]),
+        max: .Some(values[values.len() - 1]),
+        p95: .None,
+    }
+}
+
+pub fn skipped(name: str, move params: Params, reason: str) -> BenchResult {
+    BenchResult {
+        name: name.clone(),
+        params,
+        skipped: .Some(reason.clone()),
+        unit: .None,
+        iterations: .None,
+        warmup: .None,
+        batch: .None,
+        samples: .None,
+        median: .None,
+        q1: .None,
+        q3: .None,
+        min: .None,
+        max: .None,
+        p95: .None,
+    }
+}
+
+pub fn constant(name: str, move params: Params, unit: str, value: f64) -> BenchResult requires value > 0.0 {
+    BenchResult {
+        name: name.clone(),
+        params,
+        skipped: .None,
+        unit: .Some(unit.clone()),
+        iterations: .Some(1),
+        warmup: .Some(0),
+        batch: .Some(1),
+        samples: .Some(1),
+        median: .Some(value),
+        q1: .Some(value),
+        q3: .Some(value),
+        min: .Some(value),
+        max: .Some(value),
+        p95: .None,
     }
 }

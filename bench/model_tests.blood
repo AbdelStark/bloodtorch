@@ -1,0 +1,23 @@
+namespace bt.bench
+
+test "a wrong golden is rejected" {
+    assert same_ids([1, 2, 3], [1, 2, 3])
+    assert !same_ids([1, 2, 3], [1, 2, 4])
+    assert !same_ids([1, 2], [1, 2, 3])
+}
+
+test "unavailable peak memory is skipped, not zero" {
+    let missing = memory_from_peak(.None, "load")
+    assert missing.skipped == .Some("peak resident memory is unavailable")
+    assert missing.median == .None
+    let zero = memory_from_peak(.Some(0), "decode")
+    assert zero.skipped == .Some("peak resident memory is unavailable")
+    assert zero.median == .None
+    let measured = memory_from_peak(.Some(4096), "load")
+    assert measured.skipped == .None
+    assert measured.median == .Some(4096.0)
+    let text = std.json.encode(missing)
+    assert text.contains("\"skipped\"")
+    assert !text.contains("\"median\"")
+    assert !text.contains("\"unit\"")
+}

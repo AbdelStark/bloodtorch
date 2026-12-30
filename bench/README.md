@@ -1,6 +1,22 @@
 # Benchmarks
 
-`bloodtorch-bench` runs the protocol of [RFC-0016](../docs/rfcs/RFC-0016-benchmark-harness.md) and writes a [`bench.v1`](../docs/schemas/bench.v1.json) snapshot. It has two benchmarks so far, `matmul` and `kernels`. `parity/` holds `bloodtorch-parity`, which compares the library with the traces under `fixtures/` ([how to read its report](../docs/development.md#parity-reports)).
+`bloodtorch-bench` runs the protocol of [RFC-0016](../docs/rfcs/RFC-0016-benchmark-harness.md) and writes a [`bench.v1`](../docs/schemas/bench.v1.json) snapshot. `parity/` holds `bloodtorch-parity`, which compares the library with the traces under `fixtures/` ([how to read its report](../docs/development.md#parity-reports)).
+
+## Protocol
+
+The native run uses SmolLM2-135M-Instruct at the revision pinned in [`fixtures/models.json`](../fixtures/models.json). Download it with `python3 tools/fetch_models.py`. Prompts are the fixed token-id lists in [`fixtures/llm/protocol.json`](../fixtures/llm/protocol.json). Generation is greedy, `max_seq` 1,024, autograd off, and probe off.
+
+| Benchmark | Settings |
+|---|---|
+| `prefill` | Prompt lengths 32, 128, 512; 1 warmup, 5 iterations; tokens/s |
+| `decode` | 128-token prompt, 64 new tokens; 1 warmup run, 5 iterations; every per-token time kept; the first decoded token is excluded; ms/token, with p95 |
+| `matmul` | 576 by 1536 weights in `f32` and `bf16`, 1 and 32 input rows; 20 warmups, 100 iterations |
+| `kernels` | Each other kernel on one row with the sizes of SmolLM2-135M, 128 + 64 cached rows for `attend`; 20 warmups, 100 iterations |
+| `memory` | Peak resident memory after load and after decode, and KV-cache bytes |
+
+The decode ids are compared with the golden in `protocol.json`. A mismatch discards the result, exits 1, and writes no snapshot. If the platform cannot report peak memory, that result is marked `skipped` and is never written as zero.
+
+WebAssembly bundle size is a later protocol step.
 
 ## Record
 
@@ -10,7 +26,7 @@ From the repository root, on an idle machine and with a committed tree:
 blood run --release bt.bench.main -- run --out runs/base.json
 ```
 
-`--only matmul` or `--only kernels` runs one of them. Without `--out` the snapshot goes to standard output. Always pass `--release` and no other build flag: the program cannot see how it was compiled, and the snapshot states what the protocol prescribes. `BLOOD_CPU` is recorded as `cpu_target`.
+`--only prefill`, `--only decode`, `--only matmul`, `--only kernels`, or `--only memory` runs one of them. Without `--out` the snapshot goes to standard output. Always pass `--release` and no other build flag: the program cannot see how it was compiled, and the snapshot states what the protocol prescribes. `BLOOD_CPU` is recorded as `cpu_target`.
 
 `matmul` measures `bt.ops.linear`. The run stops without a snapshot if the result differs from the reference kernel in any bit. `kernels` times the other kernels of `bt.ops`, in ms for one row.
 
