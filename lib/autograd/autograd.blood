@@ -1,0 +1,2 @@
+// Reverse-mode tape and backward rules. See RFC-0006.
+namespace bt.autograd

@@ -1,0 +1,2 @@
+// Llama-family models and generation. See RFC-0011 and RFC-0012.
+namespace bt.models

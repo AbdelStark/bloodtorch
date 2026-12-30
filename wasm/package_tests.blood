@@ -1,0 +1,4 @@
+namespace bt.wasm
+
+// Placeholder until the package has code; keeps every member under `blood test`.
+test "wasm package builds" { assert true }

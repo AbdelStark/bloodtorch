@@ -1,0 +1,4 @@
+Workspace {
+    members: ["lib", "host", "wasm", "cli", "bench"]
+    toolchain: "0.0.28"
+}

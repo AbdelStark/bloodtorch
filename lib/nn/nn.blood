@@ -1,0 +1,2 @@
+// Layers and functional operations. See RFC-0007.
+namespace bt.nn
