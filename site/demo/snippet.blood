@@ -1,0 +1,9 @@
+namespace bt.site
+
+fn gate(x: bt.Tensor) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let layer = bt.nn.Linear.new(16, 32, false)?
+    bt.nn.functional.silu(layer.forward(x)?)?
+}
