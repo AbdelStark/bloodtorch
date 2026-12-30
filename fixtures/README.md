@@ -4,7 +4,7 @@ Committed files that tests and CI read without the network. Model weights are no
 
 ## Reference checkpoints
 
-[`models.json`](models.json) pins the two v0.1 checkpoints by revision and the SHA-256 of each file the loader needs: `config.json`, `generation_config.json`, `tokenizer.json`, and `model.safetensors`.
+[`models.json`](models.json) pins the two v0.1 checkpoints by revision and the SHA-256 of each file the loader and the tokenizer suite need: `config.json`, `generation_config.json`, `tokenizer.json`, `tokenizer_config.json`, and `model.safetensors`.
 
 | Directory | Repository | Revision | License |
 |---|---|---|---|
@@ -24,9 +24,14 @@ CI caches downloaded weights under `.cache/models`. The cache key is the digest 
 | [`ops/`](ops/) | PyTorch traces of tensor operations |
 | [`grads/`](grads/) | PyTorch gradients of those operations |
 | [`tiny/`](tiny/) | PyTorch traces of two-layer random models |
+| [`tokenizer/`](tokenizer/) | Text suite and expected ids for both checkpoints |
 | [`lean/`](lean/) | Traces emitted by the Lean specification |
 | [`manifest.json`](manifest.json) | Size and digest of every generated file |
 | [`tolerances.json`](tolerances.json) | Comparison tolerances |
 | [`pending.json`](pending.json) | Cases that fail until the library catches up |
+
+[`tokenizer/suite.json`](tokenizer/suite.json) holds at least 400 strings. The categories are 20 scripts (`latin`, `greek`, `cyrillic`, `arabic`, `hebrew`, `devanagari`, `bengali`, `gurmukhi`, `gujarati`, `tamil`, `telugu`, `kannada`, `malayalam`, `thai`, `hangul`, `hiragana`, `katakana`, `han`, `georgian`, `armenian`), five programming languages (`python`, `javascript`, `rust`, `c`, `go`), emoji with joiners, combining marks, mixed newlines, long digit runs, leading and trailing spaces, embedded added tokens, and rendered chat conversations. Goldens are the ids from `tokenizers` 0.23.3. Chat texts are the strings `transformers` 5.27.1 `apply_chat_template` returns. The suite records Unicode 18.0.0. Equality is exact.
+
+Regenerate with `uv run --directory tools python generate.py tokenizer`. Check with the same command and `--check`.
 
 Validate the tree with `uv run --directory tools python fixtures.py`.

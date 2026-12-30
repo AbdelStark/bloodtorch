@@ -9,6 +9,9 @@ pub fn run_suite(root: str, suite: str, only: Option<str>) -> Report
     needs { bt.Device, bt.Autograd, std.sys.Fs }
     fails { BadFixture }
 {
+    if suite == "tokenizer" {
+        return run_tokenizer(root, only)?
+    }
     let traces = if suite == "llm" { "tiny" } else { suite }
     let cases = suite_cases(root, traces)?
     let (kernels, conversions) = (tolerance(root, "T-OP")?, tolerance(root, "T-EXACT")?)
