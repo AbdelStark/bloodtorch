@@ -2,7 +2,7 @@
 // types, so nothing here may use another module except `bt.Tensor`. See RFC-0006.
 namespace bt.autograd
 
-/// Position of an entry on the tape. The inputs of an operation have smaller positions (AG-1).
+/// Position of an entry on its tape. The inputs of an operation have smaller positions (AG-1).
 @derive(Copy, Eq, Hash, Show) pub struct NodeId { priv ix: u32 }
 
 /// Form of the GELU activation that was computed.
@@ -49,7 +49,12 @@ pub enum TapeOp {
 pub struct TapeEntry { pub op: TapeOp, pub shape: Vec<u64> }
 
 /// Recorded operations in the order in which they ran.
-pub struct Tape { pub entries: Vec<TapeEntry> }
+pub struct Tape {
+    /// Position of the first entry. Positions continue from the tape before it, so a tensor of a consumed
+    /// tape cannot be taken for one of this tape.
+    pub first: u32
+    pub entries: Vec<TapeEntry>
+}
 
 /// Gradients of one loss, by tape position.
 pub struct Grads { priv by_node: Map<NodeId, bt.Tensor> }
@@ -60,7 +65,7 @@ pub struct Grads { priv by_node: Map<NodeId, bt.Tensor> }
     NotScalar { shape: Vec<u64> }
     /// The loss is not on the current tape: it was computed under `NoGrad`, or the tape was consumed.
     NotRecorded
-    /// The loss belongs to another tape, which was longer than this one.
+    /// A tensor belongs to another tape: position `ix` is not among the `len` entries of this one.
     NodeOutOfRange { ix: u32, len: u64 }
 }
 

@@ -1,0 +1,15 @@
+namespace bt.autograd
+
+/// Adds an entry and returns its position. For the recording layer only.
+pub fn Tape.push(mut t: Tape, move op: TapeOp, shape: [u64]) -> NodeId {
+    let ix = (t.first.to_u64() + t.entries.len()).to_u32()
+    t.entries.push(TapeEntry { op, shape: shape.to_vec() })
+    NodeId { ix }
+}
+
+/// Returns the entries and leaves an empty tape that continues their positions (AG-2). For the
+/// recording layer only.
+pub fn Tape.take(mut t: Tape) -> Tape {
+    let first = (t.first.to_u64() + t.entries.len()).to_u32()
+    std.mem.replace(mut t, Tape { first, entries: [] })
+}

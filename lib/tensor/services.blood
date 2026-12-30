@@ -80,7 +80,7 @@ pub layer Autograd.NoGrad: Autograd {
     fn enabled() -> bool { false }
     fn leaf(_shape: [u64]) -> Option<bt.autograd.NodeId> { .None }
     fn record(move _op: bt.autograd.TapeOp, _shape: [u64]) -> Option<bt.autograd.NodeId> { .None }
-    fn take() -> bt.autograd.Tape { bt.autograd.Tape { entries: [] } }
+    fn take() -> bt.autograd.Tape { bt.autograd.Tape { first: 0, entries: [] } }
 }
 
 /// The stream that `seed` determines, equal on every target.

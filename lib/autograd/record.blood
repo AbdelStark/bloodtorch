@@ -1,0 +1,38 @@
+// The recording layer. See RFC-0006.
+namespace bt
+
+/// Records every operation on one tape. PyTorch records by default; here a program chooses to:
+/// `provide { bt.Autograd.Record } { ... }`.
+///
+/// Nested recording is unsupported: an inner `Record` has its own tape, and a tensor that one tape
+/// recorded must not be used with the other.
+pub layer Autograd.Record: Autograd {
+    let tape: Shared<Mutex<bt.autograd.Tape>> = empty_tape()
+    fn enabled() -> bool { true }
+    fn leaf(shape: [u64]) -> Option<bt.autograd.NodeId> { .Some(append(tape, .Leaf, shape)) }
+    fn record(move op: bt.autograd.TapeOp, shape: [u64]) -> Option<bt.autograd.NodeId> {
+        .Some(append(tape, move op, shape))
+    }
+    fn take() -> bt.autograd.Tape {
+        Shared.with_mutex<bt.autograd.Tape, bt.autograd.Tape>(tape, |mut t: bt.autograd.Tape| { t.take() })
+    }
+}
+
+priv fn empty_tape() -> Shared<Mutex<bt.autograd.Tape>> {
+    Shared.new_mutex<bt.autograd.Tape>(bt.autograd.Tape { first: 0, entries: [] })
+}
+
+priv fn append(tape: view Shared<Mutex<bt.autograd.Tape>>, move op: bt.autograd.TapeOp, shape: [u64]) -> bt.autograd.NodeId {
+    Shared.with_mutex<bt.autograd.Tape, bt.autograd.NodeId>(tape, |mut t: bt.autograd.Tape| { t.push(move op, shape) })
+}
+
+/// Makes `t` a tensor whose gradient `backward` computes. PyTorch: `t.requires_grad_()`.
+///
+/// `t` starts a new history, so no gradient reaches what it was computed from. `backward` consumes the
+/// tape: register a parameter again for each step. Under `Autograd.NoGrad` this returns `t` as it is.
+///
+/// `let w = bt.requires_grad(bt.ones([2])?)`
+pub fn requires_grad(move t: Tensor) -> Tensor needs { Autograd } {
+    if Autograd.enabled() { t.node = Autograd.leaf(shape(t)) }
+    t
+}

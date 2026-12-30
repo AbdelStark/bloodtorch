@@ -57,7 +57,8 @@ pub enum TapeOp {
 }
 
 pub struct TapeEntry { op: TapeOp, shape: Vec<u64> }
-pub struct Tape { entries: Vec<TapeEntry> }
+/// Positions continue from the tape before it: `first` is that of the first entry.
+pub struct Tape { first: u32, entries: Vec<TapeEntry> }
 
 pub struct Grads { priv by_node: Map<NodeId, bt.Tensor> }
 
@@ -116,7 +117,8 @@ Attention is composed of these operations when recording. The fused `attend` ker
 |---|---|
 | Loss is not a scalar | `NotScalar` |
 | `backward` under `NoGrad`, or on an unrecorded tensor | `NotRecorded` |
-| A tensor from one tape used with another | Index check returns `NodeOutOfRange` when detectable. RISK: an index that is in range for the wrong tape is not detected; nested `Record` layers are documented as unsupported and the smoke tests use one |
+| A tensor of a consumed tape used with the next one, such as a parameter that was not registered again | `NodeOutOfRange`: its position is before `first` |
+| A tensor from another `Record` layer | `NodeOutOfRange` when detectable. RISK: an index that is in range for the wrong tape is not detected; nested `Record` layers are documented as unsupported and the smoke tests use one |
 
 ## Alternatives Considered
 
