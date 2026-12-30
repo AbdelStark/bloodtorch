@@ -28,6 +28,11 @@ jobs:
       - uses: ./.github/actions/setup-blood
       - run: blood check
       - run: blood lint
+      - run: curl -sS -o /dev/null https://github.com && echo "network up outside"
+      - if: runner.os == 'Linux'
+        run: "! sudo unshare --net sudo -u $USER curl -sS -m 5 https://github.com"
+      - if: runner.os == 'macOS'
+        run: "! sandbox-exec -p '(version 1) (allow default) (deny network*)' curl -sS -m 5 https://github.com"
       # TST-3: tests have no network.
       - if: runner.os == 'Linux'
         run: sudo unshare --net sudo -u "$USER" env "PATH=$PATH" "HOME=$HOME" BLOOD_OFFLINE=1 blood test --release

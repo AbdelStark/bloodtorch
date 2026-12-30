@@ -1,4 +1,4 @@
 namespace bt
 
 // Temporary: shows that the core gate blocks a failing test.
-test "fails on purpose" { assert 1 == 2 }
+test "fails on purpose" { assert 1u64 == 2 }
