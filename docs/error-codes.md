@@ -76,6 +76,18 @@ Remedy: pass a name that `named_parameters` lists.
 
 Remedy: pass a tensor whose shape matches the parameter.
 
+## cache.full
+
+`write` was called when the cache already holds `max_seq` positions.
+
+Remedy: open a cache with a larger `max_seq`, or stop generation.
+
+## cache.too_large
+
+The KV cache byte size overflows `u64`, or does not fit the address space.
+
+Remedy: use a smaller `max_seq`, or fewer layers, heads, or head dimensions.
+
 ## load.not_found
 
 The source has no file of that name.
