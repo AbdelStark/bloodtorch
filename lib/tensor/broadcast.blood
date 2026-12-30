@@ -1,0 +1,21 @@
+// Broadcasting and dtype promotion. See RFC-0003.
+namespace bt
+
+/// Shape of the result of an elementwise operation on shapes `a` and `b`. PyTorch:
+/// `torch.broadcast_shapes(a, b)`.
+///
+/// Shapes align at the last dimension. Two sizes combine if they are equal or if one is 1; a missing
+/// dimension counts as 1. Otherwise fails with `ShapeMismatch`, which holds both shapes.
+///
+/// `bt.broadcast_shape([3, 1], [4])?` is `[3, 4]`.
+pub fn broadcast_shape(a: [u64], b: [u64]) -> Vec<u64> fails { TensorError } {
+    broadcast_dims("broadcast_shape", a, b)?
+}
+
+// Dtype of the result of an operation on two dtypes. PyTorch: `torch.promote_types`.
+priv fn promote(a: DType, b: DType) -> DType { if a == b { a } else { .F32 } }
+
+// A view of `t` with a larger shape that `broadcast_dims` accepted.
+priv fn expand(t: TensorView, shape: [u64]) -> TensorView {
+    TensorView { storage: t.storage, layout: layout_expand(t.layout, shape), node: t.node }
+}

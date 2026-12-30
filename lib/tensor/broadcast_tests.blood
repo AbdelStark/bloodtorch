@@ -1,0 +1,47 @@
+namespace bt
+
+// Agreement of broadcast_shape with the Lean definition is tested in bench/broadcast_tests.blood.
+
+test "broadcast_shape reports both shapes when they are incompatible" {
+    let want = TensorError.ShapeMismatch { op: "broadcast_shape", lhs: [2, 3], rhs: [4, 2, 2] }
+    assert (try broadcast_shape([2, 3], [4, 2, 2])).err() == .Some(move want)
+    assert broadcast_shape([3, 1], [4])? == [3, 4]
+}
+
+test "an expanded view repeats elements without copying them" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let repeated: u64 = 0
+    for _trial in 0..200 {
+        // Turn random dimensions of the target into 1, and drop some leading ones.
+        let shape = random_shape(mut r)
+        let small: Vec<u64> = []
+        for i in r.below(shape.len() + 1)..shape.len() { small.push(if r.below(2) == 0 { 1 } else { shape[i] }) }
+        let n: u64 = 1
+        for d in small { n = n * d }
+        let t = tensor(to_vec(arange(n)?), small)?
+        let v = t.as_view()
+
+        let allocs = std.perf.heap_allocs()
+        let wide = expand(v, shape)
+        assert std.perf.heap_allocs() == allocs
+        if numel(wide) > n { repeated += 1 }
+
+        assert bt.shape(wide) == shape
+        let lead = shape.len() - small.len()
+        let naive = rebuilt(Copied { shape: small.clone(), values: to_vec(t) }, shape.clone(), { index =>
+            let old = index[lead..index.len()].to_vec()
+            for i in 0..old.len() { if small[i] == 1 { old[i] = 0 } }
+            old
+        })
+        assert to_vec(wide) == naive.values
+    }
+    assert repeated > 50
+}
+
+test "promotion follows the table of RFC-0003" {
+    for d in [DType.F32, DType.F16, DType.Bf16] {
+        assert promote(d, d) == d
+        assert promote(d, .F32) == .F32 && promote(.F32, d) == .F32
+    }
+    assert promote(.F16, .Bf16) == .F32 && promote(.Bf16, .F16) == .F32
+}
