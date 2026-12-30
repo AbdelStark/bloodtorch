@@ -139,6 +139,34 @@ class Rules(unittest.TestCase):
             "local action": {path: "steps:\n  - uses: ./.github/actions/setup\n"},
         })
 
+    def test_error_codes_match_docs_and_tests(self):
+        source = '/// Code.\npub fn TensorError.code(e: TensorError) -> str { "tensor.shape_mismatch" }\n'
+        docs = "# Error codes\n\n## tensor.shape_mismatch\n\nShapes differ.\n"
+        tests = 'test "codes" { assert "tensor.shape_mismatch" == "tensor.shape_mismatch" }\n'
+        self.assert_accepted({
+            "complete": {
+                "lib/tensor/error.blood": source,
+                "docs/error-codes.md": docs,
+                "lib/error_codes_tests.blood": tests,
+            }
+        })
+        self.assert_reported({
+            "missing docs": ({"lib/tensor/error.blood": source, "lib/error_codes_tests.blood": tests}, "missing"),
+            "undocumented": ({
+                "lib/tensor/error.blood": source,
+                "docs/error-codes.md": "# Error codes\n",
+                "lib/error_codes_tests.blood": tests,
+            }, "missing tensor.shape_mismatch"),
+            "unimplemented": ({
+                "docs/error-codes.md": docs,
+                "lib/error_codes_tests.blood": tests,
+            }, "tensor.shape_mismatch is not implemented"),
+            "untested": ({
+                "lib/tensor/error.blood": source,
+                "docs/error-codes.md": docs,
+            }, "lib tests: missing tensor.shape_mismatch"),
+        })
+
     def test_links(self):
         target = {"docs/b.md": "# Title\n## A `b` & C\n## Twice\n## Twice\n"}
         self.assert_reported({

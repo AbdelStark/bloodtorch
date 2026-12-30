@@ -37,3 +37,21 @@ pub fn strip_field(name: str, field: str) -> Option<str> {
     if !name.starts_with(head) { return .None }
     .Some(name[head.len()..].clone())
 }
+
+/// Stable code of `e`, of the form `param.<variant>`.
+pub fn ParamError.code(e: ParamError) -> str {
+    match e {
+        .UnknownName { .. } => "param.unknown_name"
+        .ShapeMismatch { .. } => "param.shape_mismatch"
+    }
+}
+
+/// One sentence that states what is wrong, then a remedy. Names are escaped.
+pub fn ParamError.message(e: ParamError) -> str {
+    match e {
+        .UnknownName { name } =>
+            "${bt.escape_name(name)} is not a parameter of this module.\n  Pass a name that named_parameters lists."
+        .ShapeMismatch { name, want, got } =>
+            "${bt.escape_name(name)} has shape ${got}, expected ${want}.\n  Pass a tensor whose shape matches the parameter."
+    }
+}

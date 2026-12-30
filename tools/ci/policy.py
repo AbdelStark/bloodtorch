@@ -1,7 +1,7 @@
 """Check the repository rules that neither the compiler nor the tests enforce.
 
 Rules: RFC-0002 (core manifest, unsafe code, visibility), docs/spec/01-architecture.md (allowed module use),
-TEN-4, ERR-4, API-5, SEC-11 (pinned actions), and relative Markdown links.
+TEN-4, ERR-4, API-5, SEC-11 (pinned actions), relative Markdown links, and error codes.
 """
 
 import argparse
@@ -140,6 +140,38 @@ def without_fences(markdown: str) -> str:
     return re.sub(r"^(\s*)(```+|~~~+).*?^\s*\2", "", markdown, flags=re.DOTALL | re.MULTILINE)
 
 
+ERROR_GROUPS = "tensor|autograd|param|cache|load|tokenize|model|generate"
+ERROR_CODE = re.compile(rf'"((?:{ERROR_GROUPS})\.[a-z][a-z0-9_]*)"')
+DOC_CODE = re.compile(rf"^## ((?:{ERROR_GROUPS})\.[a-z][a-z0-9_]*)\s*$", re.MULTILINE)
+
+
+def library_codes(files: dict[str, str]) -> set[str]:
+    found: set[str] = set()
+    for path, text in files.items():
+        if in_packages(path, ("lib",)) and not is_test(path):
+            found.update(ERROR_CODE.findall(re.sub(r"//[^\n]*", "", text)))
+    return found
+
+
+def check_error_codes(files: dict[str, str]):
+    docs = files.get("docs/error-codes.md")
+    implemented = library_codes(files)
+    if docs is None and not implemented:
+        return
+    if docs is None:
+        yield "docs/error-codes.md: missing"
+        return
+    documented = set(DOC_CODE.findall(docs))
+    tests = "\n".join(text for path, text in files.items() if in_packages(path, ("lib",)) and is_test(path))
+    for code in sorted(implemented - documented):
+        yield f"docs/error-codes.md: missing {code}"
+    for code in sorted(documented - implemented):
+        yield f"docs/error-codes.md: {code} is not implemented"
+    for code in sorted(implemented):
+        if f'"{code}"' not in tests:
+            yield f"lib tests: missing {code}"
+
+
 def check_links(files: dict[str, str]):
     folders = {parent.as_posix() for path in files for parent in Path(path).parents}
     for path, text in files.items():
@@ -193,6 +225,7 @@ CHECKS = (
     check_doc_comments,
     check_actions,
     check_links,
+    check_error_codes,
 )
 
 

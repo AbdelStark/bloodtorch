@@ -9,3 +9,24 @@ namespace bt.hub
     /// The file ends before byte `at + want`.
     ShortRead { file: str, at: u64, want: u64 }
 }
+
+/// Stable code of `e`, of the form `load.<variant>`.
+pub fn LoadError.code(e: LoadError) -> str {
+    match e {
+        .NotFound { .. } => "load.not_found"
+        .Io { .. } => "load.io"
+        .ShortRead { .. } => "load.short_read"
+    }
+}
+
+/// One sentence that states what is wrong, then a remedy. Names are escaped.
+pub fn LoadError.message(e: LoadError) -> str {
+    match e {
+        .NotFound { file } =>
+            "${bt.escape_name(file)} was not found.\n  Pass a path to an existing checkpoint file."
+        .Io { file, detail } =>
+            "Reading ${bt.escape_name(file)} failed: ${bt.escape_name(detail)}.\n  Check that the file is readable."
+        .ShortRead { file, at, want } =>
+            "${bt.escape_name(file)} ended before ${want} bytes could be read at offset ${at}.\n  Pass a complete checkpoint file."
+    }
+}

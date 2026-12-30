@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Blood workspace with packages `bloodtorch`, `bloodtorch_host`, `bloodtorch_wasm`, `bloodtorch_cli`, and `bloodtorch_bench`, pinned to Blood 0.0.28.
 - JSON schemas `trace.v1`, `fixtures.v1`, `tolerances.v1`, and `models.v1`.
 - `bt.nn.Module`, `ParamSpec`, `ParamError`, `child_parameters`, `strip_field`, and `Linear`.
+- Stable error codes, message rendering, and `docs/error-codes.md`.
 
 ### Numerics
 
