@@ -13,10 +13,10 @@ class BenchTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory) / "snapshot.json"
             command = ["blood", "run", "--release", "bt.bench.main", "--"]
-            subprocess.run([*command, "run", "--only", "matmul", "--out", out], cwd=ROOT, check=True)
+            subprocess.run([*command, "run", "--out", out], cwd=ROOT, check=True)
             snapshot = load(out)
             self.assertEqual(check_document(snapshot), [])
-            self.assertEqual(len(snapshot["results"]), 4)
+            self.assertEqual(len(snapshot["results"]), 12)
             for result in snapshot["results"]:
                 order = [result[key] for key in ("min", "q1", "median", "q3", "max")]
                 self.assertEqual(order, sorted(order))
@@ -24,7 +24,11 @@ class BenchTest(unittest.TestCase):
             self.assertIn(f'toolchain: "{snapshot["toolchain"]["blood"]}"', pin)
 
             compare = subprocess.run([*command, "compare", out, out], cwd=ROOT, capture_output=True, text=True)
-            self.assertEqual((compare.returncode, compare.stdout.count("unchanged: matmul")), (0, 4))
+            self.assertEqual((compare.returncode, compare.stdout.count("unchanged: ")), (0, 12))
+            for wrong in (["--only", "decode"], ["--out"], ["--fast", "1"]):
+                usage = subprocess.run([*command, "run", *wrong], cwd=ROOT, capture_output=True, text=True)
+                self.assertEqual((usage.returncode, usage.stdout), (2, ""))
+
             other = copy.deepcopy(snapshot)
             other["host"]["cpu"] = "another"
             changed = Path(directory) / "other.json"

@@ -16,8 +16,13 @@ pub const PROTOCOL: str = "v0.1"
 }
 @derive(std.Json, std.Eq) pub struct ModelInfo { pub repo: str, pub revision: str, pub dtype: str }
 
-/// The settings that tell results of one benchmark apart.
-@derive(std.Json, std.Eq) pub struct Params { pub input_rows: u64, pub weight_dtype: str }
+/// The settings that tell results of one benchmark apart. Each benchmark sets its own.
+@derive(std.Json, std.Eq) pub struct Params {
+    @std.Json(omit_empty) pub input_rows: Option<u64> = .None
+    @std.Json(omit_empty) pub weight_dtype: Option<str> = .None
+    @std.Json(omit_empty) pub kernel: Option<str> = .None
+    @std.Json(omit_empty) pub length: Option<u64> = .None
+}
 
 @derive(std.Json) pub struct BenchResult {
     pub name: str
@@ -138,4 +143,30 @@ priv fn output_of(program: str, args: [str]) -> str
     let cmd = std.sys.command(program)
     for a in args { std.sys.arg(mut cmd, a) }
     std.sys.Process.run(cmd)?.stdout.trim()
+}
+
+/// The statistics of `values`, one for each iteration.
+pub fn result(
+    name: str,
+    move params: Params,
+    unit: str,
+    warmup: u64,
+    batch: u64,
+    move values: Vec<f64>,
+) -> BenchResult requires values.len() > 0 {
+    values.sort_by({ a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } })
+    BenchResult {
+        name: name.clone(),
+        params,
+        unit: unit.clone(),
+        iterations: values.len(),
+        warmup,
+        batch,
+        samples: values.len(),
+        median: percentile(values, 0.5),
+        q1: percentile(values, 0.25),
+        q3: percentile(values, 0.75),
+        min: values[0],
+        max: values[values.len() - 1],
+    }
 }
