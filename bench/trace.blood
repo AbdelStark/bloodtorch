@@ -51,3 +51,18 @@ priv fn pattern(text: str, digits: u64) -> u64 fails { std.Malformed, std.Overfl
     if text.len() != digits || at != digits { fail std.Malformed { at } }
     value
 }
+
+@derive(std.Json) priv struct ToleranceEntry { id: str, value: Option<f64> }
+@derive(std.Json) priv struct ToleranceTable { schema: str, tolerances: Vec<ToleranceEntry> }
+
+/// A value of fixtures/tolerances.json, the only place where tolerances are written.
+pub fn tolerance(id: str) -> f64
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound }
+{
+    let table = std.json.decode<ToleranceTable>(std.sys.Fs.read_text("fixtures/tolerances.json")?)?
+    for t in table.tolerances {
+        if t.id == id && t.value is .Some(value) { return value }
+    }
+    fail std.NotFound {}
+}

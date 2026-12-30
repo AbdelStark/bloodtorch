@@ -1,0 +1,39 @@
+// Shared by the tests that compare kernels with traces.
+namespace bt.bench
+
+/// The input with this name, widened to `f32`.
+pub fn input(c: TraceCase, name: str) -> Vec<f32> fails { std.Malformed, std.Overflow, std.NotFound } {
+    for t in c.inputs { if t.name == name { return widened(t)? } }
+    fail std.NotFound {}
+}
+
+pub fn widened(t: TraceTensor) -> Vec<f32> fails { std.Malformed, std.Overflow } {
+    let storage = trace_storage(t)?
+    let out: Vec<f32> = Vec.filled(t.bits.len(), 0.0)
+    bt.ops.reference.widen(as_row(storage), mut out)
+    out
+}
+
+pub fn as_row(s: bt.Storage) -> bt.ops.Row {
+    match s { .F32(v) => .F32(v), .F16(v) => .F16(v), .Bf16(v) => .Bf16(v) }
+}
+
+/// Whether every element is within `atol` of the expected one, or both are NaN.
+pub fn close(got: [f32], want: [f32], atol: f64) -> bool {
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        let (a, b) = (got[i], want[i])
+        // The equality accepts infinities, whose difference is NaN.
+        if a != b && !(a != a && b != b) && !((a.to_f64() - b.to_f64()).abs() <= atol) { return false }
+    }
+    true
+}
+
+test "close treats NaN, infinities, and lengths as RFC-0014 says" {
+    assert close([1.0, std.f32.NAN, std.f32.INFINITY], [1.000001, std.f32.NAN, std.f32.INFINITY], 1.0e-5)
+    assert !close([1.0], [1.0001], 1.0e-5)
+    assert !close([std.f32.NAN], [0.0], 1.0e-5)
+    assert !close([std.f32.INFINITY], [std.f32.NEG_INFINITY], 1.0e-5)
+    assert !close([1.0], [std.f32.INFINITY], 1.0e-5)
+    assert !close([1.0], [1.0, 1.0], 1.0e-5)
+}
