@@ -76,3 +76,24 @@ pub fn Grads.wrt(g: Grads, t: bt.Tensor) -> Option<view bt.Tensor> from { g } {
     let .Some(node) = t.node else { return .None }
     g.by_node.get_view(node)
 }
+
+/// Stable code of `e`, of the form `autograd.<variant>`.
+pub fn AutogradError.code(e: AutogradError) -> str {
+    match e {
+        .NotScalar { .. } => "autograd.not_scalar"
+        .NotRecorded => "autograd.not_recorded"
+        .NodeOutOfRange { .. } => "autograd.node_out_of_range"
+    }
+}
+
+/// One sentence that states what is wrong, then a remedy.
+pub fn AutogradError.message(e: AutogradError) -> str {
+    match e {
+        .NotScalar { shape } =>
+            "backward expected a scalar loss, got shape ${shape}.\n  Reduce the loss to one element before calling backward."
+        .NotRecorded =>
+            "backward expected a recorded loss.\n  Compute the loss under recording, and call backward before the tape is consumed."
+        .NodeOutOfRange { ix, len } =>
+            "backward found node ${ix} outside a tape of ${len} entries.\n  Call backward on a loss from the tape that recorded it."
+    }
+}

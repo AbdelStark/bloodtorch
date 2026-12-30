@@ -1,0 +1,95 @@
+# Error codes
+
+Each library error variant has a stable code of the form `<group>.<variant>`. Hosts add the groups `io`, `usage`, and `internal`. Codes appear in JSON events, wasm errors, and this list. A message is one sentence, then a remedy. Names taken from files are printed with control characters escaped.
+
+The groups below are the types that exist today. Later error types add their codes here and extend the code-list test.
+
+## tensor.shape_mismatch
+
+The operation received two shapes that it cannot use together.
+
+Remedy: pass tensors whose shapes this operation accepts.
+
+## tensor.rank_mismatch
+
+The operation expected a different rank.
+
+Remedy: pass a tensor of the rank this operation accepts.
+
+## tensor.dim_out_of_range
+
+A dimension argument is outside the tensor's rank.
+
+Remedy: pass a dimension in `-rank ..= rank-1`, or `rank` where the operation appends.
+
+## tensor.numel_mismatch
+
+The number of elements does not match the shape.
+
+Remedy: pass data whose length matches the shape.
+
+## tensor.dtype_mismatch
+
+The tensor dtype is not the one the operation accepts.
+
+Remedy: cast the tensor to the dtype this operation accepts.
+
+## tensor.rank_too_large
+
+The rank exceeds the maximum the library stores.
+
+Remedy: use a tensor with fewer dimensions.
+
+## tensor.size_overflow
+
+The product of dimensions does not fit in the element count.
+
+Remedy: use smaller dimensions.
+
+## autograd.not_scalar
+
+`backward` received a loss with more than one element.
+
+Remedy: reduce the loss to one element before calling `backward`.
+
+## autograd.not_recorded
+
+`backward` received a loss that is not on the current tape.
+
+Remedy: compute the loss under recording, and call `backward` before the tape is consumed.
+
+## autograd.node_out_of_range
+
+A tensor belongs to another tape.
+
+Remedy: call `backward` on a loss from the tape that recorded it.
+
+## param.unknown_name
+
+`assign` received a name that is not a parameter of the module.
+
+Remedy: pass a name that `named_parameters` lists.
+
+## param.shape_mismatch
+
+`assign` received a tensor whose shape is not the parameter's shape.
+
+Remedy: pass a tensor whose shape matches the parameter.
+
+## load.not_found
+
+The source has no file of that name.
+
+Remedy: pass a path to an existing checkpoint file.
+
+## load.io
+
+The host failed to read the file.
+
+Remedy: check that the file is readable.
+
+## load.short_read
+
+The file ended before the requested bytes were read.
+
+Remedy: pass a complete checkpoint file.

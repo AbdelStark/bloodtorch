@@ -1,0 +1,159 @@
+namespace bt
+
+priv fn tensor_cases() -> Vec<TensorError> {
+    [
+        .ShapeMismatch { op: "add", lhs: [2, 3], rhs: [4, 2, 2] },
+        .RankMismatch { op: "view", want: 2, got: 3 },
+        .DimOutOfRange { op: "transpose", dim: 3, rank: 2 },
+        .NumelMismatch { op: "tensor", want: 6, got: 5 },
+        .DTypeMismatch { op: "item", want: .F32, got: .F16 },
+        .RankTooLarge { got: 9 },
+        .SizeOverflow { op: "zeros" }
+    ]
+}
+
+priv fn autograd_cases() -> Vec<bt.autograd.AutogradError> {
+    [
+        .NotScalar { shape: [2, 3] },
+        .NotRecorded,
+        .NodeOutOfRange { ix: 4, len: 2 }
+    ]
+}
+
+priv fn param_cases() -> Vec<bt.nn.ParamError> {
+    [
+        .UnknownName { name: "weight" },
+        .ShapeMismatch { name: "weight", want: [2, 3], got: [3, 2] }
+    ]
+}
+
+priv fn load_cases() -> Vec<bt.hub.LoadError> {
+    [
+        .NotFound { file: "model.safetensors" },
+        .Io { file: "model.safetensors", detail: "permission denied" },
+        .ShortRead { file: "model.safetensors", at: 8, want: 16 }
+    ]
+}
+
+priv fn tensor_codes() -> Vec<str> {
+    [e.code().clone() for e in tensor_cases()]
+}
+
+priv fn autograd_codes() -> Vec<str> {
+    [e.code().clone() for e in autograd_cases()]
+}
+
+priv fn param_codes() -> Vec<str> {
+    [e.code().clone() for e in param_cases()]
+}
+
+priv fn load_codes() -> Vec<str> {
+    [e.code().clone() for e in load_cases()]
+}
+
+priv fn all_codes() -> Vec<str> {
+    let codes: Vec<str> = []
+    for code in tensor_codes() { codes.push(code.clone()) }
+    for code in autograd_codes() { codes.push(code.clone()) }
+    for code in param_codes() { codes.push(code.clone()) }
+    for code in load_codes() { codes.push(code.clone()) }
+    codes
+}
+
+priv fn documented_codes() -> Vec<str> {
+    [
+        "tensor.shape_mismatch",
+        "tensor.rank_mismatch",
+        "tensor.dim_out_of_range",
+        "tensor.numel_mismatch",
+        "tensor.dtype_mismatch",
+        "tensor.rank_too_large",
+        "tensor.size_overflow",
+        "autograd.not_scalar",
+        "autograd.not_recorded",
+        "autograd.node_out_of_range",
+        "param.unknown_name",
+        "param.shape_mismatch",
+        "load.not_found",
+        "load.io",
+        "load.short_read"
+    ]
+}
+
+priv fn has_control(text: str) -> bool {
+    for c in text.chars() {
+        let u: u32 = c
+        if u < 0x20 && u != 0x0a { return true }
+        if u == 0x7f || (u >= 0x80 && u <= 0x9f) { return true }
+    }
+    false
+}
+
+test "the set of codes equals the documented list" {
+    assert all_codes() == documented_codes()
+}
+
+test "each error type added later extends the test" {
+    assert tensor_codes().len() == 7
+    assert autograd_codes().len() == 3
+    assert param_codes().len() == 2
+    assert load_codes().len() == 3
+    assert all_codes().len() == documented_codes().len()
+}
+
+test "a tensor name with an escape sequence renders safely" {
+    let raw = "weight\n\u{1b}[31m\t\\evil"
+    let param = bt.nn.ParamError.UnknownName { name: raw.clone() }
+    let load = bt.hub.LoadError.NotFound { file: raw.clone() }
+    let tensor = TensorError.ShapeMismatch { op: raw, lhs: [1], rhs: [2] }
+    for text in [param.message(), load.message(), tensor.message()] {
+        assert text.contains("weight\\n\\x1b[31m\\t\\\\evil")
+        assert !text.contains("\u{1b}")
+        assert !has_control(text)
+    }
+}
+
+test "ERR-2: messages contain operation, shape, or name data, and never file contents" {
+    let contents = "SECRET_WEIGHT_BYTES_NOT_FOR_MESSAGES"
+    let shape = TensorError.ShapeMismatch { op: "matmul", lhs: [2, 3], rhs: [4, 5] }
+    assert shape.message().contains("matmul")
+    assert shape.message().contains("[2, 3]")
+    assert shape.message().contains("[4, 5]")
+    assert !shape.message().contains(contents)
+
+    let numel = TensorError.NumelMismatch { op: "tensor", want: 6, got: 5 }
+    assert numel.message().contains("tensor")
+    assert numel.message().contains("6")
+    assert numel.message().contains("5")
+
+    let scalar = bt.autograd.AutogradError.NotScalar { shape: [2, 3] }
+    assert scalar.message().contains("backward")
+    assert scalar.message().contains("[2, 3]")
+    assert !scalar.message().contains(contents)
+
+    let unknown = bt.nn.ParamError.UnknownName { name: "layers.0.weight" }
+    assert unknown.message().contains("layers.0.weight")
+    assert !unknown.message().contains(contents)
+
+    let mismatch = bt.nn.ParamError.ShapeMismatch { name: "bias", want: [4], got: [3] }
+    assert mismatch.message().contains("bias")
+    assert mismatch.message().contains("[4]")
+    assert mismatch.message().contains("[3]")
+
+    let missing = bt.hub.LoadError.NotFound { file: "model.safetensors" }
+    assert missing.message().contains("model.safetensors")
+    assert !missing.message().contains(contents)
+
+    let short = bt.hub.LoadError.ShortRead { file: "shard.safetensors", at: 8, want: 16 }
+    assert short.message().contains("shard.safetensors")
+    assert short.message().contains("8")
+    assert short.message().contains("16")
+    assert !short.message().contains(contents)
+}
+
+test "every current error message includes a remedy" {
+    for e in tensor_cases() { assert e.message().contains("\n  ") }
+    for e in autograd_cases() { assert e.message().contains("\n  ") }
+    for e in param_cases() { assert e.message().contains("\n  ") }
+    for e in load_cases() { assert e.message().contains("\n  ") }
+}
