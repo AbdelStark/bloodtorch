@@ -46,3 +46,41 @@ jobs:
           version: 0.14.0
       - run: uv run --locked --directory tools python -m unittest discover tests
       - run: uv run --locked --directory tools python fixtures.py
+
+  spec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ELAN_VERSION: v4.5.0
+      ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.elan
+            spec/.lake
+          key: lean-${{ env.ELAN_VERSION }}-${{ hashFiles('spec/lean-toolchain') }}-${{ hashFiles('spec/**/*.lean', 'spec/lakefile.toml') }}
+          restore-keys: lean-${{ env.ELAN_VERSION }}-${{ hashFiles('spec/lean-toolchain') }}-
+      - name: Install elan
+        run: |
+          if [ ! -x ~/.elan/bin/elan ]; then
+            cd "$RUNNER_TEMP"
+            curl -fsSLO "https://github.com/leanprover/elan/releases/download/$ELAN_VERSION/elan-x86_64-unknown-linux-gnu.tar.gz"
+            echo "$ELAN_SHA256  elan-x86_64-unknown-linux-gnu.tar.gz" | sha256sum --check --strict
+            tar -xzf elan-x86_64-unknown-linux-gnu.tar.gz
+            ./elan-init -y --default-toolchain none --no-modify-path
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: lake build
+        working-directory: spec
+      - run: python3 tools/ci/test_spec_audit.py
+      - run: python3 tools/ci/spec_audit.py
+      - run: lake exe emit --out "$RUNNER_TEMP/lean"
+        working-directory: spec
+      - run: uv run --locked --directory tools python compare_traces.py ../fixtures/lean "$RUNNER_TEMP/lean"

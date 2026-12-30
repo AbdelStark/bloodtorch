@@ -73,3 +73,19 @@ uv run --directory tools python fixtures.py --record lean "lean 4.37.0" "cd spec
 ```
 
 Two runs on one platform write the same bytes. Another platform may differ in the last bits, because `exp`, `sin`, `cos`, `tanh`, and `pow` come from its C library, and in the `platform` field. Projection weights of the layer and the model are drawn from [-1/4, 1/4], which keeps activations near one, where the absolute tolerance T-OP is meaningful.
+
+## Checks
+
+The `spec` gate runs these commands from the repository root:
+
+```sh
+(cd spec && lake build)
+python3 tools/ci/test_spec_audit.py
+python3 tools/ci/spec_audit.py
+(cd spec && lake exe emit --out /tmp/lean-traces)
+uv run --directory tools python compare_traces.py ../fixtures/lean /tmp/lean-traces
+```
+
+The audit prints the axioms behind every theorem in `Theorems.lean` and compares them with `axioms.txt`. Only `propext`, `Classical.choice`, and `Quot.sound`, the standard axioms of Lean, are allowed. An unproved lemma appears as `sorryAx` and fails, however deep it is. The words `sorry`, `admit`, `axiom`, and `native_decide` may not occur in any source, including comments. After adding a theorem, print it in `Audit.lean`, run `python3 tools/ci/spec_audit.py --update`, and review the difference.
+
+The regenerated traces must have the committed inputs bit for bit and the committed outputs within 1e-6, since the C library differs among platforms.
