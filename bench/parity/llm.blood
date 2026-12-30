@@ -1,0 +1,107 @@
+namespace bt.bench.parity
+
+pub fn compare_llm_case(c: TraceCase, tolerance: Tolerance, mut lines: Vec<str>) -> Option<str>
+    needs { bt.Device, bt.Autograd }
+{
+    let probed = try { run_tiny(c)? } catch {
+        std.Malformed { .. } | std.Overflow { .. } | std.NotFound { .. } => {
+            return .Some("an input or attribute is missing or malformed")
+        }
+        bt.hub.LoadError.NotFound { .. } | bt.hub.LoadError.Io { .. } | bt.hub.LoadError.ShortRead { .. }
+        | bt.hub.LoadError.HeaderTooLarge { .. } | bt.hub.LoadError.BadHeader { .. }
+        | bt.hub.LoadError.BadOffsets { .. } | bt.hub.LoadError.UnsupportedDType { .. }
+        | bt.hub.LoadError.DuplicateTensor { .. } | bt.hub.LoadError.MissingTensor { .. }
+        | bt.hub.LoadError.UnexpectedTensor { .. } | bt.hub.LoadError.BadIndex { .. }
+        | bt.hub.LoadError.UnsafePath { .. } | bt.hub.LoadError.ShapeMismatch { .. }
+        | bt.hub.LoadError.BadConfig { .. } | bt.hub.LoadError.UnsupportedConfig { .. } => {
+            return .Some("the configuration is malformed")
+        }
+        bt.nn.ParamError.UnknownName { .. } | bt.nn.ParamError.ShapeMismatch { .. } => {
+            return .Some("a weight does not match the model")
+        }
+        bt.models.llama.ModelError.TokenOutOfRange { .. }
+        | bt.models.llama.ModelError.PositionOutOfRange { .. }
+        | bt.models.llama.ModelError.CacheMismatch
+        | bt.models.llama.ModelError.NonFiniteLogits { .. } => { return .Some("the model rejected the tokens") }
+        bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+        | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+        | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+        | bt.TensorError.SizeOverflow { .. } => { return .Some("the model failed") }
+    }
+    if probed.len() != c.outputs.len() {
+        return .Some("it has ${probed.len()} outputs instead of ${c.outputs.len()}")
+    }
+    let problem: Option<str> = .None
+    for i in 0..probed.len() {
+        let expected = c.outputs[i]
+        if probed[i].name != expected.name { return .Some("probe ${probed[i].name} is not ${expected.name}") }
+        let want = try { bt.from_storage(trace_storage(expected)?, expected.shape)? } catch {
+            std.Malformed { .. } | std.Overflow { .. } => { return .Some("output ${expected.name} is malformed") }
+            e => { return .Some("output ${expected.name} is malformed: $e") }
+        }
+        if probed[i].shape != expected.shape {
+            return .Some("output ${expected.name} has another shape or dtype")
+        }
+        let worst = largest_error(probed[i].data, bt.to_vec(want), tolerance)
+        let line = "${c.op}/${c.case} ${expected.name}: max error ${worst.error}"
+        if !probed[i].data.is_empty() {
+            line.push(" at ${worst.at}, got ${bits(probed[i].data[worst.at])}, want ${bits(bt.to_vec(want)[worst.at])}")
+        }
+        lines.push("        $line")
+        let limit = if tolerance is .Absolute(value) { value } else { 0.0 }
+        if !(worst.error <= limit) { problem = .Some("output ${expected.name} is out of tolerance") }
+    }
+    problem
+}
+
+priv fn run_tiny(c: TraceCase) -> Vec<bt.Probed>
+    needs { bt.Device, bt.Autograd }
+    fails {
+        bt.TensorError, bt.hub.LoadError, bt.nn.ParamError, bt.models.llama.ModelError,
+        std.Malformed, std.Overflow, std.NotFound
+    }
+{
+    let config = bt.hub.parse_config(config_text(c)?, .None)?
+    let tied = config.tie_word_embeddings
+    let m = bt.models.llama.Llama.new(move config)?
+    for t in c.inputs {
+        if tied && t.name == "lm_head.weight" { continue }
+        m.assign(t.name.clone(), bt.from_storage(trace_storage(t)?, t.shape)?)?
+    }
+    let ids = token_ids(c)?
+    provide { bt.Probe.Collect } {
+        m.forward(ids.view_of())?
+        bt.ProbeLog.take()
+    }
+}
+
+priv fn config_text(c: TraceCase) -> str fails { std.NotFound } {
+    let kind = attribute(c, "model_type")?.as_str() ?? fail std.NotFound {}
+    let tied = if flag(c, "tie_word_embeddings")? { "true" } else { "false" }
+    let qkv = if flag(c, "qkv_bias")? { "true" } else { "false" }
+    let mlp = if flag(c, "mlp_bias")? { "true" } else { "false" }
+    let vocab = whole(c, "vocab_size")?
+    let hidden = whole(c, "hidden_size")?
+    let intermediate = whole(c, "intermediate_size")?
+    let layers = whole(c, "num_hidden_layers")?
+    let heads = whole(c, "num_attention_heads")?
+    let kv = whole(c, "num_key_value_heads")?
+    let max_pos = whole(c, "max_position_embeddings")?
+    let eps = number(c, "rms_norm_eps")?
+    let theta = number(c, "rope_theta")?
+    "{\"model_type\":\"$kind\",\"vocab_size\":$vocab,\"hidden_size\":$hidden,\"intermediate_size\":$intermediate,\"num_hidden_layers\":$layers,\"num_attention_heads\":$heads,\"num_key_value_heads\":$kv,\"max_position_embeddings\":$max_pos,\"rms_norm_eps\":$eps,\"hidden_act\":\"silu\",\"rope_theta\":$theta,\"tie_word_embeddings\":$tied,\"attention_bias\":$qkv,\"mlp_bias\":$mlp,\"eos_token_id\":2}"
+}
+
+priv fn token_ids(c: TraceCase) -> Vec<u32> fails { std.NotFound } {
+    let values = attribute(c, "ids")?
+    let ids: Vec<u32> = []
+    for i in 0..values.len() {
+        let item = values.at_view(i) ?? fail std.NotFound {}
+        ids.push((item.as_u64() ?? fail std.NotFound {}).to_u32())
+    }
+    ids
+}
+
+priv fn whole(c: TraceCase, name: str) -> u64 fails { std.NotFound } {
+    attribute(c, name)?.as_u64() ?? fail std.NotFound {}
+}

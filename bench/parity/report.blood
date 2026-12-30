@@ -9,7 +9,8 @@ pub fn run_suite(root: str, suite: str, only: Option<str>) -> Report
     needs { bt.Device, bt.Autograd, std.sys.Fs }
     fails { BadFixture }
 {
-    let cases = suite_cases(root, suite)?
+    let traces = if suite == "llm" { "tiny" } else { suite }
+    let cases = suite_cases(root, traces)?
     let (kernels, conversions) = (tolerance(root, "T-OP")?, tolerance(root, "T-EXACT")?)
     let grads = if suite == "grads" { tolerance(root, "T-GRAD")? } else { Tolerance.Absolute(0.0) }
     let finite = if suite == "grads" { tolerance(root, "T-FD")? } else { Tolerance.Relative(0.0) }
@@ -18,10 +19,14 @@ pub fn run_suite(root: str, suite: str, only: Option<str>) -> Report
     let listed: u64 = 0
     for c in cases {
         let name = "${c.op}/${c.case}"
-        if only is .Some(wanted) && wanted != name && wanted != c.case { continue }
+        if only is .Some(wanted) && !(suite == "llm" && wanted == "tiny") && wanted != name && wanted != c.case {
+            continue
+        }
         let exact = c.op.starts_with("to_") || c.op == "broadcast_shape"
         let problem = if suite == "grads" {
             compare_grad_case(c, grads, finite, mut report.lines)
+        } else if suite == "llm" {
+            compare_llm_case(c, kernels, mut report.lines)
         } else {
             compare_case(c, if exact { conversions } else { kernels }, mut report.lines)
         }

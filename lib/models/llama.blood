@@ -146,6 +146,47 @@ pub fn Llama.kv_shape(m: Llama, max_seq: u64) -> bt.KvShape {
     }
 }
 
+/// Full sequence without a cache. Returns `[ids.len(), vocab_size]`. Used by parity tests.
+///
+/// Probe points are `embed`, `layers.{i}.input_layernorm`, `layers.{i}.self_attn`, `layers.{i}.mlp`,
+/// `layers.{i}`, `norm`, and `logits`. Each emits a tensor when `Probe.enabled()`, and a `begin`/`end`
+/// pair for timing.
+///
+/// A token id at or above `vocab_size` fails with `TokenOutOfRange`. A sequence longer than
+/// `max_positions` fails with `PositionOutOfRange`. A NaN or infinite logit fails with
+/// `NonFiniteLogits`.
+pub fn Llama.forward(m: Llama, ids: [u32]) -> bt.Tensor
+    needs { bt.Device, bt.Autograd, bt.Probe }
+    fails { ModelError, bt.TensorError }
+{
+    check_ids(m, ids)?
+    let seq = ids.len()
+    let heads = m.config.num_heads
+    let kv_heads = m.config.num_kv_heads
+    let head_dim = m.config.head_dim
+    let h = m.model.embed_tokens.forward(ids)?
+    emit("embed", h)
+    for i in 0..m.model.layers.len() {
+        let layer = m.model.layers[i]
+        let a = layer.input_layernorm.forward(h)?
+        emit("layers.$i.input_layernorm", a)
+        let attn = attention(layer.self_attn, m.rope, a, seq, heads, kv_heads, head_dim)?
+        emit("layers.$i.self_attn", attn)
+        h = bt.add(h, attn)?
+        let b = layer.post_attention_layernorm.forward(h)?
+        let mlp = swiglu(layer.mlp, b)?
+        emit("layers.$i.mlp", mlp)
+        h = bt.add(h, mlp)?
+        emit("layers.$i", h)
+    }
+    let normed = m.model.norm.forward(h)?
+    emit("norm", normed)
+    let logits = project(m, normed)?
+    emit("logits", logits)
+    check_finite(logits)?
+    logits
+}
+
 /// Scratch lengths for one decode step: hidden, query, key, value, attended, gate, up, mixed, cos, sin, logits.
 pub fn Llama.scratch_sizes(m: Llama) -> Vec<u64> {
     let hidden = m.config.hidden_size
@@ -272,6 +313,116 @@ impl bt.nn.Module for Llama {
         if bt.nn.strip_field(name, "model") is .Some(rest) { m.model.assign(rest, move t)?; return }
         if bt.nn.strip_field(name, "lm_head") is .Some(rest) { m.lm_head.assign(rest, move t)?; return }
         fail .UnknownName { name: name.clone() }
+    }
+}
+
+priv fn check_ids(m: Llama, ids: [u32]) -> () fails { ModelError } {
+    if ids.len() > m.config.max_positions {
+        fail .PositionOutOfRange { position: m.config.max_positions, max: m.config.max_positions }
+    }
+    for id in ids {
+        if id.to_u64() >= m.config.vocab_size {
+            fail .TokenOutOfRange { id, vocab: m.config.vocab_size }
+        }
+    }
+}
+
+priv fn emit(name: str, t: bt.Tensor) -> () needs { bt.Probe } {
+    bt.Probe.begin(name)
+    if bt.Probe.enabled() { bt.Probe.tensor(name, bt.shape(t), bt.to_vec(t)) }
+    bt.Probe.end(name)
+}
+
+priv fn attention(
+    attn: Attention,
+    rope: bt.nn.RotaryEmbedding,
+    x: bt.Tensor,
+    seq: u64,
+    heads: u64,
+    kv_heads: u64,
+    head_dim: u64,
+) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let q = rotate(rope, attn.q_proj.forward(x)?, seq, heads, head_dim)?
+    let k = rotate(rope, attn.k_proj.forward(x)?, seq, kv_heads, head_dim)?
+    let v = attn.v_proj.forward(x)?
+    let query = heads_first(q, seq, heads, head_dim)?
+    let key = repeat_kv(heads_first(k, seq, kv_heads, head_dim)?, heads, kv_heads)?
+    let value = repeat_kv(heads_first(v, seq, kv_heads, head_dim)?, heads, kv_heads)?
+    let mixed = bt.nn.functional.scaled_dot_product_attention(query, key, value, true)?
+    attn.o_proj.forward(heads_last(mixed, seq, heads, head_dim)?)?
+}
+
+priv fn swiglu(mlp: Mlp, x: bt.Tensor) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let gate = bt.nn.functional.silu(mlp.gate_proj.forward(x)?)?
+    let up = mlp.up_proj.forward(x)?
+    mlp.down_proj.forward(bt.mul(gate, up)?)?
+}
+
+priv fn project(m: Llama, hidden: bt.Tensor) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    if m.lm_head is .Own(head) { return head.forward(hidden)? }
+    bt.nn.functional.linear(hidden, m.model.embed_tokens.weight, .None)?
+}
+
+priv fn rotate(rope: bt.nn.RotaryEmbedding, x: bt.Tensor, seq: u64, heads: u64, head_dim: u64) -> bt.Tensor
+    fails { bt.TensorError }
+{
+    let width = heads * head_dim
+    let data = bt.to_vec(x)
+    let cos: Vec<f32> = Vec.filled(head_dim, 0.0)
+    let sin: Vec<f32> = Vec.filled(head_dim, 0.0)
+    for pos in 0..seq {
+        rope.at(pos, mut cos, mut sin)
+        let from = pos * width
+        bt.ops.rope(mut data[from..from + width], cos, sin, head_dim)
+    }
+    bt.tensor(move data, bt.shape(x))?
+}
+
+priv fn heads_first(x: bt.Tensor, seq: u64, heads: u64, head_dim: u64) -> bt.Tensor
+    needs { bt.Autograd }
+    fails { bt.TensorError }
+{
+    let viewed = bt.reshape(x, [seq, heads, head_dim])?
+    bt.contiguous(viewed.as_view().transpose(0, 1)?)
+}
+
+priv fn heads_last(x: bt.Tensor, seq: u64, heads: u64, head_dim: u64) -> bt.Tensor
+    needs { bt.Autograd }
+    fails { bt.TensorError }
+{
+    let back = bt.contiguous(x.as_view().transpose(0, 1)?)
+    bt.reshape(back, [seq, heads * head_dim])?
+}
+
+priv fn repeat_kv(x: bt.Tensor, heads: u64, kv_heads: u64) -> bt.Tensor
+    needs { bt.Autograd }
+    fails { bt.TensorError }
+{
+    if heads == kv_heads { return x.clone() }
+    let group = heads / kv_heads
+    let parts: Vec<bt.Tensor> = []
+    for h in 0..kv_heads {
+        let one = bt.contiguous(x.as_view().narrow(0, h, 1)?)
+        for _ in 0..group { parts.push(one.clone()) }
+    }
+    bt.cat(parts, 0)?
+}
+
+priv fn check_finite(logits: bt.Tensor) -> () fails { ModelError } {
+    let data = bt.to_vec(logits)
+    let vocab = bt.shape(logits)[1]
+    if vocab == 0 { return }
+    for i in 0..data.len() {
+        if !std.f32.is_finite(data[i]) { fail .NonFiniteLogits { position: i / vocab } }
     }
 }
 
