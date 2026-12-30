@@ -1,6 +1,6 @@
 # WebAssembly ABI
 
-The `bloodtorch_wasm` module exposes generation through RFC-0015. JavaScript loads a checkpoint with three host imports, then pulls decoded text one token at a time. The worker and the page are separate issues.
+The `bloodtorch_wasm` module exposes generation through RFC-0015. JavaScript loads a checkpoint with three host imports, then pulls decoded text one token at a time. `site/js/infer.mjs` is the dedicated worker that speaks the protocol below. The playground page is a separate issue.
 
 Build the module from `wasm/`:
 
@@ -58,3 +58,22 @@ The kernel exports `bt_fingerprint`, `bt_run_case`, and the tokenizer handles re
 ## Timings
 
 `bt_timings` writes [timings.v1](../schemas/timings.v1.json): prefill and decode counts and milliseconds, plus one entry per probe name.
+
+## Worker protocol
+
+Messages carry `{ "v": 1, "type": ..., "id": ... }`.
+
+| Direction | Type | Payload |
+|---|---|---|
+| to worker | `load` | `source`: a list of `File` objects; `maxSeq`. `"hub"` is reserved for the download issue |
+| to worker | `generate` | `prompt`, `raw`, `maxNew`, `temperature`, `topP`, `seed` |
+| to worker | `stop` | none; honored between tokens |
+| to worker | `clear-cache` | none; storage lands with the download issue |
+| from worker | `ready` | model name, load time |
+| from worker | `token` | `text`, `elapsedMs` |
+| from worker | `done` | `reason`, token counts, timings, seed |
+| from worker | `error` | `code`, `message`, `recoverable` |
+
+The worker checks WebAssembly SIMD before it loads a module. After each token it yields, so `stop` takes effect within one token. A missing `seed` is drawn with `crypto.getRandomValues` and returned on `done`. A trap discards the instance and reports a recoverable error. The next `load` starts a fresh instance.
+
+`node --test site/test` builds the tiny model, runs the protocol, checks `stop`, and injects a trap.
