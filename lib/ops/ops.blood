@@ -1,2 +1,0 @@
-// Compute kernels over slices. See RFC-0004.
-namespace bt.ops

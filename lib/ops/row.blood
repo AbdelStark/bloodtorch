@@ -1,0 +1,10 @@
+// The operand type that kernels share. See RFC-0004, Kernel set.
+namespace bt.ops
+
+/// Elements in whichever dtype they are stored. `Bf16` holds bit patterns.
+@derive(Copy) pub enum Row { F32([f32]), F16([f16]), Bf16([u16]) }
+
+/// Number of elements.
+pub fn Row.len(r: Row) -> u64 {
+    match r { .F32(x) => x.len(), .F16(x) => x.len(), .Bf16(x) => x.len() }
+}
