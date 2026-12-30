@@ -30,5 +30,7 @@ Snapshots of the reference machine are committed under `bench/snapshots/` and mu
 |---|---|
 | `matmul-scalar.json` | the reference kernel, before vectorization |
 | `matmul-vectorized.json` | `bt.ops.linear` with 16 vector accumulators |
+| `kernels-scalar.json` | the other reference kernels |
+| `kernels-vectorized.json` | the other kernels of `bt.ops`, and `matmul` again |
 
-Other programs kept every core busy during both. The samples for 32 input rows last longest and suffered most, above all with the scalar kernel, so the results for 1 row show the gain best.
+Other programs kept every core busy during all of them. The `matmul` samples for 32 input rows last longest and suffered most, above all with the scalar kernel, so the results for 1 row show the gain best.
