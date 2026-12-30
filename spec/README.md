@@ -47,3 +47,18 @@ Operations are defined once over the class `Scalar` and evaluated at `Float32`. 
 | `ropeAngles` | `bt.nn.RotaryEmbedding`, before cosine and sine |
 
 The kernels use their own `exp`, `tanh`, `sin`, `cos`, and `erf`, and `Float32` in Lean uses those of the C library, so the two agree within tolerance T-OP, not in bits. Lean has no `erf`; `Scalar.lean` implements it in double precision and states its error.
+
+### Decoder
+
+`Decoder.lean` evaluates a model of the Llama family on a whole sequence and returns the value at every probe point of [RFC-0011](../docs/rfcs/RFC-0011-llama-qwen2-architecture.md#probe-points): `embed`, `layers.{i}.input_layernorm`, `layers.{i}.self_attn`, `layers.{i}.mlp`, `layers.{i}`, `norm`, and `logits`.
+
+The tests and traces use one configuration:
+
+| Setting | Value |
+|---|---|
+| Layers | 2 |
+| Hidden size, intermediate size | 16, 32 |
+| Query heads, key and value heads, head width | 4, 2, 4 |
+| Vocabulary | 32 |
+| Rotary base, normalization epsilon | 10000, 1e-5 |
+| Bias, tied output | none |
