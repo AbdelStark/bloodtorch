@@ -1,0 +1,51 @@
+namespace bt
+
+priv fn position(n: Option<bt.autograd.NodeId>) -> u32 fails { std.NotFound } { (n ?? fail std.NotFound {}).ix }
+
+test "AG-1: inputs have smaller positions than outputs" {
+    provide { Autograd.Record } {
+        assert Autograd.enabled()
+        let a = requires_grad(ones([2, 3])?)
+        let b = requires_grad(ones([3])?)
+        let sum = Autograd.record(.Add { a: a.node, b: b.node, a_shape: [2, 3], b_shape: [3] }, [2, 3])
+        let total = Autograd.record(.Sum { a: sum, a_shape: [2, 3], dim: .None }, [])
+        let tape = Autograd.take()
+        assert tape.first == 0 && tape.entries.len() == 4
+        assert tape.entries[2].shape == [2, 3] && tape.entries[3].shape.is_empty()
+        let .Add { a: x, b: y, .. } = tape.entries[2].op else { fail std.NotFound {} }
+        let .Sum { a: z, .. } = tape.entries[3].op else { fail std.NotFound {} }
+        assert position(x)? == 0 && position(y)? == 1 && position(z)? == 2 && position(total)? == 3
+    }
+}
+
+test "AG-2: take empties the tape, and later positions do not repeat earlier ones" {
+    provide { Autograd.Record } {
+        let old = requires_grad(ones([2])?)
+        assert Autograd.take().entries.len() == 1
+        assert Autograd.take().entries.is_empty()
+        let new = requires_grad(ones([2])?)
+        assert new.node.is_some() && new.node != old.node
+        let tape = Autograd.take()
+        // The position of `old` is before the tape, which `backward` can detect.
+        assert tape.first == 1 && tape.entries.len() == 1
+    }
+}
+
+test "requires_grad under NoGrad leaves the tensor unrecorded" {
+    provide { Autograd.NoGrad } {
+        let t = requires_grad(arange(3)?)
+        assert t.node == .None && to_vec(t) == [0.0, 1.0, 2.0]
+    }
+}
+
+test "requires_grad keeps the elements and starts a new history" {
+    provide { Autograd.Record } {
+        let t = requires_grad(arange(3)?)
+        let first = t.node
+        let again = requires_grad(move t)
+        assert again.node.is_some() && again.node != first
+        assert to_vec(again) == [0.0, 1.0, 2.0] && shape(again) == [3]
+        let tape = Autograd.take()
+        for entry in tape.entries { assert entry.op is .Leaf && entry.shape == [3] }
+    }
+}
