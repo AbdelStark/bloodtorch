@@ -5,11 +5,9 @@ priv const WEIGHT_ROWS: u64 = 576
 priv const WEIGHT_COLUMNS: u64 = 1536
 priv const WARMUP: u64 = 20
 priv const ITERATIONS: u64 = 100
-// Weight rows that the kernel widens at a time. Sizes from 2 to 16 measured alike.
-priv const TILE: u64 = 4
 
 /// `linear` with 576 by 1536 weights in `f32` and `bf16`, and 1 and 32 input rows, in GFLOP/s.
-pub fn bench_matmul() -> Vec<BenchResult> needs { std.sys.Clock } {
+pub fn bench_matmul() -> Vec<BenchResult> needs { std.sys.Clock, bt.Device } {
     let r = std.rand.seeded(0)
     let wide: Vec<f32> = []
     let half: Vec<u16> = []
@@ -26,12 +24,14 @@ pub fn bench_matmul() -> Vec<BenchResult> needs { std.sys.Clock } {
     results
 }
 
-priv fn bench_linear(weights: bt.ops.Row, dtype: str, rows: u64) -> BenchResult needs { std.sys.Clock } {
+priv fn bench_linear(weights: bt.ops.Row, dtype: str, rows: u64) -> BenchResult
+    needs { std.sys.Clock, bt.Device }
+{
     let r = std.rand.seeded(1)
     let x: Vec<f32> = []
     for _i in 0..rows * WEIGHT_COLUMNS { x.push(r.range_f32(-1.0, 1.0)) }
     let out: Vec<f32> = Vec.filled(rows * WEIGHT_ROWS, 0.0)
-    let tmp: Vec<f32> = Vec.filled(TILE * WEIGHT_COLUMNS, 0.0)
+    let tmp: Vec<f32> = Vec.filled(bt.Device.plan().weight_tile * WEIGHT_COLUMNS, 0.0)
     let timing = measure(WARMUP, ITERATIONS, { =>
         bt.ops.linear(x, weights, .None, mut out, mut tmp, WEIGHT_COLUMNS)
         let _ = out[0].black_box()

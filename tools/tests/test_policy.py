@@ -78,11 +78,16 @@ class Rules(unittest.TestCase):
                 {"lib/tensor/a.blood": "priv fn f() { bt.autograd.backward_step() }\n"},
                 "tensor may not use bt.autograd.backward_step",
             ),
+            "more than the declared error": (
+                {"lib/tensor/a.blood": "priv fn f(h: bt.hub.Header) {}\n"},
+                "tensor may not use bt.hub.Header",
+            ),
         })
         self.assert_accepted({
             "downward": {"lib/models/a.blood": "priv fn f(t: bt.nn.Linear, h: bt.hub.Header, x: bt.Tensor) {}\n"},
             "own module": {"lib/ops/a.blood": "namespace bt.ops\npriv fn f() { bt.ops.dot() }\n"},
             "declared pair": {"lib/tensor/a.blood": "priv fn f(n: bt.autograd.NodeId) {}\n"},
+            "declared error": {"lib/tensor/a.blood": "priv fn f(e: bt.hub.LoadError) {}\n"},
             "module trait": {"lib/hub/a.blood": "priv fn f<M: bt.nn.Module>(m: M) {}\n"},
             "test file": {"lib/ops/a_tests.blood": "priv fn f(t: bt.Tensor) {}\n"},
         })
