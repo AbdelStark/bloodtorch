@@ -65,3 +65,27 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 
 CI installs the toolchain through `.github/actions/setup-blood`, which accepts only the archives listed in its `SHA256SUMS`. A pin change updates that file. Tests run without a network connection. Nothing is retried: a flaky test is a defect.
+
+### Parity reports
+
+`bloodtorch-parity` runs every trace of a suite through the library and compares the outputs with PyTorch (`ops`) or the Lean specification (`lean`):
+
+```sh
+blood run --release bt.bench.parity.main -- ops
+blood run --release bt.bench.parity.main -- lean --case linear/2x16x3 --report runs/lean.txt
+```
+
+`--case` takes `<case>` or `<op>/<case>`. Each output gets a line with its largest error, and each problem a line that starts with `FAIL`:
+
+```text
+        silu/3 out: max error 3.0517578125e-5 at 2, got 0.0 (00000000), want 3.0517578e-5 (38000000)
+FAIL    silu/3: output out is out of tolerance
+pending add/1: not implemented
+ops: 94 passed, 1 failed, 104 pending
+```
+
+The position counts elements in row-major order. Values appear in decimal and as the bit pattern of `f32`, to which half-precision outputs are widened. The tolerances are in `fixtures/tolerances.json`.
+
+`pending` cases are listed in `fixtures/pending.json` and do not fail the run. When a change makes one pass, the tool fails until the entry is removed. To locate a failure, follow the [triage order](spec/07-testing-strategy.md#failure-triage).
+
+The exit code is 0 for success, 1 for a failed case or a damaged fixture, and 2 for wrong arguments or if no case ran.

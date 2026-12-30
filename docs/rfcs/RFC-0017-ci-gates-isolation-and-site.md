@@ -51,7 +51,7 @@ Let `K` be `lib/ops/**` and `lib/tensor/**`. Let `R` be `spec/**`, `fixtures/**`
 
 The gate compares the merge base with the head and prints each offending path. There is no override label. A semantic change is made in two steps: first the reference and goldens, then the kernel. The gate runs its script from the base branch, so a pull request cannot weaken the rule that judges it.
 
-Between the two steps, the kernel may legitimately disagree with new goldens. The reference pull request then lists the affected cases in `fixtures/pending.json`. The parity tool reports those cases without failing, and the following kernel pull request removes the entries. ISO-1 exempts `fixtures/pending.json` for deletions only. A nonempty list blocks a release and deployment.
+Between the two steps, the kernel may legitimately disagree with new goldens. The reference pull request then lists the affected cases in `fixtures/pending.json`. The parity tool reports those cases without failing, and the following kernel pull request removes the entries. Goldens of an operation that the library does not have yet are listed in the same way until its pull request lands. An entry for a case that passes or does not exist is an error, so the list cannot outlive its reason. ISO-1 exempts `fixtures/pending.json` for deletions only. A nonempty list blocks a release and deployment.
 
 ### Deployment
 

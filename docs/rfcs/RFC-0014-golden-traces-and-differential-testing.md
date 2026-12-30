@@ -110,7 +110,7 @@ Exact pins, because goldens record the producer and must be reproducible. Genera
 bloodtorch-parity ops|grads|lean|tokenizer|llm [--case <name>] [--report <file>]
 ```
 
-This is a program in the `bench` package that reads fixtures and runs the library. For each output it reports maximum absolute error, its index, both values as decimal and hexadecimal, and pass or fail. The exit code is 0 only if every case passes and at least one case ran. NaN equals NaN; infinities must match in sign.
+This is a program in the `bench` package that reads fixtures and runs the library. For each output it reports maximum absolute error, its index, both values as decimal and hexadecimal, and pass or fail. The index is a position in row-major order. The exit code is 0 only if every case passes or is [pending](RFC-0017-ci-gates-isolation-and-site.md#isolation-rules), and at least one case ran. Conversions and broadcast shapes use T-EXACT, the other operations T-OP. NaN equals NaN; infinities must match in sign.
 
 ### Failure modes
 
@@ -119,6 +119,7 @@ This is a program in the `bench` package that reads fixtures and runs the librar
 | Fixture digest differs from the manifest | Stop before comparing |
 | Unknown schema or field | Stop with the file name |
 | Zero cases selected | Exit 2, so a wrong filter cannot pass |
+| The library lacks the operation of a case | The case fails, unless it is pending |
 | Reference and Lean disagree beyond T-OP | Fail when goldens are generated, before Blood is involved |
 
 ## Alternatives Considered

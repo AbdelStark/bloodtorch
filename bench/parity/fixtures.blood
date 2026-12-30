@@ -1,0 +1,69 @@
+// The documents under fixtures/ that govern a comparison. See RFC-0014 and RFC-0017.
+namespace bt.bench.parity
+
+@derive(std.Json) priv struct FixtureFile { path: str, bytes: u64, sha256: str }
+@derive(std.Json) priv struct Manifest { files: Vec<FixtureFile> }
+@derive(std.Json) priv struct ToleranceEntry { id: str, rule: str, value: Option<f64> }
+@derive(std.Json) priv struct ToleranceTable { tolerances: Vec<ToleranceEntry> }
+@derive(std.Json) priv struct PendingList { cases: Vec<PendingCase> }
+
+/// A case that fails until a kernel change catches up with its reference.
+@derive(std.Json, std.Eq) pub struct PendingCase { pub suite: str, pub op: str, pub case: str }
+
+/// How far a result may be from the reference.
+@derive(Copy, std.Eq) pub enum Tolerance { Exact, Absolute(f64) }
+
+/// Why a run stopped before it compared anything.
+pub struct BadFixture { pub path: str, pub reason: str }
+
+/// The traces of a suite, from every file that the manifest lists under it. Any file that differs from
+/// its digest stops the run.
+pub fn suite_cases(root: str, suite: str) -> Vec<TraceCase> needs { std.sys.Fs } fails { BadFixture } {
+    let cases: Vec<TraceCase> = []
+    let manifest = document<Manifest>(root, "manifest.json")?
+    for file in manifest.files {
+        if !file.path.starts_with("$suite/") { continue }
+        let text = read(root, file.path)?
+        if text.len() != file.bytes || std.enc.hex_str(std.crypto.sha256(text)) != file.sha256 {
+            fail BadFixture { path: file.path.clone(), reason: "differs from its digest in manifest.json" }
+        }
+        let trace = try { parse_trace(text)? } catch {
+            _ => fail BadFixture { path: file.path.clone(), reason: "not a valid bloodtorch.trace.v1 document" }
+        }
+        for c in move trace.cases { cases.push(move c) }
+    }
+    cases
+}
+
+/// An entry of tolerances.json, the only place where tolerances are written.
+pub fn tolerance(root: str, id: str) -> Tolerance needs { std.sys.Fs } fails { BadFixture } {
+    let table = document<ToleranceTable>(root, "tolerances.json")?
+    for t in table.tolerances {
+        if t.id != id { continue }
+        if t.rule == "exact" { return .Exact }
+        if t.rule == "absolute" && t.value is .Some(value) { return .Absolute(value) }
+    }
+    fail BadFixture { path: "tolerances.json", reason: "no exact or absolute tolerance $id" }
+}
+
+/// The pending cases of a suite.
+pub fn pending_cases(root: str, suite: str) -> Vec<PendingCase> needs { std.sys.Fs } fails { BadFixture } {
+    let list = document<PendingList>(root, "pending.json")?
+    let cases: Vec<PendingCase> = []
+    for c in move list.cases { if c.suite == suite { cases.push(move c) } }
+    cases
+}
+
+priv fn document<T: std.Json>(root: str, path: str) -> T needs { std.sys.Fs } fails { BadFixture } {
+    let text = read(root, path)?
+    try { std.json.decode<T>(text)? } catch {
+        std.json.Bad { .. } => fail BadFixture { path: path.clone(), reason: "not the expected JSON document" }
+    }
+}
+
+priv fn read(root: str, path: str) -> str needs { std.sys.Fs } fails { BadFixture } {
+    try { std.sys.Fs.read_text(std.path.join(root, path))? } catch {
+        std.sys.IoError { kind, .. } => fail BadFixture { path: path.clone(), reason: "$kind" }
+        std.Malformed { .. } => fail BadFixture { path: path.clone(), reason: "not UTF-8" }
+    }
+}

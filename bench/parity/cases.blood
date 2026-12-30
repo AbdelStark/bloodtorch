@@ -1,0 +1,210 @@
+// Runs one trace case with the library. See RFC-0004 for the operations.
+namespace bt.bench.parity
+
+/// The outputs of the operation of `c`, or `None` if the library has no such operation yet.
+pub fn run_case(c: TraceCase) -> Option<Vec<bt.Tensor>>
+    needs { bt.Device }
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    // The kernels return f32. Rounding to a half-precision result belongs to the tensor operations.
+    let wide = c.outputs[0].dtype == "f32"
+    let n = c.outputs[0].bits.len()
+    let out: Vec<f32> = Vec.filled(n, 0.0)
+    match c.op {
+        "broadcast_shape" => { return .Some([broadcast_table(c)?]) }
+        "to_f32" | "to_f16" | "to_bf16" => { return .Some([convert(c)?]) }
+        "dot" => { out[0] = bt.ops.dot(values(c, "a")?, values(c, "b")?) }
+        "linear" => {
+            let weight = storage(c, "weight")?
+            let k = shape(c, "weight")?[1]
+            let tmp: Vec<f32> = Vec.filled(bt.Device.plan().weight_tile * k, 0.0)
+            let bias = optional(c, "bias")?
+            let b: Option<[f32]> = if bias.is_empty() { .None } else { .Some(bias) }
+            bt.ops.linear(values(c, "x")?, row(weight), b, mut out, mut tmp, k)
+        }
+        "matmul" if wide => {
+            let a = shape(c, "a")?
+            let b = shape(c, "b")?
+            if a.len() != 2 || b.len() != 2 { return .None }
+            bt.ops.matmul(values(c, "a")?, values(c, "b")?, mut out, a[0], a[1], b[1])
+        }
+        "softmax" if wide => {
+            let x = shape(c, "x")?
+            // Lean always takes the last dimension and has no attribute for it.
+            let dim = number(c, "dim") ?? -1.0
+            if dim != -1.0 && dim != (x.len() - 1).to_f64() { return .None }
+            bt.ops.softmax(values(c, "x")?, mut out, x[x.len() - 1])
+        }
+        "rms_norm" => {
+            let weight = storage(c, "weight")?
+            bt.ops.rms_norm(values(c, "x")?, row(weight), number(c, "eps")?.to_f32(), mut out, shape(c, "weight")?[0])
+        }
+        "layer_norm" => {
+            let (weight, bias) = (optional(c, "weight")?, optional(c, "bias")?)
+            let w: Option<bt.ops.Row> = if weight.is_empty() { .None } else { .Some(.F32(weight)) }
+            let b: Option<bt.ops.Row> = if bias.is_empty() { .None } else { .Some(.F32(bias)) }
+            let x = shape(c, "x")?
+            bt.ops.layer_norm(values(c, "x")?, w, b, number(c, "eps")?.to_f32(), mut out, x[x.len() - 1])
+        }
+        "silu" if wide => bt.ops.silu(values(c, "x")?, mut out)
+        "gelu" if wide => bt.ops.gelu(values(c, "x")?, attribute(c, "approximate")?.as_str() == .Some("tanh"), mut out)
+        "rope" => {
+            let x = shape(c, "x")?
+            let d = x[x.len() - 1]
+            let (cos, sin) = angles(number(c, "theta")?.to_f32(), number(c, "position")?.to_f32(), d)
+            out = values(c, "x")?
+            bt.ops.rope(mut out, cos, sin, d)
+        }
+        "attention" => grouped_attention(c, mut out)?
+        "scaled_dot_product_attention" => batched_attention(c, mut out)?
+        _ => { return .None }
+    }
+    .Some([bt.tensor(move out, c.outputs[0].shape)?])
+}
+
+// cos and sin of RFC-0011, computed here because RotaryEmbedding does not exist yet (#46).
+priv fn angles(theta: f32, position: f32, head_dim: u64) -> (Vec<f32>, Vec<f32>) {
+    let cos: Vec<f32> = []
+    let sin: Vec<f32> = []
+    for i in 0..head_dim {
+        let exponent = (2 * (i % (head_dim / 2))).to_f32() / head_dim.to_f32()
+        let angle = position * (1.0f32 / std.f32.pow(theta, exponent))
+        cos.push(std.f32.cos(angle))
+        sin.push(std.f32.sin(angle))
+    }
+    (cos, sin)
+}
+
+// Causal attention over rows that hold heads side by side. Query heads share key and value heads.
+priv fn grouped_attention(c: TraceCase, mut out: [f32]) -> ()
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    let heads = number(c, "num_heads")?.to_u64()
+    let kv_heads = number(c, "num_key_value_heads")?.to_u64()
+    let size = shape(c, "q")?
+    let (length, width) = (size[0], size[1])
+    let d = width / heads
+    let (q, k, v) = (values(c, "q")?, values(c, "k")?, values(c, "v")?)
+    let weights: Vec<f32> = Vec.filled(length, 0.0)
+    for h in 0..heads {
+        let shared = h / (heads / kv_heads)
+        let keys = head_rows(k, kv_heads * d, d, shared)
+        let rows = head_rows(v, kv_heads * d, d, shared)
+        for i in 0..length {
+            let at = i * width + h * d
+            bt.ops.attend(q[at..at + d], keys, rows, i + 1, d, mut weights, mut out[at..at + d])
+        }
+    }
+}
+
+// The columns of one head, where rows of `width` elements hold heads of `d` elements.
+priv fn head_rows(x: [f32], width: u64, d: u64, head: u64) -> Vec<f32> {
+    let rows: Vec<f32> = []
+    for r in 0..x.len() / width {
+        for i in 0..d { rows.push(x[r * width + head * d + i]) }
+    }
+    rows
+}
+
+// Attention over the last two dimensions, for each index of the dimensions before them.
+priv fn batched_attention(c: TraceCase, mut out: [f32]) -> ()
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    let causal = attribute(c, "is_causal")?.as_bool() ?? fail std.NotFound {}
+    let size = shape(c, "q")?
+    let (queries, d) = (size[size.len() - 2], size[size.len() - 1])
+    let rows = shape(c, "k")?[size.len() - 2]
+    let (q, k, v) = (values(c, "q")?, values(c, "k")?, values(c, "v")?)
+    let weights: Vec<f32> = Vec.filled(rows, 0.0)
+    for i in 0..q.len() / d {
+        let from = i / queries * rows * d
+        let to = from + rows * d
+        let visible = if causal { i % queries + 1 } else { rows }
+        let at = i * d
+        bt.ops.attend(q[at..at + d], k[from..to], v[from..to], visible, d, mut weights, mut out[at..at + d])
+    }
+}
+
+priv fn convert(c: TraceCase) -> bt.Tensor fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound } {
+    let x = values(c, "x")?
+    let converted: bt.Storage = match c.op {
+        "to_f32" => .F32(move x)
+        "to_f16" => {
+            let v: Vec<f16> = []
+            for e in x { v.push(e.to_f16()) }
+            .F16(move v)
+        }
+        _ => {
+            let v: Vec<u16> = []
+            for e in x { v.push(bt.f32_to_bf16(e)) }
+            .Bf16(move v)
+        }
+    }
+    bt.from_storage(move converted, shape(c, "x")?)?
+}
+
+// Lean writes many pairs of shapes as rows of one table, with `absent` before the first size. The row of
+// a pair that does not broadcast holds `incompatible`.
+priv fn broadcast_table(c: TraceCase) -> bt.Tensor
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    let absent = number(c, "absent")?.to_f32()
+    let incompatible = number(c, "incompatible")?.to_f32()
+    let (a, b) = (values(c, "a")?, values(c, "b")?)
+    let size = shape(c, "a")?
+    let (rows, columns) = (size[0], size[1])
+    let table: Vec<f32> = Vec.filled(rows * columns, absent)
+    for r in 0..rows {
+        let (from, to) = (r * columns, (r + 1) * columns)
+        match try bt.broadcast_shape(unpadded(a[from..to], absent), unpadded(b[from..to], absent)) {
+            .Ok(result) => { for i in 0..result.len() { table[to - result.len() + i] = result[i].to_f32() } }
+            .Err(.ShapeMismatch { .. }) => { for i in from..to { table[i] = incompatible } }
+            .Err(e) => fail e
+        }
+    }
+    bt.tensor(move table, c.outputs[0].shape)?
+}
+
+priv fn unpadded(row: [f32], absent: f32) -> Vec<u64> {
+    let sizes: Vec<u64> = []
+    for x in row { if x != absent { sizes.push(x.to_u64()) } }
+    sizes
+}
+
+priv fn input(c: TraceCase, name: str) -> view TraceTensor fails { std.NotFound } {
+    for i in 0..c.inputs.len() { if c.inputs[i].name == name { return c.inputs[i] } }
+    fail std.NotFound {}
+}
+
+priv fn shape(c: TraceCase, name: str) -> Vec<u64> fails { std.NotFound } { input(c, name)?.shape.clone() }
+
+priv fn storage(c: TraceCase, name: str) -> bt.Storage
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    trace_storage(input(c, name)?)?
+}
+
+// The input widened to f32.
+priv fn values(c: TraceCase, name: str) -> Vec<f32>
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    let t = input(c, name)?
+    bt.to_vec(bt.from_storage(trace_storage(t)?, t.shape)?)
+}
+
+// The input widened to f32, or nothing if the case has no such input.
+priv fn optional(c: TraceCase, name: str) -> Vec<f32>
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    for t in c.inputs { if t.name == name { return values(c, name)? } }
+    []
+}
+
+priv fn row(s: bt.Storage) -> bt.ops.Row { match s { .F32(v) => .F32(v), .F16(v) => .F16(v), .Bf16(v) => .Bf16(v) } }
+
+priv fn attribute(c: TraceCase, name: str) -> view std.json.Value fails { std.NotFound } {
+    if c.attrs.get_view(name) is .Some(v) { return v }
+    fail std.NotFound {}
+}
+
+priv fn number(c: TraceCase, name: str) -> f64 fails { std.NotFound } { attribute(c, name)?.as_f64() ?? fail std.NotFound {} }

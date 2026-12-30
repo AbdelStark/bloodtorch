@@ -9,7 +9,7 @@ Lean, Python, and Blood exchange data through these documents. Each has a `schem
 | [`tolerances.v1`](tolerances.v1.json) | The comparison tolerances of [RFC-0014](../rfcs/RFC-0014-golden-traces-and-differential-testing.md#tolerances) | `fixtures/tolerances.json` |
 | [`bench.v1`](bench.v1.json) | Benchmark results with the machine and settings that produced them | `bench/snapshots/` |
 | [`models.v1`](models.v1.json) | Pinned reference checkpoints with the digest of each file | `fixtures/models.json` |
-| [`pending.v1`](pending.v1.json) | Cases left failing between the two steps of a [semantic change](../rfcs/RFC-0017-ci-gates-isolation-and-site.md#isolation-rules) | `fixtures/pending.json` |
+| [`pending.v1`](pending.v1.json) | Cases that fail until the library [catches up](../rfcs/RFC-0017-ci-gates-isolation-and-site.md#isolation-rules) with their reference | `fixtures/pending.json` |
 
 All reject unknown fields, so every addition is a new version with a new file. Two rules hold beyond what JSON Schema can express: the number of `bits` in a trace tensor equals the product of its `shape`, and `NaN` and `Infinity` are not JSON.
 

@@ -1,0 +1,128 @@
+namespace bt.bench.parity
+
+priv const TOLERANCES: str = r#"{"schema": "bloodtorch.tolerances.v1", "tolerances": [
+  {"id": "T-OP", "quantity": "q", "rule": "absolute", "value": 1e-5, "basis": "b"},
+  {"id": "T-EXACT", "quantity": "q", "rule": "exact", "basis": "b"}]}"#
+
+// silu(0) = 0 twice, and an operation that does not exist. `third` is the last expected value.
+priv fn silu_trace(third: str) -> str {
+    let zero = "00000000"
+    let head = r#"{"schema": "bloodtorch.trace.v1", "producer": {"name": "n", "version": "1", "platform": "p"}, "cases": ["#
+    let x = r#""inputs": [{"name": "x", "dtype": "f32", "shape": [3], "bits": ["00000000", "00000000", "00000000"]}]"#
+    let out = r#""outputs": [{"name": "out", "dtype": "f32", "shape": [3], "bits": ["#
+    "$head{\"op\": \"silu\", \"case\": \"3\", \"attrs\": {}, $x, $out\"$zero\", \"$zero\", \"$third\"]}]}, {\"op\": \"new\", \"case\": \"3\", \"attrs\": {}, $x, $out\"$zero\", \"$zero\", \"$zero\"]}]}]}"
+}
+
+// Writes a fixture tree with one trace file and these pending operations, each with case 3.
+priv fn write_tree(trace: str, pending: [str]) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("fixtures/ops")?
+    std.sys.write_text("fixtures/ops/a.json", trace)?
+    let digest = std.enc.hex_str(std.crypto.sha256(trace))
+    std.sys.write_text("fixtures/manifest.json", "{\"files\": [{\"path\": \"ops/a.json\", \"bytes\": ${trace.len()}, \"sha256\": \"$digest\"}]}")?
+    std.sys.write_text("fixtures/tolerances.json", TOLERANCES)?
+    let entries: Vec<str> = []
+    for op in pending { entries.push("{\"suite\": \"ops\", \"op\": \"$op\", \"case\": \"3\"}") }
+    std.sys.write_text("fixtures/pending.json", "{\"cases\": [${std.text.join(entries, ",")}]}")?
+}
+
+test "the library agrees with every PyTorch and Lean fixture that is not pending" {
+    provide { std.sys.Host, bt.Device.CpuHost } {
+        assert run_suite("fixtures", "ops", .None)?.failed == 0
+        assert run_suite("fixtures", "lean", .None)?.failed == 0
+    }
+}
+
+test "one changed bit in an expected value fails and names the index" {
+    provide { std.sys.MemFs, bt.Device.CpuHost } {
+        write_tree(silu_trace("00000000"), ["new"])?
+        let good = run_suite("fixtures", "ops", .None)?
+        assert good.passed == 1 && good.failed == 0 && good.pending == 1
+        // 0x38000000 is 3.05e-5, one bit away from 0x30000000, which is 4.7e-10.
+        write_tree(silu_trace("30000000"), ["new"])?
+        assert run_suite("fixtures", "ops", .None)?.failed == 0
+        write_tree(silu_trace("38000000"), ["new"])?
+        let bad = run_suite("fixtures", "ops", .None)?
+        assert bad.passed == 0 && bad.failed == 1
+        let text = std.text.join(bad.lines, "\n")
+        assert text.contains("silu/3 out: max error 3.0517578125e-5 at 2, got 0.0 (00000000), want ")
+        assert text.contains("(38000000)") && text.contains("FAIL    silu/3: output out is out of tolerance")
+    }
+}
+
+test "pending cases must fail and exist" {
+    provide { std.sys.MemFs, bt.Device.CpuHost } {
+        write_tree(silu_trace("00000000"), [])?
+        assert run_suite("fixtures", "ops", .None)?.failed == 1
+        write_tree(silu_trace("00000000"), ["new", "silu"])?
+        let passes = run_suite("fixtures", "ops", .None)?
+        assert passes.failed == 1 && passes.lines[1] == "FAIL    silu/3: passes, so remove it from pending.json"
+        write_tree(silu_trace("00000000"), ["new", "old"])?
+        assert run_suite("fixtures", "ops", .None)?.failed == 1
+    }
+}
+
+test "a damaged fixture stops the run before any comparison" {
+    provide { std.sys.MemFs, bt.Device.CpuHost } {
+        write_tree(silu_trace("00000000"), ["new"])?
+        std.sys.write_text("fixtures/ops/a.json", silu_trace("30000000"))?
+        let digest = (try run_suite("fixtures", "ops", .None)).err() ?? fail std.NotFound {}
+        assert digest.path == "ops/a.json" && digest.reason.contains("digest")
+
+        // The digest is right in these, and the document is not.
+        let trace = silu_trace("00000000")
+        for damaged in [
+            trace.replace("trace.v1", "trace.v2"),
+            trace.replace("\"op\": \"new\"", "\"op\": \"new\", \"note\": 1"),
+            trace.replace("\"version\"", "\"note\": 1, \"version\""),
+            trace.replace("\"cases\"", "\"case\""),
+        ] {
+            write_tree(damaged, ["new"])?
+            let schema = (try run_suite("fixtures", "ops", .None)).err() ?? fail std.NotFound {}
+            assert schema.path == "ops/a.json" && schema.reason.contains("trace.v1")
+        }
+        // Three bit patterns for four elements.
+        write_tree(trace.replace("\"shape\": [3]", "\"shape\": [4]"), ["new"])?
+        assert run_suite("fixtures", "ops", .None)?.failed == 1
+    }
+}
+
+test "TST-6: the exit code is 2 if no case ran, and 1 if one failed" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, bt.Device.CpuHost } {
+        write_tree(silu_trace("38000000"), ["new"])?
+        assert compare(["ops"])? == 1
+        assert compare(["ops", "--case", "absent"])? == 2
+        // The only selected case is pending.
+        assert compare(["ops", "--case", "new/3"])? == 2
+        assert compare(["lean"])? == 2
+        write_tree(silu_trace("00000000"), ["new"])?
+        assert compare(["ops", "--case", "3", "--report", "r.txt"])? == 0
+        assert std.sys.Fs.read_text("r.txt")?.ends_with("ops: 1 passed, 0 failed, 1 pending\n")
+        assert compare([])? == 2
+        for wrong in ["all", "ops --case", "ops --only 3"] { assert compare(wrong.split(" "))? == 2 }
+    }
+}
+
+test "NaN equals NaN and infinities must match in sign" {
+    let (nan, inf) = (std.f32.NAN, std.f32.INFINITY)
+    let limit = Tolerance.Absolute(1.0e-5)
+    assert largest_error([nan, inf, -inf], [-nan, inf, -inf], limit).error == 0.0
+    for pair in [(nan, 0.0f32), (0.0, nan), (inf, -inf), (inf, 1.0), (1.0, -inf), (nan, inf)] {
+        let worst = largest_error([1.0, pair.0], [1.0, pair.1], limit)
+        assert worst.error == std.f64.INFINITY && worst.at == 1
+    }
+    assert largest_error([0.0], [-0.0], limit).error == 0.0
+    assert largest_error([0.0], [-0.0], .Exact).error == std.f64.INFINITY
+    assert largest_error([0.0, 3.0, 1.0], [1.0, 1.0, 3.0], limit) == Deviation { error: 2.0, at: 1 }
+    assert largest_error([], [], limit).error == 0.0
+}
+
+test "a bit pattern with the wrong number of digits is refused" {
+    for bits in ["3f80", "3f8000000", "3f80000g", "+3f80000", ""] {
+        let t = TraceTensor { name: "x", dtype: "f32", shape: [1], bits: [bits.clone()] }
+        let refused = try { let _ = trace_storage(t)?; false } catch {
+            std.Malformed { .. } | std.Overflow { .. } => true
+            e => fail e
+        }
+        assert refused
+    }
+}
