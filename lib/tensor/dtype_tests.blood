@@ -1,0 +1,55 @@
+namespace bt
+
+// PyTorch agreement over all patterns is tested in bench/dtype_tests.blood, which can read fixtures.
+
+test "f32_to_bf16 rounds ties to even" {
+    // 1 + 2^-8 is halfway between 0x3f80 and 0x3f81, and 1 + 3 * 2^-8 between 0x3f81 and 0x3f82.
+    assert f32_to_bf16(std.f32.from_bits(0x3f808000)) == 0x3f80
+    assert f32_to_bf16(std.f32.from_bits(0x3f818000)) == 0x3f82
+    assert f32_to_bf16(std.f32.from_bits(0x3f807fff)) == 0x3f80
+    assert f32_to_bf16(std.f32.from_bits(0x3f808001)) == 0x3f81
+    assert f32_to_bf16(std.f32.from_bits(0xbf818000)) == 0xbf82
+}
+
+test "f32_to_bf16 rounds subnormals and carries into the normal range" {
+    assert f32_to_bf16(std.f32.from_bits(0x00000001)) == 0x0000
+    assert f32_to_bf16(std.f32.from_bits(0x80008000)) == 0x8000
+    assert f32_to_bf16(std.f32.from_bits(0x00018000)) == 0x0002
+    assert f32_to_bf16(std.f32.from_bits(0x007fffff)) == 0x0080
+}
+
+test "f32_to_bf16 overflows to infinity from half a step past the largest value" {
+    assert f32_to_bf16(std.f32.from_bits(0x7f7f7fff)) == 0x7f7f
+    assert f32_to_bf16(std.f32.from_bits(0x7f7f8000)) == 0x7f80
+    assert f32_to_bf16(std.f32.from_bits(0xff7fffff)) == 0xff80
+    assert f32_to_bf16(std.f32.from_bits(0x7f800000)) == 0x7f80
+    assert f32_to_bf16(std.f32.from_bits(0x7f800001)) == 0x7fc0
+}
+
+test "NUM-5: half-precision elements read as their exact f32 values" {
+    let halves: Vec<f16> = []
+    let brains: Vec<u16> = []
+    let wide_halves: Vec<f32> = []
+    let wide_brains: Vec<f32> = []
+    for i in 0..65536u64 {
+        let bits = i.to_u16()
+        let half = std.f16.from_bits(bits)
+        // NaN has no value to compare.
+        if half == half { halves.push(half); wide_halves.push(half.to_f32()) }
+        if bits & 0x7fff <= 0x7f80 { brains.push(bits); wide_brains.push(bf16_to_f32(bits)) }
+    }
+    for i in 0..halves.len() { assert wide_halves[i].to_f16().to_bits() == halves[i].to_bits() }
+    for i in 0..brains.len() { assert f32_to_bf16(wide_brains[i]) == brains[i] }
+
+    let n = halves.len()
+    let narrow: Storage = .F16(move halves)
+    let wide: Storage = .F32(move wide_halves)
+    assert storage_dtype(narrow) == .F16 && storage_dtype(wide) == .F32
+    assert storage_len(narrow) == n && storage_len(wide) == n
+    for i in 0..n { assert storage_at(narrow, i).to_bits() == storage_at(wide, i).to_bits() }
+    let m = brains.len()
+    let narrow: Storage = .Bf16(move brains)
+    let wide: Storage = .F32(move wide_brains)
+    assert storage_dtype(narrow) == .Bf16 && storage_len(narrow) == m
+    for i in 0..m { assert storage_at(narrow, i).to_bits() == storage_at(wide, i).to_bits() }
+}

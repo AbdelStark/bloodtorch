@@ -6,7 +6,7 @@ Supported API is every `pub` item in namespace `bt` and its children, except `bt
 
 | Area | Items | Source |
 |---|---|---|
-| Tensor | `Tensor`, `TensorView`, `AsView`, `DType`, `Layout`, `Storage`, constructors, shape operations | [RFC-0003](../rfcs/RFC-0003-tensor-dtype-and-views.md) |
+| Tensor | `Tensor`, `TensorView`, `AsView`, `DType`, `Layout`, `Storage`, `bf16` conversions, constructors, shape operations | [RFC-0003](../rfcs/RFC-0003-tensor-dtype-and-views.md) |
 | Arithmetic | `add`, `sub`, `mul`, `matmul`, `sum`, `mean` | [RFC-0007](../rfcs/RFC-0007-module-protocol.md) |
 | Services | `Device`, `Autograd`, `Rng`, `HubIO`, `Probe` and their core layers | [RFC-0005](../rfcs/RFC-0005-services-as-effects.md) |
 | Autograd | `requires_grad`, `backward`, `Grads` | [RFC-0006](../rfcs/RFC-0006-autograd-tape.md) |

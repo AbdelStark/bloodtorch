@@ -1,4 +1,0 @@
-namespace bt.bench
-
-// Placeholder until the package has code; keeps every member under `blood test`.
-test "bench package builds" { assert true }
