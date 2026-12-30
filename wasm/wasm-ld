@@ -1,10 +1,48 @@
 #!/bin/sh
-real=${BLOOD_WASM_LD_REAL:-}
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+self=$here/wasm-ld
+
+usable() {
+  [ -n "$1" ] && [ -x "$1" ] || return 1
+  dir=$(CDPATH= cd -- "$(dirname "$1")" && pwd) || return 1
+  [ "$dir/$(basename "$1")" != "$self" ]
+}
+
+resolve() {
+  name=$1
+  case $name in
+    */*)
+      usable "$name" && printf '%s\n' "$name" && return 0
+      ;;
+    *)
+      old=$IFS
+      IFS=:
+      for dir in $PATH; do
+        [ -n "$dir" ] || continue
+        [ "$dir" = "." ] && continue
+        if usable "$dir/$name"; then
+          IFS=$old
+          printf '%s\n' "$dir/$name"
+          return 0
+        fi
+      done
+      IFS=$old
+      ;;
+  esac
+  return 1
+}
+
+real=
+if [ -n "${BLOOD_WASM_LD_REAL:-}" ]; then
+  real=$(resolve "$BLOOD_WASM_LD_REAL") || real=
+fi
+if [ -z "$real" ] && usable /opt/homebrew/bin/wasm-ld; then
+  real=/opt/homebrew/bin/wasm-ld
+fi
 if [ -z "$real" ]; then
-  if [ -x /opt/homebrew/bin/wasm-ld ]; then
-    real=/opt/homebrew/bin/wasm-ld
-  else
-    real=$(command -v wasm-ld)
-  fi
+  real=$(resolve wasm-ld) || {
+    echo "wasm-ld: real linker not found" >&2
+    exit 1
+  }
 fi
 exec "$real" --allow-undefined "$@"

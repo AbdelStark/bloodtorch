@@ -59,7 +59,7 @@ function buildEnv() {
   if (!env.BLOOD_WASM_LD_REAL && fs.existsSync(homebrewLd)) env.BLOOD_WASM_LD_REAL = homebrewLd;
   env.BLOOD_WASM_LD = path.join(WASM_DIR, "wasm-ld");
   const extras = [];
-  if (env.BLOOD_CC) extras.push(path.dirname(env.BLOOD_CC));
+  if (env.BLOOD_CC && env.BLOOD_CC.includes(path.sep)) extras.push(path.dirname(env.BLOOD_CC));
   extras.push(path.join(os.homedir(), ".blood", "bin"));
   env.PATH = [...extras, env.PATH ?? ""].join(path.delimiter);
   return env;
