@@ -28,6 +28,10 @@ namespace bt.hub
     UnsafePath { path: str }
     /// A checkpoint tensor does not have the shape the module expects.
     ShapeMismatch { tensor: str, want: Vec<u64>, got: Vec<u64> }
+    /// The configuration is missing a field, has the wrong type, or is not valid JSON.
+    BadConfig { field: str, detail: str }
+    /// A known configuration field has a value this loader does not support.
+    UnsupportedConfig { field: str, value: str }
 }
 
 /// Stable code of `e`, of the form `load.<variant>`.
@@ -46,6 +50,8 @@ pub fn LoadError.code(e: LoadError) -> str {
         .BadIndex { .. } => "load.bad_index"
         .UnsafePath { .. } => "load.unsafe_path"
         .ShapeMismatch { .. } => "load.shape_mismatch"
+        .BadConfig { .. } => "load.bad_config"
+        .UnsupportedConfig { .. } => "load.unsupported_config"
     }
 }
 
@@ -78,5 +84,9 @@ pub fn LoadError.message(e: LoadError) -> str {
             "${bt.escape_name(path)} is not a bare shard file name.\n  Use a file name with no directory separators."
         .ShapeMismatch { tensor, want, got } =>
             "${bt.escape_name(tensor)} has shape ${got}, expected ${want}.\n  Pass a checkpoint whose tensor shapes match the module."
+        .BadConfig { field, detail } =>
+            "Configuration field ${bt.escape_name(field)} is invalid: ${bt.escape_name(detail)}.\n  Pass a config.json and generation_config.json that match the supported Llama and Qwen2 fields."
+        .UnsupportedConfig { field, value } =>
+            "Configuration field ${bt.escape_name(field)} has unsupported value ${bt.escape_name(value)}.\n  Use a Llama or Qwen2 checkpoint whose configuration this loader supports."
     }
 }

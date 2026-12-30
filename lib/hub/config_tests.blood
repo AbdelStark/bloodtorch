@@ -1,0 +1,282 @@
+namespace bt.hub
+
+priv fn smollm2_config() -> str {
+    r#"{
+  "architectures": [
+    "LlamaForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "hidden_act": "silu",
+  "hidden_size": 576,
+  "initializer_range": 0.041666666666666664,
+  "intermediate_size": 1536,
+  "is_llama_config": true,
+  "max_position_embeddings": 8192,
+  "mlp_bias": false,
+  "model_type": "llama",
+  "num_attention_heads": 9,
+  "num_hidden_layers": 30,
+  "num_key_value_heads": 3,
+  "pad_token_id": 2,
+  "pretraining_tp": 1,
+  "rms_norm_eps": 1e-05,
+  "rope_interleaved": false,
+  "rope_scaling": null,
+  "rope_theta": 100000,
+  "tie_word_embeddings": true,
+  "torch_dtype": "bfloat16",
+  "transformers_version": "4.42.3",
+  "transformers.js_config": {
+    "kv_cache_dtype": {
+      "q4f16": "float16",
+      "fp16": "float16"
+    }
+  },
+  "use_cache": true,
+  "vocab_size": 49152
+}
+"#
+}
+
+priv fn smollm2_generation() -> str {
+    r#"{
+  "_from_model_config": true,
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "pad_token_id": 2,
+  "transformers_version": "4.42.3"
+}
+"#
+}
+
+priv fn qwen_config() -> str {
+    r#"{
+  "architectures": [
+    "Qwen2ForCausalLM"
+  ],
+  "attention_dropout": 0.0,
+  "bos_token_id": 151643,
+  "eos_token_id": 151645,
+  "hidden_act": "silu",
+  "hidden_size": 896,
+  "initializer_range": 0.02,
+  "intermediate_size": 4864,
+  "max_position_embeddings": 32768,
+  "max_window_layers": 21,
+  "model_type": "qwen2",
+  "num_attention_heads": 14,
+  "num_hidden_layers": 24,
+  "num_key_value_heads": 2,
+  "rms_norm_eps": 1e-06,
+  "rope_theta": 1000000.0,
+  "sliding_window": 32768,
+  "tie_word_embeddings": true,
+  "torch_dtype": "bfloat16",
+  "transformers_version": "4.43.1",
+  "use_cache": true,
+  "use_sliding_window": false,
+  "vocab_size": 151936
+}
+"#
+}
+
+priv fn qwen_generation() -> str {
+    r#"{
+  "bos_token_id": 151643,
+  "pad_token_id": 151643,
+  "do_sample": true,
+  "eos_token_id": [
+    151645,
+    151643
+  ],
+  "repetition_penalty": 1.1,
+  "temperature": 0.7,
+  "top_p": 0.8,
+  "top_k": 20,
+  "transformers_version": "4.37.0"
+}
+"#
+}
+
+priv fn llama_min() -> str {
+    r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2}"#
+}
+
+priv fn qwen_min() -> str {
+    r#"{"model_type":"qwen2","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2}"#
+}
+
+priv fn cfg_err(config: str, generation: Option<str>) -> Option<LoadError> {
+    (try { parse_config(config, generation)? }).err()
+}
+
+test "both reference configurations parse to recorded values" {
+    let smol = parse_config(smollm2_config(), .Some(smollm2_generation()))?
+    assert smol.arch == .Llama
+    assert smol.vocab_size == 49152
+    assert smol.hidden_size == 576
+    assert smol.intermediate_size == 1536
+    assert smol.num_layers == 30
+    assert smol.num_heads == 9
+    assert smol.num_kv_heads == 3
+    assert smol.head_dim == 64
+    assert smol.max_positions == 8192
+    assert smol.rms_norm_eps == 1e-05
+    assert smol.rope_theta == 100000.0
+    assert smol.tie_word_embeddings
+    assert !smol.qkv_bias
+    assert !smol.o_bias
+    assert !smol.mlp_bias
+    assert smol.eos_token_ids == [2]
+
+    let qwen = parse_config(qwen_config(), .Some(qwen_generation()))?
+    assert qwen.arch == .Qwen2
+    assert qwen.vocab_size == 151936
+    assert qwen.hidden_size == 896
+    assert qwen.intermediate_size == 4864
+    assert qwen.num_layers == 24
+    assert qwen.num_heads == 14
+    assert qwen.num_kv_heads == 2
+    assert qwen.head_dim == 64
+    assert qwen.max_positions == 32768
+    assert qwen.rms_norm_eps == 1e-06
+    assert qwen.rope_theta == 1000000.0
+    assert qwen.tie_word_embeddings
+    assert qwen.qkv_bias
+    assert !qwen.o_bias
+    assert !qwen.mlp_bias
+    assert qwen.eos_token_ids == [151645, 151643]
+}
+
+test "model_type must be llama or qwen2" {
+    let err = cfg_err(r#"{"model_type":"mistral","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2}"#, .None)
+    assert err == .Some(.UnsupportedConfig { field: "model_type", value: "mistral" })
+}
+
+test "num_key_value_heads defaults to num_attention_heads" {
+    let cfg = parse_config(llama_min(), .None)?
+    assert cfg.num_kv_heads == 2
+}
+
+test "num_key_value_heads must divide num_attention_heads" {
+    let err = cfg_err(r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":4,"num_key_value_heads":3,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2}"#, .None)
+    assert err is .Some(.BadConfig { field, detail: _ }) && field == "num_key_value_heads"
+}
+
+test "head_dim defaults to hidden_size divided by num_attention_heads" {
+    let cfg = parse_config(llama_min(), .None)?
+    assert cfg.head_dim == 4
+}
+
+test "head_dim default must be exact" {
+    let err = cfg_err(r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":3,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2}"#, .None)
+    assert err is .Some(.BadConfig { field, detail: _ }) && field == "head_dim"
+}
+
+test "head_dim must be even" {
+    let err = cfg_err(r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"head_dim":3,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2}"#, .None)
+    assert err is .Some(.BadConfig { field, detail: _ }) && field == "head_dim"
+}
+
+test "hidden_act must be silu" {
+    let err = cfg_err(r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"gelu","eos_token_id":2}"#, .None)
+    assert err == .Some(.UnsupportedConfig { field: "hidden_act", value: "gelu" })
+}
+
+test "rope_theta is read from the top level" {
+    let cfg = parse_config(r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2,"rope_theta":50000}"#, .None)?
+    assert cfg.rope_theta == 50000.0
+}
+
+test "rope_theta is read from rope_parameters" {
+    let cfg = parse_config(r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2,"rope_parameters":{"rope_theta":25000,"rope_type":"default"}}"#, .None)?
+    assert cfg.rope_theta == 25000.0
+}
+
+test "rope_theta defaults to 10000" {
+    let cfg = parse_config(llama_min(), .None)?
+    assert cfg.rope_theta == 10000.0
+}
+
+test "rope_scaling set is unsupported" {
+    let err = cfg_err(r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2,"rope_scaling":{"rope_type":"linear","factor":2.0}}"#, .None)
+    assert err is .Some(.UnsupportedConfig { field, value: _ }) && field == "rope_scaling"
+}
+
+test "rope_parameters.rope_type must be null or default" {
+    let err = cfg_err(r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2,"rope_parameters":{"rope_type":"yarn"}}"#, .None)
+    assert err == .Some(.UnsupportedConfig { field: "rope_parameters.rope_type", value: "yarn" })
+}
+
+test "use_sliding_window true is unsupported" {
+    let err = cfg_err(r#"{"model_type":"qwen2","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2,"use_sliding_window":true,"sliding_window":16}"#, .None)
+    assert err == .Some(.UnsupportedConfig { field: "use_sliding_window", value: "true" })
+}
+
+test "sliding_window is ignored when use_sliding_window is false" {
+    let cfg = parse_config(r#"{"model_type":"qwen2","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2,"use_sliding_window":false,"sliding_window":16}"#, .None)?
+    assert cfg.arch == .Qwen2
+}
+
+test "Llama attention_bias applies to query, key, value, and output" {
+    let cfg = parse_config(r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2,"attention_bias":true}"#, .None)?
+    assert cfg.qkv_bias
+    assert cfg.o_bias
+}
+
+test "Llama attention_bias defaults to false" {
+    let cfg = parse_config(llama_min(), .None)?
+    assert !cfg.qkv_bias
+    assert !cfg.o_bias
+}
+
+test "Qwen2 gets query, key, and value bias although its file does not say so" {
+    let cfg = parse_config(qwen_config(), .Some(qwen_generation()))?
+    assert cfg.qkv_bias
+    assert !cfg.o_bias
+    let silent = parse_config(qwen_min(), .None)?
+    assert silent.qkv_bias
+    assert !silent.o_bias
+}
+
+test "mlp_bias is Llama only and defaults to false" {
+    let off = parse_config(llama_min(), .None)?
+    assert !off.mlp_bias
+    let on = parse_config(r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,"num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,"hidden_act":"silu","eos_token_id":2,"mlp_bias":true}"#, .None)?
+    assert on.mlp_bias
+}
+
+test "tie_word_embeddings defaults to false" {
+    let cfg = parse_config(llama_min(), .None)?
+    assert !cfg.tie_word_embeddings
+}
+
+test "eos_token_id may be an integer or a list" {
+    let one = parse_config(llama_min(), .None)?
+    assert one.eos_token_ids == [2]
+    let many = parse_config(llama_min(), .Some(r#"{"eos_token_id":[2,3]}"#))?
+    assert many.eos_token_ids == [2, 3]
+}
+
+test "eos_token_id comes from generation_config.json first" {
+    let cfg = parse_config(llama_min(), .Some(r#"{"eos_token_id":7}"#))?
+    assert cfg.eos_token_ids == [7]
+}
+
+test "trailing bytes after the configuration object are rejected" {
+    let text = llama_min()
+    text.push(" trailing")
+    let err = cfg_err(text, .None)
+    assert err is .Some(.BadConfig { field, detail: _ }) && field == "json"
+}
+
+test "a configuration file above 1 MB is rejected before parsing" {
+    let fill: u8 = 'x'
+    let bytes = Vec.filled(1000001, fill)
+    let text = std.text.from_utf8(bytes)?
+    let err = cfg_err(text, .None)
+    assert err is .Some(.BadConfig { field, detail }) && field == "config.json" && detail == "configuration file exceeds 1 MB"
+}

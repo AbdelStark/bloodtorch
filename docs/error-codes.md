@@ -153,3 +153,15 @@ Remedy: use a file name with no directory separators.
 A checkpoint tensor does not have the shape the module expects.
 
 Remedy: pass a checkpoint whose tensor shapes match the module.
+
+## load.bad_config
+
+The configuration is missing a field, has the wrong type, or is not valid JSON.
+
+Remedy: pass a `config.json` and `generation_config.json` that match the supported Llama and Qwen2 fields.
+
+## load.unsupported_config
+
+A known configuration field has a value this loader does not support.
+
+Remedy: use a Llama or Qwen2 checkpoint whose configuration this loader supports.
