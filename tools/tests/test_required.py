@@ -29,7 +29,7 @@ class Required(unittest.TestCase):
         partial = needs()
         del partial["spec"]
         self.assertEqual(len(failures("push", partial)), 1)
-        self.assertEqual(len(failures("push", needs() | {"parity": {"result": "success"}})), 1)
+        self.assertEqual(len(failures("push", needs() | {"model": {"result": "success"}})), 1)
         self.assertFalse(ACTIVE & NOT_YET_ACTIVE.keys())
 
 

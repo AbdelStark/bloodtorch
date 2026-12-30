@@ -71,6 +71,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, and `uv run python generate.py ops --check` |
 | `wasm` | Linux x86-64 | `node wasm/test/parity.mjs` |
+| `parity` | Linux x86-64, macOS arm64 | `blood run --release bt.bench.parity.main -- ops` and `blood run --release bt.bench.parity.main -- lean` |
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 
