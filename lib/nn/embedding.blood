@@ -1,0 +1,89 @@
+// Lookup of rows by integer id. See RFC-0007.
+namespace bt.nn
+
+/// `weight: [num_embeddings, embedding_dim]`.
+pub struct Embedding {
+    /// Row `i` is the vector of token `i`.
+    pub weight: bt.Tensor
+}
+
+/// A table of zeros. PyTorch: `nn.Embedding(num_embeddings, embedding_dim)`.
+///
+/// `Embedding.new(4, 2)?` has a 4 by 2 weight.
+pub fn Embedding.new(num_embeddings: u64, embedding_dim: u64) -> Embedding fails { bt.TensorError } {
+    Embedding { weight: bt.zeros([num_embeddings, embedding_dim])? }
+}
+
+/// The rows of `weight` that `ids` names, in that order. Records when autograd is enabled.
+/// PyTorch: `layer(ids)`.
+///
+/// The result has shape `[ids.len(), embedding_dim]`. An id outside `0 .. num_embeddings` fails with
+/// `DimOutOfRange`.
+pub fn Embedding.forward(m: Embedding, ids: [u32]) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let w = m.weight.as_view()
+    let shape = bt.shape(w)
+    if shape.len() != 2 { fail .RankMismatch { op: "embedding", want: 2, got: shape.len() } }
+    let (n, d) = (shape[0], shape[1])
+    for id in ids {
+        if id.to_u64() >= n { fail .DimOutOfRange { op: "embedding", dim: id.to_i64(), rank: n } }
+    }
+    let out_shape = [ids.len(), d]
+    let out = bt.kernel_buffer("embedding", out_shape)?
+    let rows = bt.to_vec(w)
+    for i in 0..ids.len() {
+        let start = ids[i].to_u64() * d
+        for j in 0..d { out[i * d + j] = rows[start + j] }
+    }
+    let node: Option<bt.autograd.NodeId> = .None
+    if bt.Autograd.enabled() {
+        let recorded = bt.tape_input(w)
+        if recorded.is_some() {
+            node = bt.Autograd.record(
+                .Embedding { w: recorded, ids: ids.to_vec(), w_shape: shape },
+                out_shape,
+            )
+        }
+    }
+    bt.tape_output("embedding", move out, out_shape, bt.dtype(w), node)?
+}
+
+/// Writes the row of `id` into `out`. Allocates nothing and never records.
+///
+/// `out` holds `embedding_dim` elements. A caller that breaks that size, that passes a weight that is
+/// not a matrix, or that passes an id outside the table, traps.
+pub fn Embedding.forward_into(m: Embedding, id: u32, mut out: [f32]) -> () {
+    let weight = m.weight.as_view()
+    assert bt.kernel_rank(weight) == 2
+    let (n, d) = (bt.kernel_size(weight, 0), bt.kernel_size(weight, 1))
+    assert id.to_u64() < n && out.len() == d
+    copy_embedding_row(bt.kernel_row(weight), id.to_u64(), d, mut out)
+}
+
+impl Module for Embedding {
+    fn named_parameters(m: Embedding, prefix: str, mut out: Vec<ParamSpec>) -> () {
+        out.push(ParamSpec { name: "${prefix}weight", shape: bt.shape(m.weight) })
+    }
+
+    fn assign(mut m: Embedding, name: str, move t: bt.Tensor) -> () fails { ParamError } {
+        if name != "weight" { fail .UnknownName { name: name.clone() } }
+        m.weight = keep_embedding(name, bt.shape(m.weight), move t)?
+    }
+}
+
+priv fn keep_embedding(name: str, want: Vec<u64>, move t: bt.Tensor) -> bt.Tensor fails { ParamError } {
+    let got = bt.shape(t)
+    if got != want { fail .ShapeMismatch { name: name.clone(), want: want.clone(), got } }
+    t
+}
+
+priv fn copy_embedding_row(row: bt.ops.Row, id: u64, d: u64, mut out: [f32]) -> () {
+    let start = id * d
+    match row {
+        .F32(x) => { for j in 0..d { out[j] = x[start + j] } }
+        .F16(x) => { for j in 0..d { out[j] = x[start + j].to_f32() } }
+        .Bf16(x) => { for j in 0..d { out[j] = bt.bf16_to_f32(x[start + j]) } }
+    }
+}

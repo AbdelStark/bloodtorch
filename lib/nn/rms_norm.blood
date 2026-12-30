@@ -1,0 +1,79 @@
+// Root-mean-square normalization over the last dimension. See RFC-0007.
+namespace bt.nn
+
+/// `weight: [dim]`.
+pub struct RMSNorm {
+    /// Scale of each feature.
+    pub weight: bt.Tensor
+    /// Added under the square root.
+    pub eps: f32
+}
+
+/// A scale of zeros. PyTorch: `nn.RMSNorm(dim, eps=eps)`.
+///
+/// `RMSNorm.new(4, 1.0e-5)?` has a weight of length 4.
+pub fn RMSNorm.new(dim: u64, eps: f32) -> RMSNorm fails { bt.TensorError } {
+    RMSNorm { weight: bt.zeros([dim])?, eps }
+}
+
+/// RMS normalization of each last-dimension row, scaled by `weight`. Records when autograd is enabled.
+/// PyTorch: `layer(x)`.
+///
+/// `x` has shape `[.., dim]` and the result the same shape.
+pub fn RMSNorm.forward<A: bt.AsView>(m: RMSNorm, x: A) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let input = x.as_view()
+    let w = m.weight.as_view()
+    let (shape, wshape) = (bt.shape(input), bt.shape(w))
+    if wshape.len() != 1 { fail .RankMismatch { op: "rms_norm", want: 1, got: wshape.len() } }
+    if shape.len() == 0 { fail .RankMismatch { op: "rms_norm", want: 1, got: 0 } }
+    let d = wshape[0]
+    if d == 0 || shape[shape.len() - 1] != d { fail .ShapeMismatch { op: "rms_norm", lhs: shape, rhs: wshape } }
+    let out = bt.kernel_buffer("rms_norm", shape)?
+    if !out.is_empty() {
+        bt.ops.rms_norm(bt.to_vec(input), bt.kernel_row(w), m.eps, mut out, d)
+    }
+    let dtype = bt.promote_types(bt.dtype(input), bt.dtype(w))
+    let node: Option<bt.autograd.NodeId> = .None
+    if bt.Autograd.enabled() {
+        let (a, recorded) = (bt.tape_input(input), bt.tape_input(w))
+        if a.is_some() || recorded.is_some() {
+            node = bt.Autograd.record(
+                .RmsNorm { a, w: recorded, a_val: bt.tape_copy(input), w_val: bt.tape_copy(w), eps: m.eps },
+                shape,
+            )
+        }
+    }
+    bt.tape_output("rms_norm", move out, shape, dtype, node)?
+}
+
+/// Writes the RMS-normalized rows of `x` into `out`. Allocates nothing and never records.
+///
+/// `x` is row-major with `dim` columns. A caller that breaks that size, or that passes a weight that
+/// is not `[dim]`, traps.
+pub fn RMSNorm.forward_into(m: RMSNorm, x: [f32], mut out: [f32]) -> () {
+    let weight = m.weight.as_view()
+    assert bt.kernel_rank(weight) == 1
+    let d = bt.kernel_size(weight, 0)
+    assert d > 0 && x.len() % d == 0 && out.len() == x.len()
+    if !x.is_empty() { bt.ops.rms_norm(x, bt.kernel_row(weight), m.eps, mut out, d) }
+}
+
+impl Module for RMSNorm {
+    fn named_parameters(m: RMSNorm, prefix: str, mut out: Vec<ParamSpec>) -> () {
+        out.push(ParamSpec { name: "${prefix}weight", shape: bt.shape(m.weight) })
+    }
+
+    fn assign(mut m: RMSNorm, name: str, move t: bt.Tensor) -> () fails { ParamError } {
+        if name != "weight" { fail .UnknownName { name: name.clone() } }
+        m.weight = keep_rms(name, bt.shape(m.weight), move t)?
+    }
+}
+
+priv fn keep_rms(name: str, want: Vec<u64>, move t: bt.Tensor) -> bt.Tensor fails { ParamError } {
+    let got = bt.shape(t)
+    if got != want { fail .ShapeMismatch { name: name.clone(), want: want.clone(), got } }
+    t
+}
