@@ -6,6 +6,7 @@ Lean, Python, and Blood exchange data through these documents. Each has a `schem
 |---|---|---|
 | [`trace.v1`](trace.v1.json) | Inputs and outputs of operations as exact bit patterns | `fixtures/**/*.json` from generators, and `--trace` output |
 | [`tokenizer.v1`](tokenizer.v1.json) | Tokenizer suite texts and expected ids | `fixtures/tokenizer/` |
+| [`llm.v1`](llm.v1.json) | Checkpoint prompts, greedy ids, logit gaps, and hidden-state sidecar | `fixtures/llm/suite.json` |
 | [`fixtures.v1`](fixtures.v1.json) | Size, digest, producer, and command of each generated fixture | `fixtures/manifest.json` |
 | [`tolerances.v1`](tolerances.v1.json) | The comparison tolerances of [RFC-0014](../rfcs/RFC-0014-golden-traces-and-differential-testing.md#tolerances) | `fixtures/tolerances.json` |
 | [`bench.v1`](bench.v1.json) | Benchmark results with the machine and settings that produced them | `bench/snapshots/` |

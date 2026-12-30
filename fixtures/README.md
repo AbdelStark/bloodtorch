@@ -25,6 +25,7 @@ CI caches downloaded weights under `.cache/models`. The cache key is the digest 
 | [`grads/`](grads/) | PyTorch gradients of those operations |
 | [`tiny/`](tiny/) | PyTorch traces of two-layer random models |
 | [`tokenizer/`](tokenizer/) | Text suite and expected ids for both checkpoints |
+| [`llm/`](llm/) | Checkpoint prompts, greedy ids, gaps, hidden states, and logits |
 | [`lean/`](lean/) | Traces emitted by the Lean specification |
 | [`manifest.json`](manifest.json) | Size and digest of every generated file |
 | [`tolerances.json`](tolerances.json) | Comparison tolerances |
@@ -33,5 +34,9 @@ CI caches downloaded weights under `.cache/models`. The cache key is the digest 
 [`tokenizer/suite.json`](tokenizer/suite.json) holds at least 400 strings. The categories are 20 scripts (`latin`, `greek`, `cyrillic`, `arabic`, `hebrew`, `devanagari`, `bengali`, `gurmukhi`, `gujarati`, `tamil`, `telugu`, `kannada`, `malayalam`, `thai`, `hangul`, `hiragana`, `katakana`, `han`, `georgian`, `armenian`), five programming languages (`python`, `javascript`, `rust`, `c`, `go`), emoji with joiners, combining marks, mixed newlines, long digit runs, leading and trailing spaces, embedded added tokens, and rendered chat conversations. Goldens are the ids from `tokenizers` 0.23.3. Chat texts are the strings `transformers` 5.27.1 `apply_chat_template` returns. The suite records Unicode 18.0.0. Equality is exact.
 
 Regenerate with `uv run --directory tools python generate.py tokenizer`. Check with the same command and `--check`.
+
+[`llm/suite.json`](llm/suite.json) holds eight chat-rendered prompts per checkpoint: English, code, Chinese, French, arithmetic, a list, a system message, and a 512-token context. The texts are fixed before the model runs. Each prompt stores the rendered text, the input ids, the greedy ids, the smallest top-two logit gap, and whether that gap admits the prompt. A prompt is admitted only when the gap is at least 0.01. A prompt that misses the gap stays in the file and is not replaced. Generation is CPU, `float32`, eager attention, `do_sample=False`, `repetition_penalty=1.0`, and `max_new_tokens=64`. An end-of-sequence id stops generation and is not stored. Hidden states and logits for the system prompt of each checkpoint live in the matching `.safetensors` file, at every RFC-0011 probe point.
+
+Regenerate with `uv run --directory tools python generate.py llm`. Check with the same command and `--check`.
 
 Validate the tree with `uv run --directory tools python fixtures.py`.

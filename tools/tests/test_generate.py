@@ -9,6 +9,7 @@ import numpy as np
 import torch
 
 import generate
+import llm_suite
 import tokenizer_suite
 from fixtures import ROOT, load
 
@@ -112,6 +113,22 @@ class Generate(unittest.TestCase):
             if path.stem not in {"layer_norm", "rope", "scaled_dot_product_attention"}:
                 dtypes = {t["dtype"] for c in cases for t in c["inputs"]}
                 self.assertEqual(dtypes, {"f32", "f16", "bf16"}, path.name)
+
+    def test_llm_suite_records_eight_prompts_and_admission_gaps(self):
+        document = load(FIXTURES / "llm/suite.json")
+        self.assertEqual(llm_suite.problems_in(document, FIXTURES / "llm"), [])
+        self.assertEqual(document["settings"]["do_sample"], False)
+        self.assertEqual(document["settings"]["repetition_penalty"], 1.0)
+        self.assertEqual(document["settings"]["max_new_tokens"], 64)
+        self.assertEqual(document["min_gap"], 0.01)
+        for model in document["models"]:
+            self.assertEqual([prompt["category"] for prompt in model["prompts"]], list(llm_suite.CATEGORIES))
+            admitted = [prompt for prompt in model["prompts"] if prompt["admitted"]]
+            self.assertTrue(admitted)
+            for prompt in admitted:
+                self.assertGreaterEqual(prompt["gap"], 0.01, prompt["case"])
+            context = next(prompt for prompt in model["prompts"] if prompt["category"] == "context")
+            self.assertEqual(len(context["input_ids"]), 512)
 
     def test_tiny_models_cover_bias_tie_and_kv_heads(self):
         path = FIXTURES / "tiny/model.json"

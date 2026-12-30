@@ -17,6 +17,7 @@ from transformers import LlamaConfig, LlamaForCausalLM, Qwen2Config, Qwen2ForCau
 from transformers.models.llama.modeling_llama import LlamaRotaryEmbedding, apply_rotary_pos_emb
 
 import compare_traces
+import llm_suite
 import tokenizer_suite
 from fixtures import ROOT, check_document, load, record
 from trace_format import decode, encode
@@ -789,6 +790,8 @@ def check(suite: str, fixtures: Path) -> list[str]:
     """Differences between the committed traces of a suite and newly generated ones."""
     if suite == "tokenizer":
         return tokenizer_suite.check(fixtures)
+    if suite == "llm":
+        return llm_suite.check(fixtures)
     old = fixtures / suite
     committed = sorted(old.glob("*.json"))
     if suite == "grads" and committed and any(load(path)["producer"] != PRODUCER for path in committed):
@@ -819,7 +822,7 @@ def check(suite: str, fixtures: Path) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=[*SUITES, "tokenizer"])
+    parser.add_argument("suite", choices=[*SUITES, "tokenizer", "llm"])
     parser.add_argument("--check", action="store_true", help="compare with the committed files, and write nothing")
     parser.add_argument("--fixtures", type=Path, default=ROOT / "fixtures")
     args = parser.parse_args()
@@ -837,6 +840,13 @@ def main() -> int:
             problems += tokenizer_suite.problems_in(load(args.fixtures / "tokenizer" / tokenizer_suite.SUITE))
             if not problems:
                 record(args.fixtures, "tokenizer", "tokenizers 0.23.3", command)
+        elif args.suite == "llm":
+            llm_suite.write(args.fixtures / "llm")
+            problems += llm_suite.problems_in(
+                load(args.fixtures / "llm" / llm_suite.SUITE), args.fixtures / "llm"
+            )
+            if not problems:
+                record(args.fixtures, "llm", "transformers 5.27.1", command)
         else:
             write(args.suite, args.fixtures / args.suite)
             record(args.fixtures, args.suite, f"torch {PRODUCER['version']}", command)

@@ -74,6 +74,47 @@ VALID = {
             }
         ],
     },
+    "llm": {
+        "schema": "bloodtorch.llm.v1",
+        "producer": {"name": "transformers", "version": "5.27.1", "platform": "linux-x86_64"},
+        "settings": {
+            "do_sample": False,
+            "repetition_penalty": 1.0,
+            "max_new_tokens": 64,
+            "attn_implementation": "eager",
+            "dtype": "float32",
+        },
+        "min_gap": 0.01,
+        "models": [
+            {
+                "model": model,
+                "hidden_case": "system",
+                "tensors": f"{model}.safetensors",
+                "prompts": [
+                    {
+                        "case": category,
+                        "category": category,
+                        "text": "a",
+                        "input_ids": [1],
+                        "output_ids": [2],
+                        "gap": 0.5,
+                        "admitted": True,
+                    }
+                    for category in (
+                        "english",
+                        "code",
+                        "chinese",
+                        "french",
+                        "arithmetic",
+                        "list",
+                        "system",
+                        "context",
+                    )
+                ],
+            }
+            for model in ("smollm2-135m-instruct", "qwen2.5-0.5b-instruct")
+        ],
+    },
     "tokenizer": {
         "schema": "bloodtorch.tokenizer.v1",
         "producer": {"name": "tokenizers", "version": "0.23.3", "platform": "linux-x86_64"},

@@ -53,7 +53,7 @@ jobs:
 
   policy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,13 +62,6 @@ jobs:
         with:
           version: 0.14.0
       - uses: ./.github/actions/setup-blood
-      - run: uv run --locked --directory tools python -m unittest discover tests
-      - run: python3 tools/ci/policy.py
-      - run: uv run --locked --directory tools python fixtures.py
-      - run: uv run --locked --directory tools python generate.py ops --check
-      - run: uv run --locked --directory tools python generate.py grads --check
-      - run: uv run --locked --directory tools python generate.py tiny --check
-      - run: uv run --locked --directory tools python generate.py tokenizer --check
       - id: models
         run: |
           mkdir -p .cache/models
@@ -77,6 +70,14 @@ jobs:
         with:
           path: .cache/models
           key: ${{ steps.models.outputs.key }}
+      - run: uv run --locked --directory tools python -m unittest discover tests
+      - run: python3 tools/ci/policy.py
+      - run: uv run --locked --directory tools python fixtures.py
+      - run: uv run --locked --directory tools python generate.py ops --check
+      - run: uv run --locked --directory tools python generate.py grads --check
+      - run: uv run --locked --directory tools python generate.py tiny --check
+      - run: uv run --locked --directory tools python generate.py tokenizer --check
+      - run: uv run --locked --directory tools python generate.py llm --check
 
   spec:
     runs-on: ubuntu-24.04
