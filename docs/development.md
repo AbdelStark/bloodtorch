@@ -37,3 +37,13 @@ Run from the repository root:
 | `bench` | `bloodtorch_bench` | `bt.bench` | As `host`, plus standard streams |
 
 Code that needs unsafe access or a host service does not compile in `lib`: `blood check` reports `service_wiring`. Move the code to `host` or `wasm`, or ask for a service with `needs`. Do not add a capability to `lib/package.blood` ([RFC-0002](rfcs/RFC-0002-repository-and-package-boundaries.md)).
+
+## Gates
+
+Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](rfcs/RFC-0017-ci-gates-isolation-and-site.md#gates) defines the full set; a gate is listed here once it exists.
+
+| Gate | Runners | Local equivalent |
+|---|---|---|
+| `core` | Linux x86-64, macOS arm64 | `blood check && blood lint && blood test --release` |
+
+CI installs the toolchain through `.github/actions/setup-blood`, which accepts only the archives listed in its `SHA256SUMS`. A pin change updates that file. Tests run without a network connection. Nothing is retried: a flaky test is a defect.
