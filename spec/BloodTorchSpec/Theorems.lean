@@ -1,8 +1,11 @@
+import BloodTorchSpec.Broadcast
 import BloodTorchSpec.Layout
 
 /-! The public theorems. `spec/README.md` states each in prose. -/
 
 namespace BloodTorchSpec
+
+/-! ### Layouts -/
 
 theorem position_le_span : ∀ (as : Axes) (is : List Nat), Valid as is → position as is ≤ span as
   | [], [], _ => by simp [position, span]
@@ -98,5 +101,68 @@ theorem not_valid_of_zero_dim {as : Axes} {a : Axis} (ha : a ∈ as) (hz : a.dim
   | tail _ _ ih => intro is h; cases is with
     | nil => exact h
     | cons i is => exact ih is h.2
+
+/-! ### Broadcasting -/
+
+/-- Associativity over `Option` includes failure: both groupings fail for the same inputs. -/
+theorem dim_assoc (x y z : Nat) : (dim x y).bind (dim · z) = (dim y z).bind (dim x ·) := by
+  unfold dim; repeat' split
+  all_goals simp_all
+
+theorem shape_nil_right (xs : List Nat) : shape xs [] = some xs := by cases xs <;> rfl
+
+theorem shape_left (x y z : Nat) (xs ys zs : List Nat) :
+    (shape (x :: xs) (y :: ys)).bind (shape · (z :: zs)) =
+      ((dim x y).bind (dim · z)).bind fun d => ((shape xs ys).bind (shape · zs)).map (d :: ·) := by
+  cases h1 : dim x y <;> cases h2 : shape xs ys <;> simp [shape, h1, h2]
+
+theorem shape_right (x y z : Nat) (xs ys zs : List Nat) :
+    (shape (y :: ys) (z :: zs)).bind (shape (x :: xs) ·) =
+      ((dim y z).bind (dim x ·)).bind fun d => ((shape ys zs).bind (shape xs ·)).map (d :: ·) := by
+  cases h1 : dim y z <;> cases h2 : shape ys zs <;> simp [shape, h1, h2]
+
+/-- Broadcasting is associative, including which inputs fail. -/
+theorem shape_assoc : ∀ xs ys zs : List Nat,
+    (shape xs ys).bind (shape · zs) = (shape ys zs).bind (shape xs ·)
+  | [], ys, zs => by simp [shape]
+  | x :: xs, [], zs => by simp [shape]
+  | x :: xs, y :: ys, [] => by simp [shape_nil_right]
+  | x :: xs, y :: ys, z :: zs => by
+      rw [shape_left, shape_right, dim_assoc, shape_assoc xs ys zs]
+
+theorem dim_comm (x y : Nat) : dim x y = dim y x := by
+  unfold dim; repeat' split
+  all_goals simp_all
+
+/-- Broadcasting is commutative. -/
+theorem shape_comm : ∀ xs ys : List Nat, shape xs ys = shape ys xs
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | _ :: _, [] => rfl
+  | x :: xs, y :: ys => by simp only [shape]; rw [dim_comm, shape_comm xs ys]
+
+theorem expandRev_dims : ∀ (as : Axes) (ds : List Nat), shape (as.map (·.dim)) ds = some ds →
+    (expandRev as ds).map (·.dim) = ds
+  | [], [], _ => rfl
+  | a :: as, [], h => by simp [shape] at h
+  | [], d :: ds, _ => by simp [expandRev, expandRev_dims [] ds rfl]
+  | a :: as, d :: ds, h => by
+      simp only [List.map_cons, shape, dim] at h
+      have ih := expandRev_dims as ds
+      simp only [expandRev, List.map_cons]
+      split at h
+      · split <;> simp_all
+      · split at h <;> simp_all
+        split at h <;> simp_all
+
+/-- `expand` yields the requested shape whenever the layout's own shape broadcasts to it. -/
+theorem expand_dims (l : Layout) (target : List Nat)
+    (h : broadcastShape (l.axes.map (·.dim)) target = some target) :
+    (l.expand target).axes.map (·.dim) = target := by
+  have h' : shape ((l.axes.reverse).map (·.dim)) target.reverse = some target.reverse := by
+    simp only [broadcastShape, Option.map_eq_some_iff] at h
+    obtain ⟨r, hr, hrev⟩ := h
+    rw [List.map_reverse, hr, ← hrev, List.reverse_reverse]
+  simp only [Layout.expand, List.map_reverse, expandRev_dims _ _ h', List.reverse_reverse]
 
 end BloodTorchSpec

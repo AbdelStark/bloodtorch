@@ -20,5 +20,8 @@ cd spec && lake build
 | `narrow_in_bounds` | `narrow` with `start + len <= dim` and `0 < len` preserves TEN-1 |
 | `broadcast_position_in_bounds` | An index into a broadcast layout, whose expanded axes have stride 0, reads inside the original buffer |
 | `not_valid_of_zero_dim` | A layout with a zero-size dimension has no valid index, so nothing is read |
+| `dim_assoc`, `shape_assoc` | Broadcasting is associative, including which inputs fail |
+| `shape_comm` | Broadcasting is commutative |
+| `expand_dims` | Expanding a layout yields the requested shape whenever its own shape broadcasts to it |
 
 `span_contiguous` needs positive dimensions, and `in_bounds` holds vacuously without them. `not_valid_of_zero_dim` covers the remaining case.
