@@ -6,13 +6,17 @@ namespace bt.ops.reference
 pub fn softmax(x: [f32], mut out: [f32], d: u64) -> ()
     requires d > 0 && x.len() % d == 0 && out.len() == x.len()
 {
-    for r in 0..x.len() / d {
-        let row = x[r * d..(r + 1) * d]
-        let m = row[0]
-        for v in row { if v > m { m = v } }
-        let total = sum_terms(d, { i => std.f32.exp(row[i] - m) })
-        for i in 0..d { out[r * d + i] = std.f32.exp(row[i] - m) / total }
-    }
+    for i in 0..x.len() { out[i] = x[i] }
+    for r in 0..x.len() / d { softmax_row(mut out[r * d..(r + 1) * d]) }
+}
+
+// `softmax` of one row, in place.
+priv fn softmax_row(mut row: [f32]) {
+    let m = row[0]
+    for v in row { if v > m { m = v } }
+    for i in 0..row.len() { row[i] = std.f32.exp(row[i] - m) }
+    let total = sum_terms(row.len(), { i => row[i] })
+    for i in 0..row.len() { row[i] = row[i] / total }
 }
 
 /// `x[i] * (1 / sqrt(sum(x * x) / d + eps)) * weight[i]` for each row `x`, evaluated left to right.
