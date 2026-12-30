@@ -1,3 +1,4 @@
+import json
 import shutil
 import tempfile
 import unittest
@@ -31,6 +32,19 @@ class Generate(unittest.TestCase):
         problems = generate.check("ops", self.copy)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("ops/softmax.json", problems[0])
+
+    def test_check_finds_a_changed_grad_golden(self):
+        self.flip("grads/softmax.json", '"name": "grad_x"')
+        problems = generate.check("grads", self.copy)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("grads/softmax.json", problems[0])
+
+    def test_grads_on_another_platform_recompute_from_committed_inputs(self):
+        path = self.copy / "grads/gelu.json"
+        document = load(path)
+        document["producer"]["platform"] = "another-platform"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        self.assertEqual(generate.check("grads", self.copy), [])
 
     def test_check_finds_a_missing_file(self):
         (self.copy / "ops/silu.json").unlink()

@@ -611,13 +611,40 @@ def lean_problems(directory: Path, tolerances: Path) -> list[str]:
     return problems
 
 
+def recompute_grad_case(case: dict) -> dict:
+    inputs = {tensor["name"]: from_trace(tensor) for tensor in case["inputs"]}
+    grads = grad_outputs(case["op"], case["attrs"], inputs)
+    return document_case(case["op"], case["case"], case["attrs"], inputs, grads)
+
+
+def check_grads_from_inputs(directory: Path) -> list[str]:
+    """Recompute committed gradient goldens from their inputs, for another platform."""
+    files = sorted(directory.glob("*.json"))
+    if {path.stem for path in files} != set(GRAD_OPS):
+        return ["grads: the set of files differs"]
+    problems = []
+    for path in files:
+        committed = load(path)
+        recomputed = {
+            "schema": committed["schema"],
+            "producer": PRODUCER,
+            "cases": [recompute_grad_case(case) for case in committed["cases"]],
+        }
+        problems += [f"grads/{path.name}: {problem}" for problem in compare_traces.compare(committed, recomputed)]
+    return problems
+
+
 def check(suite: str, fixtures: Path) -> list[str]:
     """Differences between the committed traces of a suite and newly generated ones."""
+    old = fixtures / suite
+    committed = sorted(old.glob("*.json"))
+    if suite == "grads" and committed and any(load(path)["producer"] != PRODUCER for path in committed):
+        return check_grads_from_inputs(old)
     with tempfile.TemporaryDirectory() as directory:
-        new, old = Path(directory), fixtures / suite
+        new = Path(directory)
         write(suite, new)
         names = {p.name for p in new.iterdir()}
-        if names != {p.name for p in old.glob("*.json")}:
+        if names != {p.name for p in committed}:
             return [f"{suite}: the set of files differs"]
         problems = []
         for name in sorted(names):
