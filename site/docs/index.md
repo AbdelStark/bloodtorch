@@ -3,7 +3,7 @@
 bloodtorch is a tensor and neural-network library in [Blood](https://github.com/anomalyco/blood). It follows the names of PyTorch, so you can read it if you know PyTorch. It follows the rules of Blood, so a function says in its signature what it needs and how it can fail.
 
 > [!WARNING]
-> bloodtorch is pre-alpha. The command line can generate text from a local checkpoint. The browser playground is not built. It is an independent project. It is not affiliated with PyTorch, and at least one other project uses the same name.
+> bloodtorch is pre-alpha. The command line and the browser playground can generate text from SmolLM2-135M-Instruct. It is an independent project. It is not affiliated with PyTorch, and at least one other project uses the same name.
 
 ## What version 0.1 is for
 

@@ -35,6 +35,12 @@ function tokenizerJson() {
   return `{"version":"1.0","truncation":null,"padding":null,"added_tokens":[],"normalizer":null,"pre_tokenizer":{"type":"ByteLevel","add_prefix_space":false,"trim_offsets":true,"use_regex":false},"post_processor":null,"decoder":{"type":"ByteLevel","add_prefix_space":true,"trim_offsets":true,"use_regex":true},"model":{"type":"BPE","dropout":null,"unk_token":null,"continuing_subword_prefix":"","end_of_word_suffix":"","fuse_unk":false,"byte_fallback":false,"vocab":{${vocab.join(',')}},"merges":[]}}`
 }
 
+const SMOL_TEMPLATE = "{% for message in messages %}{% if loop.first and messages[0]['role'] != 'system' %}{{ '<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n' }}{% endif %}{{'<|im_start|>' + message['role'] + '\n' + message['content'] + '<|im_end|>' + '\n'}}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\n' }}{% endif %}"
+
+function tokenizerConfig() {
+  return JSON.stringify({ chat_template: SMOL_TEMPLATE })
+}
+
 function tinyParams() {
   const hidden = 16
   const vocab = 256
@@ -90,4 +96,5 @@ export function writeTiny(dir) {
   writeFileSync(join(dir, 'config.json'), JSON.stringify(TINY_CONFIG))
   writeFileSync(join(dir, 'model.safetensors'), packCheckpoint())
   writeFileSync(join(dir, 'tokenizer.json'), tokenizerJson())
+  writeFileSync(join(dir, 'tokenizer_config.json'), tokenizerConfig())
 }

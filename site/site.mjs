@@ -4,9 +4,9 @@ export default {
   name: 'bloodtorch',
   description: summary,
   ground: 'ink',
-  warning: ['Pre-alpha and under construction.', 'The command line can generate text from a local checkpoint. The browser playground is not built. It is an independent project and is not affiliated with PyTorch.'],
+  warning: ['Pre-alpha and under construction.', 'The command line and the browser playground can generate text from SmolLM2-135M-Instruct. It is an independent project and is not affiliated with PyTorch.'],
   status: 'pre-alpha',
-  nav: [['Attention', 'index.html#attention'], ['Docs', 'docs/index.html'], ['Status', 'docs/status.html']],
+  nav: [['Attention', 'index.html#attention'], ['Playground', 'playground.html'], ['Docs', 'docs/index.html'], ['Status', 'docs/status.html']],
   copy: [
     ['site/demo/out/bloodtorch-site.wasm', 'demo/bloodtorch-site.wasm'],
     ['fixtures/lean/model.json', 'demo/model.json'],
@@ -15,11 +15,15 @@ export default {
   pages: [
     { file: 'index.html', out: 'index.html', title: 'bloodtorch: open weights, held to the light', className: 'landing', description: summary,
       css: ['theme.css', 'landing.css'], scripts: ['attention.mjs'] },
+    { file: 'playground.html', out: 'playground.html', title: 'playground · bloodtorch', className: 'playground',
+      description: 'Run SmolLM2-135M-Instruct in the browser with temperature, top-p, seed, and per-layer timings.',
+      css: ['theme.css', 'playground.css'], scripts: ['playground.mjs'], nav: 'Playground' },
   ],
   docs: [
     { title: 'Guides', pages: [
       ['site/docs/index.md', 'index'], ['docs/development.md', 'development'], ['site/docs/tensors.md', 'tensors'],
-      ['docs/guides/modules.md', 'modules'], ['docs/guides/loading.md', 'loading'], ['site/docs/from-pytorch.md', 'from-pytorch'],
+      ['docs/guides/modules.md', 'modules'], ['docs/guides/loading.md', 'loading'], ['docs/guides/playground.md', 'playground'],
+      ['site/docs/from-pytorch.md', 'from-pytorch'],
       ['site/docs/accuracy.md', 'accuracy'], ['site/docs/demo.md', 'demo'], ['site/docs/status.md', 'status'],
       ['CONTRIBUTING.md', 'contributing'], ['SECURITY.md', 'security'],
     ] },

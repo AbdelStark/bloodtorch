@@ -15,7 +15,7 @@ button, .button { display: inline-block; background: none; border: 1px solid col
 button:hover, .button:hover { border-color: var(--structure); color: var(--structure); }
 button[aria-pressed="true"], .button.main { background: var(--structure); border-color: var(--structure); color: var(--ground); }
 .button.main:hover { background: var(--text); border-color: var(--text); color: var(--ground); }
-input[type="number"], input[type="text"], input[type="search"], select { background: var(--ground); border: 1px solid color-mix(in srgb, var(--text) 55%, var(--ground)); border-radius: 0; padding: .5rem .6rem; }
+input[type="number"], input[type="text"], input[type="search"], select, textarea { background: var(--ground); border: 1px solid color-mix(in srgb, var(--text) 55%, var(--ground)); border-radius: 0; padding: .5rem .6rem; }
 img, svg, canvas { max-width: 100%; }
 [hidden] { display: none !important; }
 .skip { position: absolute; left: -99rem; background: var(--text); color: var(--ground); padding: .6rem 1rem; z-index: 9; }

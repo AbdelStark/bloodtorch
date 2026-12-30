@@ -145,6 +145,7 @@ jobs:
           node wasm/test/abi.mjs
           node --test site/test
           node site/test/storage.browser.mjs
+          node site/test/playground.browser.mjs
         env:
           BLOOD_CC: clang
           BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld
@@ -264,6 +265,12 @@ jobs:
         env:
           BLOOD_CC: /usr/bin/clang-18
           BLOOD_WASM_LD: /usr/bin/wasm-ld-18
+      - run: blood build --target wasm32-unknown-unknown --emit cdylib -o bloodtorch.wasm --release
+        working-directory: wasm
+        env:
+          BLOOD_CC: /usr/bin/clang-18
+          BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld
+          BLOOD_WASM_LD_REAL: /usr/bin/wasm-ld-18
       - run: node site/test.mjs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

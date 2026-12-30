@@ -24,6 +24,6 @@ Change the ids, add tokens up to sixteen, and pick a layer and a head.
 
 With the ids 3, 1, 4, 1, 5, 9, 2, 6, the page compares the output of the model with the Lean reference and shows the largest difference. With other ids there is no reference, and the page says so.
 
-## What is planned
+## The playground
 
-The playground will load a real checkpoint and chat. [RFC-0015](../../docs/rfcs/RFC-0015-wasm-abi-and-playground.md) describes it.
+The [playground](../../docs/guides/playground.md) loads SmolLM2-135M-Instruct and generates text. [RFC-0015](../../docs/rfcs/RFC-0015-wasm-abi-and-playground.md) describes it.

@@ -18,12 +18,12 @@ As of 2026-12-30. If this page, the [changelog](../../CHANGELOG.md) and the [iss
 | KV cache | A linear cache that must be consumed |
 | Specification | Lean model with theorems about layouts, broadcasting and the causal mask |
 | WebAssembly | Model ABI that loads a checkpoint and pulls generated text |
+| Playground | SmolLM2-135M-Instruct in the browser, with download, local files, and timings |
 
 ## Specified, not built
 
 | Part | Design |
 |---|---|
-| Browser playground | [RFC-0015](../../docs/rfcs/RFC-0015-wasm-abi-and-playground.md) |
 | HTTPS download | [RFC-0009](../../docs/rfcs/RFC-0009-checkpoint-loading.md) |
 | Published benchmark page | [RFC-0016](../../docs/rfcs/RFC-0016-benchmark-harness.md) |
 
