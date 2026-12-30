@@ -1,0 +1,44 @@
+namespace bt.ops
+
+test "NUM-3: silu and gelu equal the reference at every length" (seed: u64) {
+    for n in lengths() {
+        let x = awkward(n, seed, 40)
+        let got: Vec<f32> = Vec.filled(n, 1.0)
+        let want: Vec<f32> = Vec.filled(n, 2.0)
+        silu(x, mut got)
+        bt.ops.reference.silu(x, mut want)
+        assert same(got, want)
+        for tanh_approx in [false, true] {
+            gelu(x, tanh_approx, mut got)
+            bt.ops.reference.gelu(x, tanh_approx, mut want)
+            assert same(got, want)
+        }
+    }
+}
+
+test "NUM-3: rope equals the reference for every head size" (seed: u64) {
+    for d in lengths() {
+        if d == 0 || d % 2 == 1 { continue }
+        let (cos, sin) = (awkward(d, seed, 0), awkward(d, seed + 1, 0))
+        let got = awkward(3 * d, seed + 2, 40)
+        let want = got.clone()
+        rope(mut got, cos, sin, d)
+        bt.ops.reference.rope(mut want, cos, sin, d)
+        assert same(got, want)
+    }
+}
+
+@budget(max_heap_allocs: 0) priv fn activations_without_heap(mut x: [f32], mut out: [f32], turn: [f32]) {
+    silu(x, mut out)
+    gelu(x, false, mut out)
+    gelu(x, true, mut out)
+    rope(mut x, turn, turn, turn.len())
+}
+
+test "activation and rotary kernels do not allocate" {
+    let x = awkward(36, 1, 0)
+    let before = x.clone()
+    let out: Vec<f32> = Vec.filled(36, 0.0)
+    activations_without_heap(mut x, mut out, awkward(18, 2, 0))
+    assert x != before && out != Vec.filled(36, 0.0)
+}

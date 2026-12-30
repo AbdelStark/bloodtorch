@@ -32,6 +32,7 @@ PRD FR 9 requires "versioned JSON with fixed prompt lengths, warmup steps, and i
 | `prefill` | Prompt lengths 32, 128, 512; 1 warmup, 5 iterations |
 | `decode` | 128-token prompt, 64 new greedy tokens; 1 warmup run, 5 iterations; every per-token time is kept |
 | `matmul` | 576 by 1536 weights in `f32` and `bf16`, 1 and 32 input rows; 20 warmups, 100 iterations |
+| `kernels` | Each other kernel on one row with the sizes of the model below, 128 + 64 cached rows for `attend`; 20 warmups, 100 iterations |
 | `memory` | Peak resident memory after load and after decode; KV-cache bytes |
 | `bundle` | Raw and gzip -9 size of `bloodtorch.wasm` |
 

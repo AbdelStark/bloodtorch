@@ -1,0 +1,164 @@
+{
+  "schema": "bloodtorch.bench.v1",
+  "protocol": "v0.1",
+  "created": "2026-12-30T12:18:49.84501Z",
+  "source": {
+    "commit": "0452d1f88e2fba9c7a7b6a7bccebacc0962f2269",
+    "dirty": false
+  },
+  "toolchain": {
+    "blood": "0.0.28",
+    "cpu_target": "default",
+    "flags": [
+      "--release"
+    ]
+  },
+  "target": "aarch64-apple-darwin",
+  "host": {
+    "cpu": "Apple M4 Max",
+    "cores": 16,
+    "memory_bytes": 51539607552,
+    "os": "Darwin 25.6.0",
+    "runner": "local",
+    "js_engine": null
+  },
+  "model": null,
+  "results": [
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "softmax",
+        "length": 192
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 2048,
+      "samples": 100,
+      "median": 0.000964874267578125,
+      "q1": 0.0009643909912109374,
+      "q3": 0.0009654947509765625,
+      "min": 0.0008796591796875,
+      "max": 0.04058795166015625
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "rms_norm",
+        "length": 576
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 4096,
+      "samples": 100,
+      "median": 0.0004434864501953125,
+      "q1": 0.00044035583496093754,
+      "q3": 0.0007894083251953125,
+      "min": 0.00040093994140625,
+      "max": 0.012170654296875
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "layer_norm",
+        "length": 576
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 2048,
+      "samples": 100,
+      "median": 0.000768921142578125,
+      "q1": 0.00076746630859375,
+      "q3": 0.000818715576171875,
+      "min": 0.00070066357421875,
+      "max": 0.03552022314453125
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "silu",
+        "length": 1536
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 256,
+      "samples": 100,
+      "median": 0.005894529296874999,
+      "q1": 0.005850421875,
+      "q3": 0.013859457031250001,
+      "min": 0.00533251953125,
+      "max": 0.26549772265625
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "gelu",
+        "length": 1536
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 512,
+      "samples": 100,
+      "median": 0.0042312412109375,
+      "q1": 0.0042279262695312505,
+      "q3": 0.010181681640624999,
+      "min": 0.00385628125,
+      "max": 0.16990812109375
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "gelu_tanh",
+        "length": 1536
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 128,
+      "samples": 100,
+      "median": 0.0108408203125,
+      "q1": 0.010491701171875,
+      "q3": 0.011714109375,
+      "min": 0.00988509375,
+      "max": 0.45040853125
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "rope",
+        "length": 576
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16384,
+      "samples": 100,
+      "median": 0.00008281454467773438,
+      "q1": 0.0000827967529296875,
+      "q3": 0.00008454069519042969,
+      "min": 0.00007550811767578125,
+      "max": 0.00391680908203125
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "attend",
+        "length": 192
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 128,
+      "samples": 100,
+      "median": 0.011007,
+      "q1": 0.010052408203125,
+      "q3": 0.01103873828125,
+      "min": 0.0100009765625,
+      "max": 0.6045517578125
+    }
+  ]
+}

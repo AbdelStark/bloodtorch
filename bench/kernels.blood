@@ -1,0 +1,56 @@
+namespace bt.bench
+
+// Sizes of SmolLM2-135M, and the cache length at the end of the decode benchmark. RFC-0016.
+priv const WIDTH: u64 = 576
+priv const INNER_WIDTH: u64 = 1536
+priv const HEAD_DIM: u64 = 64
+priv const CACHED: u64 = 192
+
+/// Every kernel but `linear` on one row, in ms.
+pub fn bench_kernels() -> Vec<BenchResult> needs { std.sys.Clock } {
+    let r = std.rand.seeded(2)
+    let x: Vec<f32> = []
+    let half: Vec<u16> = []
+    for _i in 0..CACHED * HEAD_DIM {
+        let v = r.range_f32(-1.0, 1.0)
+        x.push(v)
+        half.push((v.to_bits() >> 16).to_u16())
+    }
+    let cos: Vec<f32> = []
+    let sin: Vec<f32> = []
+    for i in 0..HEAD_DIM {
+        cos.push(std.f32.cos((i % (HEAD_DIM / 2)).to_f32()))
+        sin.push(std.f32.sin((i % (HEAD_DIM / 2)).to_f32()))
+    }
+    let weight: bt.ops.Row = .Bf16(half[0..WIDTH])
+    let out: Vec<f32> = Vec.filled(INNER_WIDTH, 0.0)
+    let turned = x[0..WIDTH].to_vec()
+    let weights: Vec<f32> = Vec.filled(CACHED, 0.0)
+
+    let results: Vec<BenchResult> = []
+    results.push(bench_kernel("softmax", CACHED, { => bt.ops.softmax(x[0..CACHED], mut out[0..CACHED], CACHED) }))
+    results.push(bench_kernel("rms_norm", WIDTH, { =>
+        bt.ops.rms_norm(x[0..WIDTH], weight, 1.0e-5, mut out[0..WIDTH], WIDTH)
+    }))
+    results.push(bench_kernel("layer_norm", WIDTH, { =>
+        bt.ops.layer_norm(x[0..WIDTH], .Some(weight), .Some(weight), 1.0e-5, mut out[0..WIDTH], WIDTH)
+    }))
+    results.push(bench_kernel("silu", INNER_WIDTH, { => bt.ops.silu(x[0..INNER_WIDTH], mut out) }))
+    results.push(bench_kernel("gelu", INNER_WIDTH, { => bt.ops.gelu(x[0..INNER_WIDTH], false, mut out) }))
+    results.push(bench_kernel("gelu_tanh", INNER_WIDTH, { => bt.ops.gelu(x[0..INNER_WIDTH], true, mut out) }))
+    results.push(bench_kernel("rope", WIDTH, { => bt.ops.rope(mut turned, cos, sin, HEAD_DIM) }))
+    results.push(bench_kernel("attend", CACHED, { =>
+        bt.ops.attend(x[0..HEAD_DIM], x, x, CACHED, HEAD_DIM, mut weights, mut out[0..HEAD_DIM])
+    }))
+    let _ = (out[0] + turned[0]).black_box()
+    results
+}
+
+priv fn bench_kernel(kernel: str, length: u64, run: () -> ()) -> BenchResult needs { std.sys.Clock } {
+    let warmup: u64 = 20
+    let timing = measure(warmup, 100, run)
+    let times: Vec<f64> = []
+    for ns in timing.nanoseconds { times.push(ns.to_f64() / timing.batch.to_f64() / 1.0e6) }
+    let params = Params { kernel: .Some(kernel.clone()), length: .Some(length) }
+    result("kernels", move params, "ms", warmup, timing.batch, move times)
+}

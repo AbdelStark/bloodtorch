@@ -1,0 +1,232 @@
+{
+  "schema": "bloodtorch.bench.v1",
+  "protocol": "v0.1",
+  "created": "2026-12-30T12:21:09.04791Z",
+  "source": {
+    "commit": "2ccebd33a591ecad0bc453b85309419fb5495aba",
+    "dirty": false
+  },
+  "toolchain": {
+    "blood": "0.0.28",
+    "cpu_target": "default",
+    "flags": [
+      "--release"
+    ]
+  },
+  "target": "aarch64-apple-darwin",
+  "host": {
+    "cpu": "Apple M4 Max",
+    "cores": 16,
+    "memory_bytes": 51539607552,
+    "os": "Darwin 25.6.0",
+    "runner": "local",
+    "js_engine": null
+  },
+  "model": null,
+  "results": [
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 1,
+        "weight_dtype": "f32"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16,
+      "samples": 100,
+      "median": 25.546650770158625,
+      "q1": 25.43096729120524,
+      "q3": 25.804455813040924,
+      "min": 9.978518636003171,
+      "max": 28.178885805627107
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 32,
+        "weight_dtype": "f32"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 1,
+      "samples": 100,
+      "median": 27.726128728385703,
+      "q1": 22.749979967794417,
+      "q3": 27.788489483725947,
+      "min": 0.35558881626840055,
+      "max": 30.460264767065986
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 1,
+        "weight_dtype": "bf16"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16,
+      "samples": 100,
+      "median": 15.331685625971494,
+      "q1": 15.320277996106991,
+      "q3": 15.337478904130954,
+      "min": 1.2285844644789312,
+      "max": 15.351945892101963
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 32,
+        "weight_dtype": "bf16"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 1,
+      "samples": 100,
+      "median": 27.413751633986926,
+      "q1": 15.996502717922871,
+      "q3": 27.490146528421857,
+      "min": 0.4304953256905975,
+      "max": 30.08866369976752
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "softmax",
+        "length": 192
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 2048,
+      "samples": 100,
+      "median": 0.00084398388671875,
+      "q1": 0.000843607421875,
+      "q3": 0.0019805654296875,
+      "min": 0.00081229638671875,
+      "max": 0.02152840185546875
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "rms_norm",
+        "length": 576
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 8192,
+      "samples": 100,
+      "median": 0.00013057196044921875,
+      "q1": 0.00013006976318359376,
+      "q3": 0.00015309527587890624,
+      "min": 0.0001290384521484375,
+      "max": 0.007002390502929687
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "layer_norm",
+        "length": 576
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 8192,
+      "samples": 100,
+      "median": 0.0002309163818359375,
+      "q1": 0.00023078665161132812,
+      "q3": 0.00023228836059570313,
+      "min": 0.0002306060791015625,
+      "max": 0.014100713134765625
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "silu",
+        "length": 1536
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 256,
+      "samples": 100,
+      "median": 0.00593017578125,
+      "q1": 0.0059296875,
+      "q3": 0.005933715820312499,
+      "min": 0.005928546875,
+      "max": 0.39491015625
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "gelu",
+        "length": 1536
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 256,
+      "samples": 100,
+      "median": 0.0042287597656249995,
+      "q1": 0.00422688671875,
+      "q3": 0.0042377099609375,
+      "min": 0.0042259140625,
+      "max": 0.261201171875
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "gelu_tanh",
+        "length": 1536
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 128,
+      "samples": 100,
+      "median": 0.0108411484375,
+      "q1": 0.010839515625,
+      "q3": 0.01084497265625,
+      "min": 0.0108365859375,
+      "max": 0.687393234375
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "rope",
+        "length": 576
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16384,
+      "samples": 100,
+      "median": 0.00008209478759765625,
+      "q1": 0.00008207958984375,
+      "q3": 0.00008236756896972656,
+      "min": 0.00008206939697265625,
+      "max": 0.00785419970703125
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "attend",
+        "length": 192
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 512,
+      "samples": 100,
+      "median": 0.0034185380859375,
+      "q1": 0.00339969873046875,
+      "q3": 0.0034495234375,
+      "min": 0.00336962890625,
+      "max": 0.220967205078125
+    }
+  ]
+}

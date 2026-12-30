@@ -45,23 +45,5 @@ priv fn bench_linear(weights: bt.ops.Row, dtype: str, rows: u64) -> BenchResult 
     let operations = (2 * rows * WEIGHT_COLUMNS * WEIGHT_ROWS * timing.batch).to_f64()
     let rates: Vec<f64> = []
     for ns in timing.nanoseconds { rates.push(operations / ns.to_f64()) }
-    result("matmul", Params { input_rows: rows, weight_dtype: dtype.clone() }, "GFLOP/s", WARMUP, timing.batch, move rates)
-}
-
-priv fn result(name: str, move params: Params, unit: str, warmup: u64, batch: u64, move values: Vec<f64>) -> BenchResult {
-    values.sort_by({ a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } })
-    BenchResult {
-        name: name.clone(),
-        params,
-        unit: unit.clone(),
-        iterations: values.len(),
-        warmup,
-        batch,
-        samples: values.len(),
-        median: percentile(values, 0.5),
-        q1: percentile(values, 0.25),
-        q3: percentile(values, 0.75),
-        min: values[0],
-        max: values[values.len() - 1],
-    }
+    result("matmul", Params { input_rows: .Some(rows), weight_dtype: .Some(dtype.clone()) }, "GFLOP/s", WARMUP, timing.batch, move rates)
 }
