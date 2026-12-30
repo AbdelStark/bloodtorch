@@ -67,6 +67,7 @@ jobs:
       - run: uv run --locked --directory tools python fixtures.py
       - run: uv run --locked --directory tools python generate.py ops --check
       - run: uv run --locked --directory tools python generate.py grads --check
+      - run: uv run --locked --directory tools python generate.py tiny --check
       - id: models
         run: |
           mkdir -p .cache/models
