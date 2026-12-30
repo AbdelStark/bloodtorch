@@ -20,3 +20,4 @@ checkpoints/
 .agents/harness/
 .blood/
 .lake/
+wasm/bloodtorch.wasm

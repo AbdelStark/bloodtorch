@@ -113,10 +113,32 @@ jobs:
         working-directory: spec
       - run: uv run --locked --directory tools python compare_traces.py ../fixtures/lean "$RUNNER_TEMP/lean"
 
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-blood
+      - name: Install the wasm toolchain
+        run: |
+          if ! command -v clang >/dev/null || ! command -v wasm-ld >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y clang lld
+          fi
+          clang --version
+          wasm-ld --version
+          node --version
+      - run: node wasm/test/parity.mjs
+        env:
+          BLOOD_CC: clang
+          BLOOD_WASM_LD: wasm-ld
+
   # Branch protection requires this job only. It fails when a gate failed, was cancelled, or was skipped.
   required:
     if: always()
-    needs: [isolation, policy, spec, core]
+    needs: [isolation, policy, spec, core, wasm]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

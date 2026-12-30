@@ -1,0 +1,58 @@
+namespace bt.wasm
+
+/// A tensor: bit patterns in hexadecimal, in row-major order.
+@derive(std.Json) pub struct TraceTensor {
+    pub name: str
+    pub dtype: str
+    pub shape: Vec<u64>
+    pub bits: Vec<str>
+}
+
+/// Inputs and expected outputs of one operation. `attrs` holds the arguments that are not tensors.
+@derive(std.Json) pub struct TraceCase {
+    pub op: str
+    pub case: str
+    pub attrs: std.json.Value
+    pub inputs: Vec<TraceTensor>
+    pub outputs: Vec<TraceTensor>
+}
+
+/// Parses one `bloodtorch.trace.v1` case.
+pub fn parse_case(text: [u8]) -> TraceCase fails { std.Malformed } {
+    let source = std.text.from_utf8_slice(text) catch {
+        std.Malformed { .. } => fail std.Malformed { at: 0 }
+    }
+    std.json.decode<TraceCase>(source) catch {
+        std.json.Bad { .. } => fail std.Malformed { at: 0 }
+    }
+}
+
+/// The elements of a trace tensor. Fails if the bits do not fit its dtype or shape.
+pub fn trace_storage(t: TraceTensor) -> bt.Storage fails { std.Malformed, std.Overflow, bt.TensorError } {
+    if bt.Layout.contiguous(t.shape)?.numel() != t.bits.len() { fail std.Malformed { at: 0 } }
+    match t.dtype {
+        "f32" => {
+            let v: Vec<f32> = Vec.with_capacity(t.bits.len())
+            for text in t.bits { v.push(std.f32.from_bits(pattern(text, 8)?.to_u32())) }
+            .F32(move v)
+        }
+        "f16" => {
+            let v: Vec<f16> = Vec.with_capacity(t.bits.len())
+            for text in t.bits { v.push(std.f16.from_bits(pattern(text, 4)?.to_u16())) }
+            .F16(move v)
+        }
+        "bf16" => {
+            let v: Vec<u16> = Vec.with_capacity(t.bits.len())
+            for text in t.bits { v.push(pattern(text, 4)?.to_u16()) }
+            .Bf16(move v)
+        }
+        _ => fail std.Malformed { at: 0 }
+    }
+}
+
+priv fn pattern(text: str, digits: u64) -> u64 fails { std.Malformed, std.Overflow } {
+    let at: u64 = 0
+    let value = std.bytes.parse_u64(text, 16, mut at)?
+    if text.len() != digits || at != digits { fail std.Malformed { at } }
+    value
+}

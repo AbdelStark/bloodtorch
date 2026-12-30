@@ -1,4 +1,9 @@
 namespace bt.wasm
 
-// Placeholder until the package has code; keeps every member under `blood test`.
-test "wasm package builds" { assert true }
+test "wasm package parses a trace case" {
+    let text = std.bytes.of_str(r#"{"op":"add","case":"one","attrs":{},"inputs":[],"outputs":[]}"#)
+    let parsed = parse_case(text) catch {
+        std.Malformed { .. } => { assert false; return }
+    }
+    assert parsed.op == "add" && parsed.case == "one"
+}
