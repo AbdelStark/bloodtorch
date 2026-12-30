@@ -1,0 +1,4 @@
+namespace bt.cli
+
+// Placeholder until the package has code; keeps every member under `blood test`.
+test "cli package builds" { assert true }

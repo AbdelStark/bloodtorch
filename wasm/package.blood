@@ -1,0 +1,7 @@
+Package {
+    name: "bloodtorch_wasm"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi { symbols: ["bt_*"] }
+    deps: [Dep { name: "bloodtorch", source: .Path { path: "../lib" } }]
+}

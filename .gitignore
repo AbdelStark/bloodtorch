@@ -7,7 +7,7 @@ __pycache__/
 .coverage
 htmlcov/
 dist/
-site/
+site/dist/
 .cache/
 runs/
 data/
@@ -18,3 +18,5 @@ checkpoints/
 *.key
 .DS_Store
 .agents/harness/
+.blood/
+.lake/

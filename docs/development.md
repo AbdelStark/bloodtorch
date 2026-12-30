@@ -1,0 +1,39 @@
+# Development
+
+## Toolchain
+
+BloodTorch builds with exactly one compiler release, pinned in `workspace.blood` ([RFC-0001](rfcs/RFC-0001-language-target-and-toolchain-pin.md#pin)). With any Blood release installed from [`anomalyco/blood`](https://github.com/anomalyco/blood/releases):
+
+```sh
+blood toolchain install 0.0.28
+blood --version            # inside the repository: blood 0.0.28 (...)
+```
+
+`blood` reads the pin and switches to the matching release by itself. It asks before downloading one, and refuses to download without a terminal, so install the release first in scripts. The environment variable `BLOOD_TOOLCHAIN` overrides the pin; leave it unset.
+
+WebAssembly builds also need a Clang with the wasm32 backend and `wasm-ld`. The macOS system compiler has neither. `BLOOD_WASM_LD` selects the linker.
+
+## Commands
+
+Run from the repository root:
+
+| Command | Purpose |
+|---|---|
+| `blood check` | Type, ownership, and capability checks for every package |
+| `blood lint` | Style and dead-code lints |
+| `blood test` | All tests, unoptimized |
+| `blood test --release` | All tests, optimized, as shipped |
+| `blood test lib -k <text>` | Tests of one package whose name contains the text |
+| `blood pkg lock` | Regenerate `package.lock` after a manifest or pin change |
+
+## Packages
+
+| Directory | Package | Namespace | Host access |
+|---|---|---|---|
+| `lib` | `bloodtorch` | `bt` | None, and no `ffi` |
+| `host` | `bloodtorch_host` | `bt.host` | Files, network, clock, randomness, environment |
+| `wasm` | `bloodtorch_wasm` | `bt.wasm` | Exported and imported `bt_*` symbols only |
+| `cli` | `bloodtorch_cli` | `bt.cli` | As `host`, plus standard streams |
+| `bench` | `bloodtorch_bench` | `bt.bench` | As `host`, plus standard streams |
+
+Code that needs unsafe access or a host service does not compile in `lib`: `blood check` reports `service_wiring`. Move the code to `host` or `wasm`, or ask for a service with `needs`. Do not add a capability to `lib/package.blood` ([RFC-0002](rfcs/RFC-0002-repository-and-package-boundaries.md)).

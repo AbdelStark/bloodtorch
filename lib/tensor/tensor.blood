@@ -1,0 +1,2 @@
+// Tensor, layout, storage, and decode state. See RFC-0003, RFC-0005, and RFC-0008.
+namespace bt
