@@ -1,0 +1,55 @@
+// Reference kernels that work row by row over a last dimension of length `d`. See RFC-0004.
+namespace bt.ops.reference
+
+/// `m = max(x)`, `e[i] = exp(x[i] - m)`, `out[i] = e[i] / sum(e)` for each row `x`. No exponent is
+/// above 0, so large inputs do not overflow.
+pub fn softmax(x: [f32], mut out: [f32], d: u64) -> ()
+    requires d > 0 && x.len() % d == 0 && out.len() == x.len()
+{
+    for r in 0..x.len() / d {
+        let row = x[r * d..(r + 1) * d]
+        let m = row[0]
+        for v in row { if v > m { m = v } }
+        let total = sum_terms(d, { i => std.f32.exp(row[i] - m) })
+        for i in 0..d { out[r * d + i] = std.f32.exp(row[i] - m) / total }
+    }
+}
+
+/// `x[i] * (1 / sqrt(sum(x * x) / d + eps)) * weight[i]` for each row `x`, evaluated left to right.
+pub fn rms_norm(x: [f32], weight: bt.ops.Row, eps: f32, mut out: [f32], d: u64) -> ()
+    requires d > 0 && x.len() % d == 0 && out.len() == x.len() && weight.len() == d
+{
+    for r in 0..x.len() / d {
+        let row = x[r * d..(r + 1) * d]
+        let scale = 1.0f32 / std.f32.sqrt(dot(row, row) / d.to_f32() + eps)
+        for i in 0..d { out[r * d + i] = row[i] * scale * element(weight, i) }
+    }
+}
+
+/// `(x - mean) / sqrt(var + eps)` for each row `x`, then times `weight` and plus `bias` if present.
+/// The variance is biased: the sum of squared deviations is divided by `d`.
+pub fn layer_norm(
+    x: [f32],
+    weight: Option<bt.ops.Row>,
+    bias: Option<bt.ops.Row>,
+    eps: f32,
+    mut out: [f32],
+    d: u64,
+) -> ()
+    requires d > 0 && x.len() % d == 0 && out.len() == x.len()
+{
+    if weight is .Some(w) { assert w.len() == d }
+    if bias is .Some(b) { assert b.len() == d }
+    for r in 0..x.len() / d {
+        let row = x[r * d..(r + 1) * d]
+        let mean = sum_terms(d, { i => row[i] }) / d.to_f32()
+        let variance = sum_terms(d, { i => (row[i] - mean) * (row[i] - mean) }) / d.to_f32()
+        let denominator = std.f32.sqrt(variance + eps)
+        for i in 0..d {
+            let y = (row[i] - mean) / denominator
+            if weight is .Some(w) { y = y * element(w, i) }
+            if bias is .Some(b) { y = y + element(b, i) }
+            out[r * d + i] = y
+        }
+    }
+}

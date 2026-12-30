@@ -37,3 +37,9 @@ test "close treats NaN, infinities, and lengths as RFC-0014 says" {
     assert !close([1.0], [std.f32.INFINITY], 1.0e-5)
     assert !close([1.0], [1.0, 1.0], 1.0e-5)
 }
+
+/// A numeric attribute.
+pub fn number(c: TraceCase, name: str) -> f64 fails { std.NotFound } {
+    if c.attrs.get_view(name) is .Some(v) && v.as_f64() is .Some(x) { return x }
+    fail std.NotFound {}
+}
