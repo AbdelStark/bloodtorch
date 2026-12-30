@@ -1,0 +1,85 @@
+namespace bt
+
+// Random shape of rank 0 to 6 with sizes 0 to 4.
+priv fn random_shape(mut r: std.rand.Rng) -> Vec<u64> {
+    let shape: Vec<u64> = []
+    let rank = r.below(MAX_RANK + 1)
+    for _axis in 0..rank { shape.push(r.below(5)) }
+    shape
+}
+
+// Advances `index` to the next one in row-major order. False after the last.
+priv fn next_index(mut index: Vec<u64>, shape: [u64]) -> bool {
+    let axis = shape.len()
+    while axis > 0 {
+        axis -= 1
+        index[axis] += 1
+        if index[axis] < shape[axis] { return true }
+        index[axis] = 0
+    }
+    false
+}
+
+test "TEN-1: contiguous positions count up from 0 in row-major order" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let scalars: u64 = 0
+    let empties: u64 = 0
+    for _trial in 0..200 {
+        let shape = random_shape(mut r)
+        let l = Layout.contiguous(shape)?
+        let want: u64 = 1
+        for d in shape { want = want * d }
+        assert l.numel() == want
+        if shape.is_empty() { scalars += 1 }
+        if want == 0 { empties += 1; continue }
+        let index: Vec<u64> = Vec.filled(shape.len(), 0)
+        let seen: u64 = 0
+        loop {
+            assert l.position(index) == seen
+            seen += 1
+            if !next_index(mut index, shape) { break }
+        }
+        assert seen == want
+    }
+    assert scalars > 0 && empties > 0
+}
+
+// With sizes 2^k, the product fits exactly when the exponents sum to less than 64.
+test "TEN-3: the element count overflows with SizeOverflow and not a trap" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let fits: u64 = 0
+    let overflows: u64 = 0
+    for _trial in 0..500 {
+        let shape: Vec<u64> = []
+        let bits: u64 = 0
+        let rank = r.below(MAX_RANK + 1)
+        for _axis in 0..rank {
+            if r.below(6) == 0 { shape.push(0); continue }
+            let k = r.below(33)
+            shape.push(1u64 << k)
+            bits += k
+        }
+        let made = try Layout.contiguous(shape)
+        if bits < 64 {
+            fits += 1
+            assert made.is_ok()
+        } else {
+            overflows += 1
+            assert made == .Err(.SizeOverflow { op: "Layout.contiguous" })
+        }
+    }
+    assert fits > 0 && overflows > 0
+}
+
+test "TEN-3: a size of 0 does not hide an overflow, in any position" {
+    let big: u64 = 1u64 << 40
+    for shape in [[0u64, big, big], [big, 0, big], [big, big, 0]] {
+        assert (try Layout.contiguous(shape)) == .Err(.SizeOverflow { op: "Layout.contiguous" })
+    }
+    assert Layout.contiguous([std.u64.MAX])?.numel() == std.u64.MAX
+}
+
+test "rank is at most MAX_RANK" {
+    assert Layout.contiguous([1, 2, 1, 2, 1, 2])?.numel() == 8
+    assert (try Layout.contiguous([1, 1, 1, 1, 1, 1, 1])) == .Err(.RankTooLarge { got: 7 })
+}

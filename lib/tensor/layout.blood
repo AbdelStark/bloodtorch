@@ -1,0 +1,54 @@
+namespace bt
+
+/// Largest number of dimensions a tensor can have.
+pub const MAX_RANK: u64 = 6
+
+// `dims[rank..]` are 1 and `strides[rank..]` are 0. The Lean model is spec/BloodTorchSpec/Layout.lean.
+/// Sizes and strides of a tensor, and the position of its first element. Strides count elements.
+///
+/// A layout never reaches past the buffer it was made for (TEN-1). Its fields are private, so only
+/// `Layout.contiguous` and the shape operations can make one (TEN-2).
+@derive(Copy, Eq) pub struct Layout {
+    priv dims: [u64; 6]
+    priv strides: [u64; 6]
+    priv rank: u64
+    priv offset: u64
+}
+
+/// Row-major layout without gaps. Fails with `RankTooLarge` above `MAX_RANK` dimensions, and with
+/// `SizeOverflow` if the element count, ignoring sizes of 0, does not fit in a `u64` (TEN-3).
+pub fn Layout.contiguous(shape: [u64]) -> Layout fails { TensorError } {
+    let rank = shape.len()
+    if rank > MAX_RANK { fail .RankTooLarge { got: rank } }
+    let l = Layout { dims: [1; 6], strides: [0; 6], rank, offset: 0 }
+    let stride: u64 = 1
+    // Skipping zeros bounds the product of the sizes in every order, so no permutation can overflow.
+    let bound: u64 = 1
+    for i in 0..rank {
+        let axis = rank - 1 - i
+        let dim = shape[axis]
+        l.dims[axis] = dim
+        l.strides[axis] = stride
+        bound = bound.checked_mul(std.num.max(dim, 1)) ?? fail .SizeOverflow { op: "Layout.contiguous" }
+        stride = stride * dim
+    }
+    l
+}
+
+/// Number of elements. A scalar has one.
+pub fn Layout.numel(l: Layout) -> u64 {
+    let n: u64 = 1
+    for i in 0..l.rank { n = n * l.dims[i] }
+    n
+}
+
+/// Buffer position of the element at `index`. Traps if `index` is not valid for the shape.
+pub fn Layout.position(l: Layout, index: [u64]) -> u64 {
+    assert index.len() == l.rank
+    let at = l.offset
+    for i in 0..l.rank {
+        assert index[i] < l.dims[i]
+        at = at + index[i] * l.strides[i]
+    }
+    at
+}

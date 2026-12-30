@@ -1,0 +1,4 @@
+namespace bt
+
+/// Element type of a tensor.
+@derive(Copy, Eq, Show) pub enum DType { F32, F16, Bf16 }
