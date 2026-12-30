@@ -1,13 +1,10 @@
-// What build.mjs needs to know about this project.
-import { render } from './markdown.mjs'
-
 const summary = 'Tensors and neural-network inference in Blood, with names that follow PyTorch. Watch a small attention mask computed by its kernels in your browser.'
 
 export default {
   name: 'bloodtorch',
   description: summary,
   ground: 'ink',
-  warning: ['Pre-alpha and under construction.', 'bloodtorch cannot generate text yet. It is an independent project and is not affiliated with PyTorch.'],
+  warning: ['Pre-alpha and under construction.', 'The command line can generate text from a local checkpoint. The browser playground is not built. It is an independent project and is not affiliated with PyTorch.'],
   status: 'pre-alpha',
   nav: [['Attention', 'index.html#attention'], ['Docs', 'docs/index.html'], ['Status', 'docs/status.html']],
   copy: [
@@ -15,10 +12,6 @@ export default {
     ['fixtures/lean/model.json', 'demo/model.json'],
   ],
   modules: ['demo/bloodtorch-site.wasm'],
-  // The snippet is a file of the demo package, so it compiles or the site does not build.
-  values: (read) => ({
-    snippet: render('```blood\n' + read('site/demo/snippet.blood').split('\n').slice(2).join('\n').trim() + '\n```', { link: (h) => h, highlight: true }).html,
-  }),
   pages: [
     { file: 'index.html', out: 'index.html', title: 'bloodtorch: open weights, held to the light', className: 'landing', description: summary,
       css: ['theme.css', 'landing.css'], scripts: ['attention.mjs'] },

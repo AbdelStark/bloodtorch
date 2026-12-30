@@ -1,0 +1,13 @@
+namespace bloodtorch_site_render
+
+pub fn html(src: str) -> str {
+    md.to_html(src)
+}
+
+test "renders a heading with an id" {
+    assert html("# Notes\n") == "<h1 id=\"notes\">Notes</h1>\n"
+}
+
+test "escapes raw html" {
+    assert html("<script>alert(1)</script>\n") == "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>\n"
+}

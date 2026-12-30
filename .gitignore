@@ -9,6 +9,7 @@ htmlcov/
 dist/
 site/dist/
 site/demo/out/
+site/render/out/
 .cache/
 runs/
 data/
