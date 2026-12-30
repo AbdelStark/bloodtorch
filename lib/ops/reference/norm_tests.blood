@@ -77,4 +77,6 @@ test "normalization kernels do not allocate" {
     let w = uneven(17)
     let out: Vec<f32> = Vec.filled(34, 0.0)
     norms_without_heap(x, w, mut out)
+    // The last kernel ran: it centers each row around 0 before scaling.
+    assert out != Vec.filled(34, 0.0)
 }
