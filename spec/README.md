@@ -62,3 +62,14 @@ The tests and traces use one configuration:
 | Vocabulary | 32 |
 | Rotary base, normalization epsilon | 10000, 1e-5 |
 | Bias, tied output | none |
+
+## Golden traces
+
+`fixtures/lean/` holds the values of every operation, attention, one decoder layer, and the two-layer model, in the format [`trace.v1`](../docs/schemas/README.md). Inputs come from a generator with a fixed seed per file. After a change to a definition, regenerate the traces and their digests:
+
+```sh
+(cd spec && lake exe emit --out ../fixtures/lean)
+uv run --directory tools python fixtures.py --record lean "lean 4.37.0" "cd spec && lake exe emit --out ../fixtures/lean"
+```
+
+Two runs on one platform write the same bytes. Another platform may differ in the last bits, because `exp`, `sin`, `cos`, `tanh`, and `pow` come from its C library, and in the `platform` field. Projection weights of the layer and the model are drawn from [-1/4, 1/4], which keeps activations near one, where the absolute tolerance T-OP is meaningful.

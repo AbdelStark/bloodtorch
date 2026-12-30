@@ -5,3 +5,8 @@ defaultTargets = ["BloodTorchSpec"]
 [[lean_lib]]
 name = "BloodTorchSpec"
 leanOptions = { warningAsError = true, autoImplicit = false }
+
+[[lean_exe]]
+name = "emit"
+root = "Emit"
+leanOptions = { warningAsError = true, autoImplicit = false }

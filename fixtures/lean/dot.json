@@ -1,0 +1,54 @@
+{
+  "schema": "bloodtorch.trace.v1",
+  "producer": {"name": "lean", "version": "4.37.0", "platform": "arm64-apple-darwin24.6.0"},
+  "cases": [
+    {
+      "op": "dot",
+      "case": "1",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [1], "bits": ["bf06bc82"]},
+        {"name": "b", "dtype": "f32", "shape": [1], "bits": ["bda3f1e0"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [], "bits": ["3d2c92a8"]}
+      ]
+    },
+    {
+      "op": "dot",
+      "case": "16",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [16], "bits": ["bf1f41e8", "3ef7b488", "3ede37d4", "bf43fa8a", "bf16a164", "bd629420", "3d4e81c0", "3ec96a48", "3ed113b8", "bf491e68", "3e0a5868", "3f13d734", "bd95e730", "bdd95440", "bf78cf94", "bea1b6e4"]},
+        {"name": "b", "dtype": "f32", "shape": [16], "bits": ["3f765e22", "be2771e0", "3f50661a", "3eab6138", "3ef68e74", "be601250", "bf016d54", "bf33aebe", "bf22b4d6", "bf350cb0", "bf5ab9d4", "be86f228", "3d15f3a0", "beaba04c", "becf65c0", "3e379208"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [], "bits": ["bf415386"]}
+      ]
+    },
+    {
+      "op": "dot",
+      "case": "33",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [33], "bits": ["3f126934", "bd6f3ce0", "beb58ee0", "3f21f768", "3f0c075e", "3f374202", "3ec2cc0c", "3f3aaf8a", "3edbb100", "3f5b9170", "bed6f0f0", "bf2cb8b2", "3f4743e2", "3f54e924", "3f47ab9e", "bf0c5464", "3d3c14e0", "3f420e46", "bf7f3ab0", "bf799c24", "3e7e8428", "be00ee00", "be9a97b4", "3e63e7e0", "3e9aa7bc", "3f0d75f8", "bdb19eb0", "3f6ee256", "bf34ccee", "3f085b56", "bf43221e", "3e3b8f78", "3ef390e0"]},
+        {"name": "b", "dtype": "f32", "shape": [33], "bits": ["bef5b87c", "3f0abe56", "bd500060", "bf3d69c2", "3f501ce6", "bf73b0f0", "3e85b51c", "3f7f5f44", "bf64251a", "3f430616", "bf7f5dfa", "3f51eeca", "3e1981c0", "be502840", "3ea0ee94", "3ea8c134", "3eb98d4c", "3f1f55a6", "3c156f80", "3ed3d1f4", "bf5a9ace", "be6ddcf8", "3f667b4e", "bcfc69c0", "3f787a3e", "3c29d200", "bf0bafa0", "3f50b90a", "3f6f5270", "3f1585c4", "bea86048", "bed82868", "bd60f0e0"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [], "bits": ["3f007543"]}
+      ]
+    },
+    {
+      "op": "dot",
+      "case": "64",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [64], "bits": ["bf10c2c2", "3f196f2a", "be339308", "3e2cdda0", "3d6333a0", "3ec90c68", "3e70b8a0", "bda39010", "bd82f1e0", "3ea06ec0", "bf6aac2e", "bebbe94c", "3e1a7d88", "3f16d796", "be3acfe8", "bf6be35a", "3dfd38e0", "3f07d640", "bf7bd0f6", "3ef75b0c", "3dc503e0", "be3f6af8", "3f00b5a6", "3f33d026", "3eaacf0c", "3eaa4210", "bdcff6f0", "3ddf2960", "3f18d4c6", "3f09f87a", "3ecbc690", "3eb28780", "bdadd5e0", "3f2794fc", "bf7459a2", "bec13ce8", "bf505d7c", "bea1fb0c", "bf34aad4", "3f267ab6", "beb82adc", "bec3514c", "3e060be8", "3f78b9e6", "3f3237f4", "3f401c84", "3f0b9392", "be843f78", "bf42b64e", "3efa6ac0", "3f20833a", "bea5250c", "3f5b8b56", "3f1947d8", "bf6dd146", "bf30b852", "3d79ce60", "3e8348a4", "bf20e4a4", "bf4d1c78", "bf7aa516", "3f56adb6", "bf03411c", "3e89d860"]},
+        {"name": "b", "dtype": "f32", "shape": [64], "bits": ["3f5b666a", "3f57c16e", "3e848f3c", "3f6b6b50", "3b967700", "be198288", "3eb7c8a0", "3d838860", "3f317080", "3f6f51f2", "3d68c440", "be730fc0", "bf6eb05a", "bf1269f0", "3f14473e", "bed03cf8", "3f7bcd68", "3ee18644", "3eb1eb14", "bf128af4", "3beca800", "3d5330e0", "be01a048", "be753cb0", "3f26d764", "bedbab88", "becfd098", "bf3ee27e", "3ec35058", "3f473f94", "bf127160", "beb28b80", "3ed46160", "3f0c447e", "bf2af102", "3f3624b2", "be127618", "be714c70", "3f24eb94", "3eaa8208", "3e470e38", "bd8446a0", "3ef8ff58", "befb3c48", "bea31310", "bf176bc2", "3c8ee140", "3e8fe0c4", "beb27b80", "bece60f8", "be41a818", "bf296bc0", "bf37e596", "3df9b710", "3e100508", "3edbb738", "be1d63f8", "3e8e0588", "3eea0c58", "bf449ce2", "bc6cdc80", "3f38fe10", "3f55627c", "3f587dee"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [], "bits": ["bef7b454"]}
+      ]
+    }
+  ]
+}
