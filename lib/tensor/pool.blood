@@ -1,0 +1,72 @@
+// Linear scratch buffers for decode. See RFC-0008.
+namespace bt
+
+/// Fixed scratch buffers for one decode step, sized from the model configuration.
+pub linear struct BufferPool {
+    priv slabs: Vec<Vec<f32>>
+    priv lent: u64
+    priv sizes: Vec<u64>
+    // A lent size-0 slot is still empty, so emptiness cannot mark a loan.
+    priv taken: Vec<bool>
+}
+
+/// One buffer borrowed from a `BufferPool`. Give it back before the pool is closed.
+pub linear struct Scratch {
+    priv buf: Vec<f32>
+    priv slot: u64
+}
+
+/// Allocates one buffer per entry of `sizes`.
+pub fn BufferPool.open(sizes: [u64]) -> BufferPool {
+    let slabs: Vec<Vec<f32>> = []
+    let taken: Vec<bool> = []
+    for n in sizes {
+        slabs.push(Vec.filled(n, 0.0))
+        taken.push(false)
+    }
+    BufferPool { slabs, lent: 0, sizes: sizes.to_vec(), taken }
+}
+
+/// Lends `slot`. Traps if the slot is out of range or already lent. Contents are unspecified.
+pub fn BufferPool.lend(mut p: BufferPool, slot: u64) -> Scratch {
+    assert slot < p.slabs.len()
+    assert !p.taken[slot]
+    let buf = p.slabs.take(slot) catch {
+        NotFound => {
+            assert false
+            Vec.new<f32>()
+        }
+    }
+    p.taken[slot] = true
+    p.lent += 1
+    Scratch { buf, slot }
+}
+
+/// Returns a lent buffer to the pool. Traps if `s` does not belong to a lent slot of `p`.
+pub fn BufferPool.give_back(mut p: BufferPool, move s: Scratch) -> () {
+    let Scratch { buf, slot } = s
+    assert slot < p.slabs.len()
+    assert p.taken[slot]
+    assert buf.len() == p.sizes[slot]
+    let leftover = p.slabs.replace(slot, move buf) catch {
+        NotFound => {
+            assert false
+            Vec.new<f32>()
+        }
+    }
+    assert leftover.len() == 0
+    p.taken[slot] = false
+    assert p.lent > 0
+    p.lent -= 1
+}
+
+/// Releases the pool. Traps if a buffer is still lent. A pool dropped without `close` does not compile.
+pub fn BufferPool.close(move p: BufferPool) -> () requires p.lent == 0 {
+    let BufferPool { slabs: _, lent: _, sizes: _, taken: _ } = p
+}
+
+/// Runs `f` on the lent buffer. Access goes through a closure because the language has no mutable return type.
+pub fn Scratch.with_data<R>(mut s: Scratch, f: (mut [f32]) -> R from { f }) -> R {
+    let n = s.buf.len()
+    f(mut s.buf.slice_mut(0, n))
+}
