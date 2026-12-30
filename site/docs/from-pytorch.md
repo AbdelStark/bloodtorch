@@ -30,4 +30,4 @@ The reasons are in [RFC-0001](../../docs/rfcs/RFC-0001-language-target-and-toolc
 
 ## What has no counterpart yet
 
-There is no optimizer, no data loader and no GPU. The backward pass is specified, and today only the recording exists.
+There is no optimizer, no data loader, no tokenizer and no GPU.

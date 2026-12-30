@@ -1,0 +1,5 @@
+# The model, the goldens and the gates judge the kernels. See RFC-0017.
+/spec/ @AbdelStark
+/fixtures/ @AbdelStark
+/tools/ci/ @AbdelStark
+/.github/ @AbdelStark
