@@ -1,0 +1,182 @@
+namespace bt
+
+// Naive counterpart of a view: every operation copies all elements, index by index.
+priv struct Copied { shape: Vec<u64>, values: Vec<f32> }
+
+priv fn row_major(shape: [u64], index: [u64]) -> u64 {
+    let at: u64 = 0
+    for i in 0..shape.len() { at = at * shape[i] + index[i] }
+    at
+}
+
+// The element at each index of `shape` is the one that `old_index` finds in `c`.
+priv fn rebuilt(c: Copied, move shape: Vec<u64>, old_index: [u64] -> Vec<u64>) -> Copied {
+    let values: Vec<f32> = []
+    if !shape.contains(0) {
+        let index: Vec<u64> = Vec.filled(shape.len(), 0)
+        loop {
+            values.push(c.values[row_major(c.shape, old_index(index))])
+            if !next_index(mut index, shape) { break }
+        }
+    }
+    Copied { shape, values }
+}
+
+// `dim` or its negative spelling.
+priv fn either_sign(mut r: std.rand.Rng, dim: u64, rank: u64) -> i64 {
+    if r.below(2) == 0 { dim.to_i64() } else { dim.to_i64() - rank.to_i64() }
+}
+
+test "TEN-1: random sequences of shape operations equal an index-by-index copy" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let applied: [u64; 5] = [0; 5]
+    for _trial in 0..150 {
+        let start = random_shape(mut r)
+        let n: u64 = 1
+        for d in start { n = n * d }
+        let base = tensor(to_vec(arange(n)?), start)?
+        let v = base.as_view()
+        let want = Copied { shape: start.clone(), values: to_vec(base) }
+        for _step in 0..6 {
+            let rank = want.shape.len()
+            let op = r.below(5)
+            if op < 3 && rank == 0 { continue }
+            if op == 3 && rank == MAX_RANK { continue }
+            if op == 0 {
+                let (a, b) = (r.below(rank), r.below(rank))
+                v = v.transpose(either_sign(mut r, a, rank), either_sign(mut r, b, rank))?
+                let shape = want.shape.clone()
+                shape[a] = want.shape[b]
+                shape[b] = want.shape[a]
+                want = rebuilt(want, move shape, { index =>
+                    let old = index.to_vec()
+                    old[a] = index[b]
+                    old[b] = index[a]
+                    old
+                })
+            } else if op == 1 {
+                let order: Vec<u64> = []
+                for i in 0..rank { order.push(i) }
+                r.shuffle(mut order)
+                let dims: Vec<i64> = []
+                let shape: Vec<u64> = []
+                for axis in order {
+                    dims.push(either_sign(mut r, axis, rank))
+                    shape.push(want.shape[axis])
+                }
+                v = v.permute(dims)?
+                want = rebuilt(want, move shape, { index =>
+                    let old = index.to_vec()
+                    for i in 0..index.len() { old[order[i]] = index[i] }
+                    old
+                })
+            } else if op == 2 {
+                let axis = r.below(rank)
+                let from = r.below(want.shape[axis] + 1)
+                let len = r.below(want.shape[axis] - from + 1)
+                v = v.narrow(either_sign(mut r, axis, rank), from, len)?
+                let shape = want.shape.clone()
+                shape[axis] = len
+                want = rebuilt(want, move shape, { index =>
+                    let old = index.to_vec()
+                    old[axis] = index[axis] + from
+                    old
+                })
+            } else if op == 3 {
+                let axis = r.below(rank + 1)
+                v = v.unsqueeze(either_sign(mut r, axis, rank + 1))?
+                let shape = want.shape.clone()
+                shape.insert(axis, 1)?
+                want.shape = move shape
+            } else {
+                // Fold everything into one dimension, which only a contiguous layout allows.
+                let count = numel(v)
+                if !is_contiguous(v) { continue }
+                v = v.view([count, 1])?
+                want.shape = [count, 1]
+            }
+            applied[op] += 1
+            assert shape(v) == want.shape
+            assert to_vec(v) == want.values
+        }
+    }
+    for count in applied { assert count > 20 }
+}
+
+test "shape operations keep the dtype and leave the tensor unrecorded" {
+    let t = from_storage(.Bf16([0x3f80, 0x4000, 0x4040, 0x4080]), [2, 2])?
+    let v = t.as_view().transpose(0, 1)?
+    assert dtype(v) == .Bf16
+    assert to_vec(v) == [1.0, 3.0, 2.0, 4.0]
+    assert v.node.is_none()
+}
+
+test "view needs a contiguous input with the same element count" {
+    let t = arange(6)?
+    let v = t.as_view().view([2, 3])?
+    assert (try v.view([4])).err() == .Some(.NumelMismatch { op: "view", want: 4, got: 6 })
+    let turned = v.transpose(0, 1)?
+    assert (try turned.view([6])).err() == .Some(.NumelMismatch { op: "view", want: 6, got: 6 })
+    // Whole rows stay contiguous behind an offset.
+    assert to_vec(v.narrow(0, 1, 1)?.view([3])?) == [3.0, 4.0, 5.0]
+}
+
+test "API-4: dimensions outside the rank fail with DimOutOfRange" {
+    let t = zeros([2, 3])?
+    let v = t.as_view()
+    for dim in [2i64, -3, std.i64.MIN, std.i64.MAX] {
+        assert (try v.transpose(0, dim)).err() == .Some(.DimOutOfRange { op: "transpose", dim, rank: 2 })
+        assert (try v.transpose(dim, 0)).err() == .Some(.DimOutOfRange { op: "transpose", dim, rank: 2 })
+        assert (try v.permute([0, dim])).err() == .Some(.DimOutOfRange { op: "permute", dim, rank: 2 })
+        assert (try v.narrow(dim, 0, 1)).err() == .Some(.DimOutOfRange { op: "narrow", dim, rank: 2 })
+    }
+    assert (try v.unsqueeze(3)).err() == .Some(.DimOutOfRange { op: "unsqueeze", dim: 3, rank: 3 })
+    assert (try v.unsqueeze(-4)).err() == .Some(.DimOutOfRange { op: "unsqueeze", dim: -4, rank: 3 })
+}
+
+test "permute needs each dimension once" {
+    let t = zeros([2, 3])?
+    let v = t.as_view()
+    assert (try v.permute([0])).err() == .Some(.RankMismatch { op: "permute", want: 2, got: 1 })
+    assert (try v.permute([1, -1])).err() == .Some(.DimOutOfRange { op: "permute", dim: -1, rank: 2 })
+}
+
+test "narrow past the end fails without overflow" {
+    let t = zeros([2, 3])?
+    let v = t.as_view()
+    for (start, len) in [(0u64, 4u64), (3, 1), (4, 0), (1, std.u64.MAX), (std.u64.MAX, 1)] {
+        let want = TensorError.ShapeMismatch { op: "narrow", lhs: [2, 3], rhs: [start, len] }
+        assert (try v.narrow(1, start, len)).err() == .Some(move want)
+    }
+    assert numel(v.narrow(1, 3, 0)?) == 0
+    // Without elements the strides can be huge: these two offsets would add up to 2^64.
+    let empty = zeros([0, 3, 1 << 62])?
+    assert numel(empty.as_view().narrow(1, 3, 0)?.narrow(2, 1 << 62, 0)?) == 0
+}
+
+test "unsqueeze stops at MAX_RANK" {
+    let t = zeros([1, 1, 1, 1, 1, 1])?
+    assert (try t.as_view().unsqueeze(0)).err() == .Some(.RankTooLarge { got: 7 })
+}
+
+test "shape operations do not allocate" {
+    let t = zeros([2, 3, 4])?
+    let v = t.as_view()
+    let allocs = std.perf.heap_allocs()
+    let copies = std.perf.buffer_copies()
+    let w = v.transpose(0, 1)?.permute([2, 0, 1])?.narrow(0, 1, 2)?.unsqueeze(-1)?
+    let x = v.view([6, 4])?
+    assert std.perf.heap_allocs() == allocs
+    assert std.perf.buffer_copies() == copies
+    assert numel(w) == 12 && numel(x) == 24
+}
+
+test "contiguity ignores the stride of a dimension of size 1" {
+    let column = zeros([3, 1])?
+    assert is_contiguous(column.as_view().transpose(0, 1)?)
+    let t = zeros([2, 3])?
+    assert is_contiguous(t.as_view().unsqueeze(0)?.unsqueeze(-1)?)
+    assert !is_contiguous(t.as_view().transpose(0, 1)?)
+    assert !is_contiguous(t.as_view().narrow(1, 0, 2)?)
+    assert is_contiguous(t.as_view().narrow(1, 0, 0)?)
+}

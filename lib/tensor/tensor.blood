@@ -102,8 +102,7 @@ priv fn with_storage(op: str, move storage: Storage, shape: [u64]) -> Tensor fai
 ///
 /// `bt.shape(bt.zeros([2, 3])?)` is `[2, 3]`.
 pub fn shape<A: AsView>(a: A) -> Vec<u64> {
-    let l = a.as_view().layout
-    l.dims[0..l.rank].to_vec()
+    layout_dims(a.as_view().layout)
 }
 
 /// Number of elements. PyTorch: `t.numel()`.
