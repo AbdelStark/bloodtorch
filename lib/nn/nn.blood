@@ -1,2 +1,39 @@
 // Layers and functional operations. See RFC-0007.
 namespace bt.nn
+
+/// One parameter of a module: the checkpoint key and the shape that `assign` accepts.
+pub struct ParamSpec {
+    /// Dotted name, equal to the Hugging Face key.
+    pub name: str
+    /// Sizes of each dimension.
+    pub shape: Vec<u64>
+}
+
+/// Why `assign` refused a tensor.
+@derive(Show, Eq) pub enum ParamError {
+    /// `name` is not a parameter of this module.
+    UnknownName { name: str }
+    /// `name` exists, but the tensor does not have shape `want`.
+    ShapeMismatch { name: str, want: Vec<u64>, got: Vec<u64> }
+}
+
+/// A layer or a composite of layers. Trait methods are pure: they name parameters and store tensors.
+pub trait Module {
+    /// Appends one spec per parameter, in declaration order. Names start with `prefix`.
+    fn named_parameters(m: Self, prefix: str, mut out: Vec<ParamSpec>) -> ()
+
+    /// Stores `t` under `name`, relative to this module. Fails when the name or shape is wrong.
+    fn assign(mut m: Self, name: str, move t: bt.Tensor) -> () fails { ParamError }
+}
+
+/// Appends the parameters of child `m`, whose names start with `prefix` and `field`.
+pub fn child_parameters<M: Module>(m: M, prefix: str, field: str, mut out: Vec<ParamSpec>) -> () {
+    m.named_parameters("${prefix}${field}.", mut out)
+}
+
+/// Returns the remainder of `name` when its first segment is `field`.
+pub fn strip_field(name: str, field: str) -> Option<str> {
+    let head = "${field}."
+    if !name.starts_with(head) { return .None }
+    .Some(name[head.len()..].clone())
+}
