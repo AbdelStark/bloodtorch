@@ -47,6 +47,10 @@ pub const MAX_RANK: u64 = 6
 /// `Bf16` holds raw bit patterns: the language has no `bf16` primitive.
 pub enum Storage { F32(Vec<f32>), F16(Vec<f16>), Bf16(Vec<u16>) }
 
+/// Conversions for `Bf16` elements. `f16` has them in the standard library.
+pub fn bf16_to_f32(bits: u16) -> f32
+pub fn f32_to_bf16(x: f32) -> u16
+
 pub struct Tensor {
     priv storage: Storage
     priv layout: Layout

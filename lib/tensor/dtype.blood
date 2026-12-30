@@ -2,3 +2,35 @@ namespace bt
 
 /// Element type of a tensor.
 @derive(Copy, Eq, Show) pub enum DType { F32, F16, Bf16 }
+
+/// Elements of a tensor. `Bf16` holds bit patterns, because the language has no `bf16` type:
+/// `bf16_to_f32` and `f32_to_bf16` convert them.
+pub enum Storage { F32(Vec<f32>), F16(Vec<f16>), Bf16(Vec<u16>) }
+
+/// Exact value of a `bf16` bit pattern.
+pub fn bf16_to_f32(bits: u16) -> f32 { std.f32.from_bits(bits.to_u32() << 16) }
+
+/// Bit pattern of the `bf16` value nearest to `x`, ties to even. A value past the largest finite one
+/// by half a step or more becomes infinite, and every NaN becomes 0x7fc0.
+pub fn f32_to_bf16(x: f32) -> u16 {
+    if x != x { return 0x7fc0 }
+    let bits = x.to_bits()
+    let low = bits >> 16
+    // Adding the last kept bit makes a tie round up only when `low` is odd. A carry out of the
+    // mantissa raises the exponent, which is the next value, up to infinity.
+    let up = ((bits & 0xffff) + (low & 1)) > 0x8000
+    (if up { low + 1 } else { low }).to_u16()
+}
+
+priv fn storage_dtype(s: Storage) -> DType {
+    match s { .F32(_) => .F32, .F16(_) => .F16, .Bf16(_) => .Bf16 }
+}
+
+priv fn storage_len(s: Storage) -> u64 {
+    match s { .F32(v) => v.len(), .F16(v) => v.len(), .Bf16(v) => v.len() }
+}
+
+/// One element, widened exactly (NUM-5).
+priv fn storage_at(s: Storage, i: u64) -> f32 {
+    match s { .F32(v) => v[i], .F16(v) => v[i].to_f32(), .Bf16(v) => bf16_to_f32(v[i]) }
+}
