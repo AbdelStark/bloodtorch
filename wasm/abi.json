@@ -20,6 +20,7 @@
     "bt_run_case:function",
     "bt_timings:function",
     "bt_tokenizer_close:function",
+    "bt_tokenizer_decode:function",
     "bt_tokenizer_encode:function",
     "bt_tokenizer_open:function",
     "memory:memory"

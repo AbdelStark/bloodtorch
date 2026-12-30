@@ -38,6 +38,10 @@ Refresh typed views after `memory.grow`. Pass `u64` values as `BigInt`.
 | `bt_timings(h, out) -> i32` | Writes `bloodtorch.timings.v1` JSON |
 | `bt_last_error(out) -> i32` | Writes `{"code","message"}` for the last recorded error |
 | `bt_model_close(h) -> i32` | Releases the model |
+| `bt_tokenizer_open(json) -> u64` | Tokenizer handle, or `0` on failure |
+| `bt_tokenizer_encode(h, text, ids) -> i32` | Token count, or a negative status |
+| `bt_tokenizer_decode(h, ids, out) -> i32` | UTF-8 byte count, or a negative status |
+| `bt_tokenizer_close(h) -> i32` | Releases the tokenizer |
 
 `bt_generate_next` needs at least 256 bytes in `out`. A longer token returns `-11` and keeps the text for the next call.
 

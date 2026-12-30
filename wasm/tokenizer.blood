@@ -2,6 +2,7 @@ namespace bt.wasm
 
 priv enum EncodeOut {
     Ids { ids: Vec<u32> }
+    Text { text: str }
     Failed
 }
 
@@ -36,8 +37,19 @@ priv enum EncodeOut {
     let encoded = std.hot.try_with_box(handle) { tokenizer => encode_ids(tokenizer, source) }
     if encoded is .None { return -2 }
     match encoded ?? .Failed {
-        .Failed => -3
+        .Failed | .Text { .. } => -3
         .Ids { ids: got } => write_ids(got, mut ids)
+    }
+}
+
+/// Decodes `ids` with the tokenizer of `handle`. Writes UTF-8 into `out` and returns the byte count, or a negative status.
+@export("bt_tokenizer_decode") pub fn bt_tokenizer_decode(handle: u64, ids: [u32], mut out: [u8]) -> i32 {
+    let decoded = std.hot.try_with_box(handle) { tokenizer => decode_ids(tokenizer, ids) }
+    if decoded is .None { return -2 }
+    match decoded ?? .Failed {
+        .Failed => -3
+        .Text { text } => write_text(text, mut out)
+        .Ids { .. } => -3
     }
 }
 
@@ -55,8 +67,24 @@ priv fn encode_ids(tokenizer: bt.hub.Tokenizer, source: str) -> EncodeOut {
     .Ids { ids }
 }
 
+priv fn decode_ids(tokenizer: bt.hub.Tokenizer, ids: [u32]) -> EncodeOut {
+    let text = bt.hub.Tokenizer.decode(tokenizer, ids, false) catch {
+        bt.hub.TokenizeError.PatternBudget { .. } | bt.hub.TokenizeError.UnknownId { .. } => {
+            return .Failed
+        }
+    }
+    .Text { text }
+}
+
 priv fn write_ids(got: Vec<u32>, mut ids: [u32]) -> i32 {
     if ids.len() < got.len() { return -4 }
     for i in 0..got.len() { ids[i] = got[i] }
     got.len().to_i32()
+}
+
+priv fn write_text(text: str, mut out: [u8]) -> i32 {
+    let bytes = std.bytes.of_str(text)
+    if out.len() < bytes.len() { return -4 }
+    for i in 0..bytes.len() { out[i] = bytes[i] }
+    bytes.len().to_i32()
 }

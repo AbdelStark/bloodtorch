@@ -122,11 +122,14 @@ jobs:
 
   wasm:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
       - uses: ./.github/actions/setup-blood
       - name: Install the wasm toolchain
         run: |
@@ -137,7 +140,16 @@ jobs:
           clang --version
           wasm-ld --version
           node --version
+      - id: models
+        run: |
+          mkdir -p .cache/models
+          echo "key=$(python3 tools/ci/model_cache.py)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/models
+          key: ${{ steps.models.outputs.key }}
       - run: python3 tools/fetch_tokenizers.py
+      - run: python3 tools/fetch_models.py
       - run: |
           mkdir -p runs
           node wasm/test/parity.mjs | tee runs/wasm.txt
@@ -146,6 +158,7 @@ jobs:
           node --test site/test
           node site/test/storage.browser.mjs
           node site/test/playground.browser.mjs
+          node bench/wasm/test.mjs
         env:
           BLOOD_CC: clang
           BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld
