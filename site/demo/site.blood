@@ -1,0 +1,118 @@
+// The demo on the project page: the two-layer reference model of `spec/`, evaluated with the kernels and
+// layers of the library. The library has no forward pass for the whole model yet, so this file composes one.
+namespace bt.site
+
+const VOCAB: u64 = 32
+const HIDDEN: u64 = 16
+const INNER: u64 = 32
+const HEADS: u64 = 4
+const KV_HEADS: u64 = 2
+const LAYERS: u64 = 2
+const MAX_IDS: u64 = 16
+const EPS: f32 = 0.00001
+
+/// Runs the model on `ids`. `weights` holds every parameter in the order of `fixtures/lean/model.json`.
+///
+/// `attention` receives, for each layer and head, a square of `ids.len()` rows with the weights that
+/// `attend` computed. Positions that it never visits stay 0. `logits` receives one row per position.
+/// Returns 0, 1 if a buffer has the wrong size, 2 if an id is out of range, or 3 if the library fails.
+@export("btsite_run")
+pub fn run(weights: [f32], ids: [u32], mut attention: [f32], mut logits: [f32]) -> u32 {
+    let n = ids.len()
+    if n == 0 || n > MAX_IDS || attention.len() != LAYERS * HEADS * n * n || logits.len() != n * VOCAB { return 1 }
+    if weights.len() != 2 * VOCAB * HIDDEN + HIDDEN + LAYERS * layer_size() { return 1 }
+    for id in ids { if id.to_u64() >= VOCAB { return 2 } }
+    provide { bt.Device.WasmHost, bt.Autograd.NoGrad } {
+        try { forward(weights, ids, mut attention, mut logits)? } catch { _ => return 3 }
+    }
+    0
+}
+
+fn layer_size() -> u64 {
+    2 * HIDDEN + 2 * HIDDEN * HIDDEN + 2 * (KV_HEADS * HIDDEN / HEADS) * HIDDEN + 3 * INNER * HIDDEN
+}
+
+/// The next `rows * cols` weights as a matrix.
+fn take(weights: [f32], mut at: u64, rows: u64, cols: u64) -> bt.Tensor fails { bt.TensorError } {
+    let from = at
+    at += rows * cols
+    bt.tensor(weights[from..at].to_vec(), [rows, cols])?
+}
+
+fn norm(x: bt.Tensor, weight: bt.Tensor) -> bt.Tensor fails { bt.TensorError } {
+    let out: Vec<f32> = Vec.filled(bt.numel(x), 0.0)
+    bt.ops.rms_norm(bt.to_vec(x), .F32(bt.to_vec(weight)), EPS, mut out, HIDDEN)
+    bt.tensor(move out, bt.shape(x))?
+}
+
+fn forward(weights: [f32], ids: [u32], mut attention: [f32], mut logits: [f32]) -> ()
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let n = ids.len()
+    let at: u64 = 0
+    let embed = bt.nn.Embedding { weight: take(weights, mut at, VOCAB, HIDDEN)? }
+    let x = embed.forward(ids)?
+    for layer in 0..LAYERS {
+        let input_norm = take(weights, mut at, 1, HIDDEN)?
+        let q = take(weights, mut at, HIDDEN, HIDDEN)?
+        let k = take(weights, mut at, HIDDEN / 2, HIDDEN)?
+        let v = take(weights, mut at, HIDDEN / 2, HIDDEN)?
+        let o = take(weights, mut at, HIDDEN, HIDDEN)?
+        let post_norm = take(weights, mut at, 1, HIDDEN)?
+        let gate = take(weights, mut at, INNER, HIDDEN)?
+        let up = take(weights, mut at, INNER, HIDDEN)?
+        let down = take(weights, mut at, HIDDEN, INNER)?
+
+        let h = norm(x, input_norm)?
+        let from = layer * HEADS * n * n
+        let mixed = attend(
+            bt.nn.functional.linear(h, q, .None)?, bt.nn.functional.linear(h, k, .None)?,
+            bt.nn.functional.linear(h, v, .None)?, n, mut attention[from..from + HEADS * n * n]
+        )?
+        x = bt.add(x, bt.nn.functional.linear(mixed, o, .None)?)?
+        let g = norm(x, post_norm)?
+        let opened = bt.nn.functional.silu(bt.nn.functional.linear(g, gate, .None)?)?
+        let wide = bt.mul(opened, bt.nn.functional.linear(g, up, .None)?)?
+        x = bt.add(x, bt.nn.functional.linear(wide, down, .None)?)?
+    }
+    let last = norm(x, take(weights, mut at, 1, HIDDEN)?)?
+    let out = bt.to_vec(bt.nn.functional.linear(last, take(weights, mut at, VOCAB, HIDDEN)?, .None)?)
+    for i in 0..out.len() { logits[i] = out[i] }
+}
+
+/// Grouped causal attention with rotary positions. Row `i` sees rows `0..=i` because `bt.ops.attend` gets
+/// no more than those.
+fn attend(q: bt.Tensor, k: bt.Tensor, v: bt.Tensor, n: u64, mut weights: [f32]) -> bt.Tensor
+    fails { bt.TensorError }
+{
+    let d = HIDDEN / HEADS
+    let rotary = bt.nn.RotaryEmbedding.new(d, 10000.0)
+    let (queries, keys, values) = (bt.to_vec(q), bt.to_vec(k), bt.to_vec(v))
+    let cos: Vec<f32> = Vec.filled(d, 0.0)
+    let sin: Vec<f32> = Vec.filled(d, 0.0)
+    for i in 0..n {
+        rotary.at(i, mut cos, mut sin)
+        bt.ops.rope(mut queries[i * HIDDEN..(i + 1) * HIDDEN], cos, sin, d)
+        bt.ops.rope(mut keys[i * KV_HEADS * d..(i + 1) * KV_HEADS * d], cos, sin, d)
+    }
+    let out: Vec<f32> = Vec.filled(n * HIDDEN, 0.0)
+    for h in 0..HEADS {
+        let shared = h / (HEADS / KV_HEADS)
+        let (head_keys, head_values) = (rows_of(keys, d, shared), rows_of(values, d, shared))
+        for i in 0..n {
+            let (row, to) = ((h * n + i) * n, i * HIDDEN + h * d)
+            let from = queries[to..to + d].to_vec()
+            bt.ops.attend(from, head_keys, head_values, i + 1, d, mut weights[row..row + n], mut out[to..to + d])
+        }
+    }
+    bt.tensor(move out, [n, HIDDEN])?
+}
+
+fn rows_of(x: [f32], d: u64, head: u64) -> Vec<f32> {
+    let rows: Vec<f32> = []
+    for r in 0..x.len() / (KV_HEADS * d) {
+        for i in 0..d { rows.push(x[(r * KV_HEADS + head) * d + i]) }
+    }
+    rows
+}

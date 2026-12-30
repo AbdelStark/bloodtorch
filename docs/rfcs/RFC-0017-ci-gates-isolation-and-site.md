@@ -109,6 +109,8 @@ GitHub Pages cannot set cross-origin isolation headers. The single-threaded modu
 
 `isolation`, `policy`, `spec`, and `core` start in M1, `parity` and `wasm` in M2, `model` in M4, `site` and deployment in M5. Until a gate exists, the `required` job lists it as not yet active.
 
+Until M5 a smaller site is published. It has a landing page, guides, and every page of the specification and the RFCs. `site/build.mjs` renders them with a small renderer of its own and no dependency, and it fails on a broken link. It writes to `site/dist`. The front page computes an attention mask with a module built from `site/demo`. The job `pages` builds it, and `deploy` needs `required` and `pages`. This is not the `site` gate: there are no browser tests, benchmarks, API reference or playground, only the snippet on the front page is compiled, and pending goldens do not block it.
+
 ## Testing Strategy
 
 - Isolation script: table tests over path lists for ISO-1 to ISO-3, including renames, and deletions versus additions in `pending.json`.
