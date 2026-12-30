@@ -1,0 +1,125 @@
+namespace bt.ops.reference
+
+// Agreement with Lean and PyTorch is tested in bench/matrix_tests.blood, which can read fixtures.
+
+// Magnitudes that make a sum depend on its order.
+priv fn uneven(n: u64) -> Vec<f32> {
+    let r = std.rand.seeded(n)
+    let v: Vec<f32> = []
+    let scales: [f32; 3] = [1.0e4, 1.0, 1.0e2]
+    for i in 0..n { v.push(r.range_f32(-1.0, 1.0) * scales[i % 3]) }
+    v
+}
+
+// NUM-1 written out for 16 terms.
+priv fn tree(s: [f32]) -> f32 {
+    let v0 = (s[0] + s[4]) + (s[8] + s[12])
+    let v1 = (s[1] + s[5]) + (s[9] + s[13])
+    let v2 = (s[2] + s[6]) + (s[10] + s[14])
+    let v3 = (s[3] + s[7]) + (s[11] + s[15])
+    (v0 + v1) + (v2 + v3)
+}
+
+priv fn sum(t: [f32]) -> f32 { sum_terms(t.len(), { i => t[i] }) }
+
+test "NUM-1: sums of fewer than 16 terms run in index order" {
+    assert sum([]).to_bits() == 0
+    let t = uneven(15)
+    assert sum(t[0..1]).to_bits() == (0.0f32 + t[0]).to_bits()
+    let want = 0.0f32
+    for x in t { want = want + x }
+    assert sum(t).to_bits() == want.to_bits()
+    // The accumulators start at +0.0, so a sum of negative zeros is +0.0.
+    assert sum([-0.0]).to_bits() == 0
+}
+
+test "NUM-1: 16 and 17 terms use the tree, then index order" {
+    let t = uneven(17)
+    assert sum(t[0..16]).to_bits() == tree(t[0..16]).to_bits()
+    assert sum(t).to_bits() == (tree(t[0..16]) + t[16]).to_bits()
+    let ordered = 0.0f32
+    for x in t { ordered = ordered + x }
+    assert ordered.to_bits() != sum(t).to_bits()
+}
+
+test "NUM-1: 32 and 33 terms add two rounds into each accumulator" {
+    let t = uneven(33)
+    let s: Vec<f32> = []
+    for i in 0..16u64 { s.push(t[i] + t[i + 16]) }
+    assert sum(t[0..32]).to_bits() == tree(s).to_bits()
+    assert sum(t).to_bits() == (tree(s) + t[32]).to_bits()
+    // One round after the other would be another number.
+    assert (tree(t[0..16]) + tree(t[16..32])).to_bits() != tree(s).to_bits()
+}
+
+test "NUM-2: a product is rounded before it is added" {
+    // (1 + 3e)^2 = 1 + 6e + 9e^2, whose last term a fused operation would keep.
+    let x = 1.0f32 + 3.0f32 * std.f32.EPSILON
+    assert dot([-1.0, x], [1.0, x]).to_bits() == (x * x - 1.0f32).to_bits()
+    assert std.f32.fma(x, x, -1.0).to_bits() != (x * x - 1.0f32).to_bits()
+}
+
+test "linear and matmul are dot products of rows and columns" {
+    let (m, k, n) = (3u64, 17u64, 2u64)
+    let (x, w) = (uneven(m * k), uneven(n * k))
+    let turned: Vec<f32> = []
+    for l in 0..k { for j in 0..n { turned.push(w[j * k + l]) } }
+    let tmp: Vec<f32> = Vec.filled(k, 0.0)
+    let out: Vec<f32> = Vec.filled(m * n, 0.0)
+    let product: Vec<f32> = Vec.filled(m * n, 0.0)
+    linear(x, .F32(w), .None, mut out, mut tmp, k)
+    matmul(x, turned, mut product, m, k, n)
+    for i in 0..m {
+        for j in 0..n {
+            let want = dot(x[i * k..(i + 1) * k], w[j * k..(j + 1) * k])
+            assert out[i * n + j].to_bits() == want.to_bits()
+            assert product[i * n + j].to_bits() == want.to_bits()
+        }
+    }
+    let bias: Vec<f32> = [0.5, -0.25]
+    let shifted: Vec<f32> = Vec.filled(m * n, 0.0)
+    linear(x, .F32(w), .Some(bias), mut shifted, mut tmp, k)
+    for i in 0..m * n { assert shifted[i].to_bits() == (out[i] + bias[i % n]).to_bits() }
+}
+
+test "NUM-5: linear gives the same bits for half-precision and widened weights" {
+    let k: u64 = 19
+    let x = uneven(2 * k)
+    let halves: Vec<f16> = []
+    let brains: Vec<u16> = []
+    for v in uneven(3 * k) {
+        halves.push((v * 0.001).to_f16())
+        brains.push((v.to_bits() >> 16).to_u16())
+    }
+    for w in [bt.ops.Row.F16(halves), .Bf16(brains)] {
+        let wide: Vec<f32> = Vec.filled(3 * k, 0.0)
+        widen(w, mut wide)
+        let tmp: Vec<f32> = Vec.filled(k, 0.0)
+        let (a, b) = (Vec.filled(6, 0.0f32), Vec.filled(6, 0.0f32))
+        linear(x, w, .None, mut a, mut tmp, k)
+        linear(x, .F32(wide), .None, mut b, mut tmp, k)
+        assert a == b
+    }
+}
+
+test "matmul over an empty dimension gives zeros" {
+    let out: Vec<f32> = Vec.filled(6, 9.0)
+    matmul([], [], mut out, 2, 0, 3)
+    assert out == Vec.filled(6, 0.0)
+}
+
+@budget(max_heap_allocs: 0) priv fn without_heap(x: [f32], w: [f32], h: [u16], mut out: [f32], mut tmp: [f32]) {
+    out[0] = dot(x, w)
+    widen(.Bf16(h), mut tmp)
+    linear(x, .Bf16(h), .None, mut out, mut tmp, x.len())
+    matmul(x, w, mut out, 1, x.len(), 1)
+}
+
+test "matrix kernels do not allocate" {
+    let (x, w) = (uneven(33), uneven(33))
+    let h: Vec<u16> = Vec.filled(33, 0x3f80)
+    let out: Vec<f32> = [0.0]
+    let tmp: Vec<f32> = Vec.filled(33, 0.0)
+    without_heap(x, w, h, mut out, mut tmp)
+    assert out[0].to_bits() == dot(x, w).to_bits()
+}

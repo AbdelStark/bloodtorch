@@ -1,0 +1,67 @@
+// Reference kernels: scalar loops that follow the rules of RFC-0004 literally. They define the bits
+// that the kernels of `bt.ops` must produce, so they are written to be read and not to be fast. Only
+// tests and benchmarks use them.
+namespace bt.ops.reference
+
+/// The sum of `term(i)` for `i < n`, in the order of NUM-1: "A sum of `n` terms uses 16 accumulators
+/// initialized to `+0.0`. Term `i` is added to accumulator `i mod 16` for `i < n - n mod 16`. Let
+/// `v[j] = (s[j] + s[j+4]) + (s[j+8] + s[j+12])` for `j` in `0..4`. The sum is
+/// `(v[0] + v[1]) + (v[2] + v[3])`, after which the remaining `n mod 16` terms are added in index
+/// order."
+pub fn sum_terms(n: u64, term: u64 -> f32) -> f32 {
+    let s: [f32; 16] = [0.0; 16]
+    let whole = n - n % 16
+    for i in 0..whole { s[i % 16] = s[i % 16] + term(i) }
+    let v: [f32; 4] = [0.0; 4]
+    for j in 0..4u64 { v[j] = (s[j] + s[j + 4]) + (s[j + 8] + s[j + 12]) }
+    let total = (v[0] + v[1]) + (v[2] + v[3])
+    for i in whole..n { total = total + term(i) }
+    total
+}
+
+/// Sum of the products `a[i] * b[i]`. Each product is rounded before it is added (NUM-2).
+pub fn dot(a: [f32], b: [f32]) -> f32 requires a.len() == b.len() { sum_terms(a.len(), { i => a[i] * b[i] }) }
+
+/// The exact `f32` value of each element (NUM-5).
+pub fn widen(src: bt.ops.Row, mut dst: [f32]) -> () requires src.len() == dst.len() {
+    for i in 0..dst.len() {
+        dst[i] = match src {
+            .F32(x) => x[i]
+            .F16(x) => x[i].to_f32()
+            .Bf16(x) => std.f32.from_bits(x[i].to_u32() << 16)
+        }
+    }
+}
+
+/// `out[i, j] = dot(x[i, ..], w[j, ..])`, plus `bias[j]` if there is a bias. `x` is m by k, `w` is n by
+/// k, and `out` is m by n, all row-major. `tmp` is scratch space for at least one widened row of `w`.
+pub fn linear(x: [f32], w: bt.ops.Row, bias: Option<[f32]>, mut out: [f32], mut tmp: [f32], k: u64) -> ()
+    requires k > 0 && x.len() % k == 0 && w.len() % k == 0 && tmp.len() >= k
+    requires out.len() == (x.len() / k) * (w.len() / k)
+{
+    let (m, n) = (x.len() / k, w.len() / k)
+    if bias is .Some(b) { assert b.len() == n }
+    for j in 0..n {
+        let (from, to) = (j * k, (j + 1) * k)
+        let row: bt.ops.Row = match w {
+            .F32(v) => .F32(v[from..to])
+            .F16(v) => .F16(v[from..to])
+            .Bf16(v) => .Bf16(v[from..to])
+        }
+        widen(row, mut tmp[0..k])
+        for i in 0..m {
+            let y = dot(x[i * k..(i + 1) * k], tmp[0..k])
+            out[i * n + j] = if bias is .Some(b) { y + b[j] } else { y }
+        }
+    }
+}
+
+/// `out[i, j]` is the sum of `a[i, l] * b[l, j]` over `l`. `a` is m by k, `b` is k by n, and `out` is m
+/// by n, all row-major. With `k == 0` every element is 0.
+pub fn matmul(a: [f32], b: [f32], mut out: [f32], m: u64, k: u64, n: u64) -> ()
+    requires a.len() == m * k && b.len() == k * n && out.len() == m * n
+{
+    for i in 0..m {
+        for j in 0..n { out[i * n + j] = sum_terms(k, { l => a[i * k + l] * b[l * n + j] }) }
+    }
+}

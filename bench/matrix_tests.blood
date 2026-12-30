@@ -1,0 +1,59 @@
+namespace bt.bench
+
+test "reference sum and dot match Lean" {
+    provide { std.sys.Host } {
+        let atol = tolerance("T-OP")?
+        for c in read_trace("fixtures/lean/sum.json")?.cases {
+            let x = input(c, "x")?
+            assert close([bt.ops.reference.sum_terms(x.len(), { i => x[i] })], widened(c.outputs[0])?, atol)
+        }
+        for c in read_trace("fixtures/lean/dot.json")?.cases {
+            assert close([bt.ops.reference.dot(input(c, "a")?, input(c, "b")?)], widened(c.outputs[0])?, atol)
+        }
+    }
+}
+
+test "reference linear matches Lean and PyTorch for each weight dtype" {
+    provide { std.sys.Host } {
+        let atol = tolerance("T-OP")?
+        for path in ["fixtures/lean/linear.json", "fixtures/ops/linear.json"] {
+            for c in read_trace(path)?.cases {
+                let x = input(c, "x")?
+                assert c.inputs[1].name == "weight"
+                let weight = trace_storage(c.inputs[1])?
+                let k = c.inputs[1].shape[1]
+                let want = widened(c.outputs[0])?
+                let out: Vec<f32> = Vec.filled(want.len(), 0.0)
+                let tmp: Vec<f32> = Vec.filled(k, 0.0)
+                if c.inputs.len() == 3 {
+                    let bias = input(c, "bias")?
+                    bt.ops.reference.linear(x, as_row(weight), .Some(bias), mut out, mut tmp, k)
+                } else {
+                    bt.ops.reference.linear(x, as_row(weight), .None, mut out, mut tmp, k)
+                }
+                assert close(out, want, atol)
+            }
+        }
+    }
+}
+
+test "reference matmul matches Lean and PyTorch" {
+    provide { std.sys.Host } {
+        let atol = tolerance("T-OP")?
+        let compared: u64 = 0
+        for path in ["fixtures/lean/matmul.json", "fixtures/ops/matmul.json"] {
+            for c in read_trace(path)?.cases {
+                // Batches, vectors, and half-precision results belong to bt.matmul.
+                let a = c.inputs[0].shape
+                let b = c.inputs[1].shape
+                if a.len() != 2 || b.len() != 2 || c.outputs[0].dtype != "f32" { continue }
+                let want = widened(c.outputs[0])?
+                let out: Vec<f32> = Vec.filled(want.len(), 1.0)
+                bt.ops.reference.matmul(input(c, "a")?, input(c, "b")?, mut out, a[0], a[1], b[1])
+                assert close(out, want, atol)
+                compared += 1
+            }
+        }
+        assert compared == 9
+    }
+}
