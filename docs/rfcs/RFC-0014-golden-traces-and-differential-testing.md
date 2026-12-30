@@ -98,7 +98,7 @@ Python 3.12 or later, managed with a committed `uv.lock`:
 |---|---|---|
 | `torch` | 2.16.0 | Operation, gradient, and model references |
 | `transformers` | 5.27.1 | Model references and chat templates |
-| `tokenizers` | 1.0.1 | Token ids |
+| `tokenizers` | 0.23.3 | Token ids. `transformers` 5.27.1 does not accept 1.x |
 | `safetensors` | 0.8.0 | Fixture files |
 | `numpy` | 2.6.0 | Required by the above |
 

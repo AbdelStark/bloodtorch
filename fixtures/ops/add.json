@@ -1,0 +1,138 @@
+{
+  "schema": "bloodtorch.trace.v1",
+  "producer": {"name": "torch", "version": "2.16.0", "platform": "darwin-arm64"},
+  "cases": [
+    {
+      "op": "add",
+      "case": "scalar_scalar",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [], "bits": ["bf01da4b"]},
+        {"name": "b", "dtype": "f32", "shape": [], "bits": ["3f124420"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [], "bits": ["3d834ea8"]}
+      ]
+    },
+    {
+      "op": "add",
+      "case": "2x3_2x3",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [2, 3], "bits": ["bebf442c", "bea2b987", "bf0dcd09", "3d0b7c37", "3f5fcb2b", "3f3d68c8"]},
+        {"name": "b", "dtype": "f32", "shape": [2, 3], "bits": ["3ee2cf3e", "be8a5eb0", "3db50505", "3f598956", "3f7035dc", "bf09638f"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 3], "bits": ["3d8e2c48", "bf168c1c", "beee58d1", "3f624119", "3fe80084", "3e5014e4"]}
+      ]
+    },
+    {
+      "op": "add",
+      "case": "3x1_1x4",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [3, 1], "bits": ["bddd4e4d", "3f6f6e7c", "bd369cf3"]},
+        {"name": "b", "dtype": "f32", "shape": [1, 4], "bits": ["3dc23bd6", "3f2ed775", "be4f2b5b", "3ea9dab2"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [3, 4], "bits": ["bc5893b8", "3f132dab", "be9ee941", "3e650e3e", "3f83dafb", "3fcf22f8", "3f3ba3a5", "3fa22dea", "3d4ddab9", "3f236da6", "be7cd298", "3e930714"]}
+      ]
+    },
+    {
+      "op": "add",
+      "case": "2x3x4_4",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [2, 3, 4], "bits": ["bf0a3217", "bf0050b1", "bebbcd7b", "be4d56ea", "3f6abef2", "bf51b56d", "bf41c62d", "3ea59c9d", "beb52c8f", "becf6ce4", "3f1d61b1", "3ec43363", "3f6b70ec", "bf0328b5", "3ccc5b84", "3ee6766a", "3f0548f3", "be24bf4b", "bf2265c6", "bedb3ad3", "3ed1d8fe", "3e994e9b", "3f50eca8", "3f7f5541"]},
+        {"name": "b", "dtype": "f32", "shape": [4], "bits": ["bd41a2ff", "bd8a9cb9", "bd8c7a2f", "bf2ae4a9"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 3, 4], "bits": ["bf164c47", "bf11a448", "bedeec07", "bf5e3a64", "3f5ea4c2", "bf630904", "bf535573", "beb02cb5", "becd60ef", "bef21412", "3f0bd26b", "be9195ef", "3f5f56bc", "bf147c4c", "bd32c69c", "be5ea5d0", "3ef25d86", "be6a0da8", "bf33f50c", "bf8c4109", "3eb9a49e", "3e6d4eda", "3f3f5d62", "3ea8e130"]}
+      ]
+    },
+    {
+      "op": "add",
+      "case": "1_2x1x5",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [1], "bits": ["bf536349"]},
+        {"name": "b", "dtype": "f32", "shape": [2, 1, 5], "bits": ["bf2fb38c", "bf02b96b", "bf47964f", "3f0aa84e", "3f02325d", "3f7245db", "3e6ea4f2", "bf41fa83", "bf20bc10", "be48c7bf"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [2, 1, 5], "bits": ["bfc18b6a", "bfab0e5a", "bfcd7ccc", "be9175f6", "bea261d8", "3df71490", "bf17ba0c", "bfcaaee6", "bfba0fac", "bf82ca9c"]}
+      ]
+    },
+    {
+      "op": "add",
+      "case": "0x3_1x3",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [0, 3], "bits": []},
+        {"name": "b", "dtype": "f32", "shape": [1, 3], "bits": ["3ecf98df", "3e09d312", "bf4bfd53"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [0, 3], "bits": []}
+      ]
+    },
+    {
+      "op": "add",
+      "case": "3x1_1x4_f16_f16",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f16", "shape": [3, 1], "bits": ["36b0", "b43e", "b9a5"]},
+        {"name": "b", "dtype": "f16", "shape": [1, 4], "bits": ["b3d8", "b3bf", "3791", "b520"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f16", "shape": [3, 4], "bits": ["3188", "31a1", "3b20", "2e40", "b815", "b80f", "32a6", "b8af", "bb9b", "bb95", "b372", "bc1a"]}
+      ]
+    },
+    {
+      "op": "add",
+      "case": "3x1_1x4_bf16_bf16",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "bf16", "shape": [3, 1], "bits": ["be8e", "bed6", "bf2b"]},
+        {"name": "b", "dtype": "bf16", "shape": [1, 4], "bits": ["beae", "3f49", "bf4c", "3eab"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "bf16", "shape": [3, 4], "bits": ["bf1e", "3f02", "bf8a", "3d68", "bf42", "3ebc", "bf9c", "bdac", "bf81", "3df0", "bfbc", "beab"]}
+      ]
+    },
+    {
+      "op": "add",
+      "case": "3x1_1x4_f16_bf16",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f16", "shape": [3, 1], "bits": ["aeae", "2a53", "bb53"]},
+        {"name": "b", "dtype": "bf16", "shape": [1, 4], "bits": ["3e85", "bf7b", "bf45", "bf5b"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [3, 4], "bits": ["3e1f2000", "bf8adc00", "bf5fb800", "bf75b800", "3e9e4c00", "bf6e5a00", "bf385a00", "bf4e5a00", "bf27e000", "bff2b000", "bfd7b000", "bfe2b000"]}
+      ]
+    },
+    {
+      "op": "add",
+      "case": "3x1_1x4_f32_f16",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "f32", "shape": [3, 1], "bits": ["bf5bc61e", "befd9e01", "bdf088db"]},
+        {"name": "b", "dtype": "f16", "shape": [1, 4], "bits": ["267d", "3b83", "390c", "b59d"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [3, 4], "bits": ["bf55491e", "3da4cf10", "be691878", "bf9acb0f", "bef0a401", "3ee321ff", "3e0ac3fe", "bf589f00", "bdbca0db", "3f524ee5", "3f036ee5", "beefc237"]}
+      ]
+    },
+    {
+      "op": "add",
+      "case": "3x1_1x4_bf16_f32",
+      "attrs": {},
+      "inputs": [
+        {"name": "a", "dtype": "bf16", "shape": [3, 1], "bits": ["3f39", "3f64", "be99"]},
+        {"name": "b", "dtype": "f32", "shape": [1, 4], "bits": ["3e87339a", "beb23106", "bef875c4", "3ea205c6"]}
+      ],
+      "outputs": [
+        {"name": "out", "dtype": "f32", "shape": [3, 4], "bits": ["3f7c99cd", "3ebfcefa", "3e731478", "3f850172", "3f93cce6", "3f0ae77d", "3ecf8a3c", "3f9a8172", "bd0e6330", "bf259883", "bf48bae2", "3c905c60"]}
+      ]
+    }
+  ]
+}

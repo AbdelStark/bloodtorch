@@ -1,0 +1,26 @@
+# Tools
+
+Python programs that produce and check the files under `fixtures/`, and the scripts behind the CI gates (`ci/`). None of them ships with the library. `uv.lock` pins every package ([RFC-0014](../docs/rfcs/RFC-0014-golden-traces-and-differential-testing.md#generators)). Run the commands from the repository root.
+
+| Command | Purpose |
+|---|---|
+| `uv run --directory tools python generate.py ops` | Regenerate `fixtures/ops/` with PyTorch and record it in the manifest |
+| `uv run --directory tools python generate.py ops --check` | Compare the committed files with newly generated ones, and write nothing |
+| `uv run --directory tools python fixtures.py` | Validate every fixture against its schema and digest |
+| `uv run --directory tools python compare_traces.py <expected> <actual>` | Compare two directories of traces |
+| `uv run --directory tools python -m unittest discover tests` | Test the tools |
+
+[spec/README.md](../spec/README.md) explains how to regenerate the Lean traces.
+
+## Regenerating the operation goldens
+
+1. Add or change a case in `generate.py`. Inputs are seeded by the operation and case name, so the other cases keep their values.
+2. Run `generate.py ops`. It first compares every Lean trace with PyTorch and writes nothing if one differs by more than T-OP.
+3. Review the difference. Each tensor is on one line, so unrelated lines must not change.
+4. Open a pull request that contains no kernel change ([rules](../CONTRIBUTING.md#changing-what-a-kernel-computes)).
+
+With `--check`, the bytes must be equal on the platform recorded in the files. On another platform the inputs must be equal and the outputs within 1e-6, because PyTorch chooses its vector code by processor.
+
+## Half precision
+
+The goldens hold what PyTorch returns for operands of that dtype. `linear` and `rms_norm` are the exceptions: PyTorch refuses an `f32` input with a half-precision weight, so the weight is widened first, as BloodTorch does (NUM-5). A half-precision result is one rounding of an `f32` result, and near the middle between two values an error far below T-OP decides the outcome. The generator therefore draws new inputs until no result lies within 1e-6 of such a point.

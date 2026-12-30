@@ -24,7 +24,7 @@ A pin change is its own pull request with nothing else in it ([RFC-0001](rfcs/RF
 
 WebAssembly builds also need a Clang with the wasm32 backend and `wasm-ld`. The macOS system compiler has neither. `BLOOD_WASM_LD` selects the linker.
 
-The scripts in `tools/` need [uv](https://docs.astral.sh/uv/), which installs their pinned Python packages.
+The scripts in `tools/` need [uv](https://docs.astral.sh/uv/), which installs their pinned Python packages, PyTorch among them. [tools/README.md](../tools/README.md) explains how to regenerate fixtures.
 
 ## Commands
 
@@ -60,7 +60,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `core` | Linux x86-64, macOS arm64 | `tools/ci/check_toolchain.sh && blood check && blood lint && blood test --release` |
 | `spec` | Linux x86-64 | See [spec/README.md](../spec/README.md#checks) |
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
-| `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests` and `uv run python fixtures.py` |
+| `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, and `uv run python generate.py ops --check` |
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 

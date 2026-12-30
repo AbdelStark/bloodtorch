@@ -98,6 +98,139 @@
       "sha256": "dc82639cad7c029ebf6fe34b9dfab91072d0174d67a4aa7896e88d2e6df3e2e7",
       "producer": "lean 4.37.0",
       "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "ops/add.json",
+      "bytes": 6122,
+      "sha256": "bc1e5469676865ceed6ebf39fc2813997d24f0e4306334150d07b0184cffd944",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/embedding.json",
+      "bytes": 6661,
+      "sha256": "1f44639f2d9631e09b5da9c1396318626398299869bdd791bfd1cde2752381ad",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/gelu.json",
+      "bytes": 12783,
+      "sha256": "02b797fb3f243591f63078ca1d21daf5ba6bee6911c330d8fba4a852699b15cc",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/layer_norm.json",
+      "bytes": 22217,
+      "sha256": "2eb09146912eefa5082a8f2fceb5660728b562074b18d3b8dcc73511a6aad602",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/linear.json",
+      "bytes": 48831,
+      "sha256": "a2c5e74549e5de9c04a79443a440114f8c52ca7df63d72caf2d29f98506b992b",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/matmul.json",
+      "bytes": 20485,
+      "sha256": "719410ef01240b38ad29c7bcb9b8c10c5026824730a5304473bb340ce93383d5",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/mean.json",
+      "bytes": 10725,
+      "sha256": "1a8f85d81b383f56145219e6ad34f41e28a9c47e9fab7456cd79b991b16752f5",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/mul.json",
+      "bytes": 6122,
+      "sha256": "6f5efe9551154e10c03ac211e08fab891d56e6afdca48da2dcefb61f9653cf46",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/rms_norm.json",
+      "bytes": 42841,
+      "sha256": "874105c3929d6ab8a3c2d86ce8276ec155a265534bfa3155828a00ed5a25cda9",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/rope.json",
+      "bytes": 16441,
+      "sha256": "e89bc983c0618d35f4ffddaa78b8b466bde19452a31a3f1e4b8527bfe8390823",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/rotary_embedding.json",
+      "bytes": 16269,
+      "sha256": "0320bc681d78b980dc406fe540f9eb978993fb1a11c9ec67d36442fdae69956a",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/scaled_dot_product_attention.json",
+      "bytes": 61014,
+      "sha256": "8b07e53e7933d0658d65ea03378466fe8f5706fa08d7a4c518ec87713da68b93",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/silu.json",
+      "bytes": 6330,
+      "sha256": "6ac7b1e75cc92f52969b0a037181fd85c86c75c3b22352feb056e95ce1b48d97",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/softmax.json",
+      "bytes": 11118,
+      "sha256": "8f19c88cd58d438c4d6e080d1eeb3b06484374b321f89a7e63af374baa6e440d",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/sub.json",
+      "bytes": 6122,
+      "sha256": "12301c6cb09a01d7f55c189dec56c80d4b2f1300c0ae20428ad7a7a301d55a3f",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/sum.json",
+      "bytes": 10708,
+      "sha256": "05c2e798a10ac68cf4d95b41ca8818574cf0e48bbf6625b7458f4d5b19aa16e9",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/to_bf16.json",
+      "bytes": 65125,
+      "sha256": "5edc5b271e7b50e50b704fb4af164f28baa7dda2a070c7927208b836472040eb",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/to_f16.json",
+      "bytes": 63323,
+      "sha256": "6e04bce88c3c1394d9bad349b0097552a139d928524ca5117c342561ff70bab9",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
+    },
+    {
+      "path": "ops/to_f32.json",
+      "bytes": 2622117,
+      "sha256": "62d4cfefa6d8bd49654b6062cd77dcc9aed1f6f72b6200f753d30e4dd49860be",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py ops"
     }
   ]
 }
