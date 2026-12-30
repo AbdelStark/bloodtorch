@@ -28,6 +28,8 @@ The checkpoint names must equal the module's `named_parameters`, except names li
 
 `Tokenizer.encode` splits on added tokens first, longest match at each position, including `lstrip`, `rstrip`, and `single_word`. Unmatched text is normalized when NFC is configured, then pre-tokenized and merged. A vocabulary byte token that is missing is skipped, matching the reference tokenizer. `Tokenizer.token_to_id` looks up the vocabulary and the added-token list.
 
+`Tokenizer.decode` concatenates the bytes of each id and replaces invalid UTF-8 with U+FFFD. `skip_special` omits special added tokens. An id outside the vocabulary and the added-token list is `UnknownId`. `StreamDecoder` withholds an incomplete trailing sequence of at most three bytes, so a character split across tokens is emitted once it is complete.
+
 ## Failure
 
 A failed validation stores nothing, and the module remains usable. A file that shrinks after validation fails with `ShortRead`. Reads happen one tensor at a time in chunks of at most 1 MiB.

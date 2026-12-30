@@ -50,11 +50,22 @@ priv fn tok_alphabet_model(extra_id: u32) -> str {
 }
 
 priv fn tok_added(id: u32, content: str, lstrip: bool, rstrip: bool, single_word: bool) -> str {
+    tok_added_special(id, content, lstrip, rstrip, single_word, true)
+}
+
+priv fn tok_added_special(
+    id: u32,
+    content: str,
+    lstrip: bool,
+    rstrip: bool,
+    single_word: bool,
+    special: bool
+) -> str {
     let json = "{\"id\":"
     std.text.push_u64(mut json, id.to_u64())
     json.push(",\"content\":")
     json.push(tok_json_escape(content))
-    json.push(",\"single_word\":$single_word,\"lstrip\":$lstrip,\"rstrip\":$rstrip,\"normalized\":false,\"special\":true}")
+    json.push(",\"single_word\":$single_word,\"lstrip\":$lstrip,\"rstrip\":$rstrip,\"normalized\":false,\"special\":$special}")
     json
 }
 
@@ -161,4 +172,106 @@ test "unsupported normalizer is rejected" {
     let err = tok_err(bad)
     assert err is .Some(.UnsupportedTokenizer { component, value })
         && component == "normalizer" && value == "Lowercase"
+}
+
+priv fn decode_text(t: Tokenizer, ids: [u32], skip_special: bool) -> str fails { TokenizeError } {
+    t.decode(ids, skip_special)?
+}
+
+priv fn stream_text(t: Tokenizer, ids: [u32]) -> str fails { TokenizeError } {
+    let d = StreamDecoder.new()
+    let out = ""
+    for id in ids { out.push(d.push(t, id)?) }
+    out.push(d.finish())
+    out
+}
+
+priv fn tok_err_decode(t: Tokenizer, ids: [u32]) -> Option<TokenizeError> {
+    (try { t.decode(ids, false)? }).err()
+}
+
+priv fn random_text(mut r: std.rand.Rng) -> str {
+    let n = 1 + r.below(24)
+    let out = ""
+    for _ in 0..n {
+        let kind = r.below(5)
+        let cp = if kind == 0 { r.below(128).to_u32() }
+            else if kind == 1 { (0xA0 + r.below(0x250)).to_u32() }
+            else if kind == 2 { (0x4E00 + r.below(64)).to_u32() }
+            else if kind == 3 { (0x1F300 + r.below(64)).to_u32() }
+            else { 0x0301 }
+        out.push(std.text.from_scalar(cp))
+    }
+    out
+}
+
+test "decode inverts encode for alphabet text" {
+    let t = load_tok(tok_basic(""))?
+    assert decode_text(t, encode_ids(t, "hello")?.view_of(), false)? == "hello"
+    assert decode_text(t, encode_ids(t, "😀")?.view_of(), false)? == "😀"
+    assert decode_text(t, [], false)? == ""
+}
+
+test "decode skips special added tokens and keeps the rest" {
+    let added = tok_added(256, "<a>", false, false, false)
+    added.push(",")
+    added.push(tok_added_special(257, "<b>", false, false, false, false))
+    let t = load_tok(tok_basic(added))?
+    let ids = encode_ids(t, "x<a><b>y")?
+    assert decode_text(t, ids.view_of(), false)? == "x<a><b>y"
+    assert decode_text(t, ids.view_of(), true)? == "x<b>y"
+}
+
+test "added tokens outside the vocabulary decode from their content" {
+    let t = load_tok(tok_basic(tok_added(256, "<a>", false, false, false)))?
+    assert decode_text(t, [256], false)? == "<a>"
+}
+
+test "invalid sequences are replaced with U+FFFD" {
+    let t = load_tok(tok_basic(""))?
+    assert decode_text(t, [128], false)? == "\u{FFFD}"
+    assert decode_text(t, [240, 159, 152], false)? == "\u{FFFD}"
+    assert decode_text(t, [194, 65], false)? == "\u{FFFD}A"
+}
+
+test "a four-byte emoji split over tokens is emitted once complete" {
+    let t = load_tok(tok_basic(""))?
+    let ids = encode_ids(t, "😀")?
+    assert same_u32(ids, [240, 159, 152, 128])
+    let d = StreamDecoder.new()
+    assert d.push(t, ids[0])? == ""
+    assert d.push(t, ids[1])? == ""
+    assert d.push(t, ids[2])? == ""
+    assert d.push(t, ids[3])? == "😀"
+    assert d.finish() == ""
+}
+
+test "unknown id gives UnknownId" {
+    let t = load_tok(tok_basic(""))?
+    let err = tok_err_decode(t, [256])
+    assert err is .Some(.UnknownId { id }) && id == 256
+    let d = StreamDecoder.new()
+    let stream_err = (try { d.push(t, 256)? }).err()
+    assert stream_err is .Some(.UnknownId { id }) && id == 256
+}
+
+test "streamed output equals batch output for random ids" (seed: u64) {
+    let t = load_tok(tok_basic(tok_added(256, "<a>", false, false, false)))?
+    let r = std.rand.seeded(seed)
+    let ids: Vec<u32> = []
+    let n = r.below(32)
+    for _ in 0..n {
+        if r.below(8) == 0 { ids.push(256) }
+        else { ids.push(r.below(256).to_u32()) }
+    }
+    assert stream_text(t, ids.view_of())? == decode_text(t, ids.view_of(), false)?
+}
+
+test "decode inverts encode" (seed: u64) {
+    let plain = load_tok(tok_basic(""))?
+    let composed = load_tok(tok_file(tok_alphabet_model(0), "", true))?
+    let r = std.rand.seeded(seed)
+    let text = random_text(mut r)
+    assert decode_text(plain, encode_ids(plain, text)?.view_of(), false)? == text
+    assert decode_text(composed, encode_ids(composed, text)?.view_of(), false)? == nfc(text.clone())
 }
