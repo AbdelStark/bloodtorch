@@ -32,7 +32,7 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 
 ## Regenerating the tiny-model goldens
 
-1. Add or change a case in `tiny_cases`. Weights are seeded by the case name.
+1. Add or change a case in `tiny_cases`. Weights are seeded by the case name. Projection weights and biases, and an untied `lm_head`, are drawn from [-1/4, 1/4], so activations stay near one.
 2. Run `generate.py tiny`. Each case stores the weights, the token ids, and every probe point of RFC-0011.
 3. Review the difference. Each tensor is on one line, so unrelated lines must not change.
 4. Keep the directory below 5 MB. Open a pull request that contains no kernel change ([rules](../CONTRIBUTING.md#changing-what-a-kernel-computes)).

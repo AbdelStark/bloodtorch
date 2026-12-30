@@ -627,8 +627,10 @@ def tiny_model(attrs: dict) -> torch.nn.Module:
 
 def fill_tiny(model: torch.nn.Module, rng: np.random.Generator) -> None:
     with torch.no_grad():
-        for _, param in model.named_parameters():
+        for name, param in model.named_parameters():
             values = rng.uniform(-1, 1, tuple(param.shape)).astype(np.float32)
+            if name.endswith(("_proj.weight", "_proj.bias")) or name == "lm_head.weight":
+                values *= 0.25
             param.copy_(torch.from_numpy(values))
     if model.config.tie_word_embeddings:
         model.tie_weights()

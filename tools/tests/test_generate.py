@@ -123,6 +123,12 @@ class Generate(unittest.TestCase):
             self.assertIn("model.embed_tokens.weight", weights)
             self.assertIn("lm_head.weight", weights)
             self.assertTrue(all(t["dtype"] == "f32" for t in case["inputs"] + case["outputs"]))
+            for tensor in case["inputs"]:
+                if tensor["name"].endswith(("_proj.weight", "_proj.bias")) or (
+                    tensor["name"] == "lm_head.weight" and not case["attrs"]["tie_word_embeddings"]
+                ):
+                    values = generate.from_trace(tensor)
+                    self.assertLessEqual(float(values.abs().max()), 0.25, tensor["name"])
             if case["attrs"]["tie_word_embeddings"]:
                 embed = next(t for t in case["inputs"] if t["name"] == "model.embed_tokens.weight")
                 head = next(t for t in case["inputs"] if t["name"] == "lm_head.weight")

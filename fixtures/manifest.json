@@ -375,7 +375,7 @@
     {
       "path": "tiny/model.json",
       "bytes": 1089527,
-      "sha256": "4740f72f78b614b7253b4713d80783da05f8f6e0a0a5886a7d09747eb6f2a9f5",
+      "sha256": "a481664de3256bee6fe3def6c3efd232554a0b8b9e60aff3b53c6db2b5f83715",
       "producer": "torch 2.16.0",
       "command": "uv run --directory tools python generate.py tiny"
     }
