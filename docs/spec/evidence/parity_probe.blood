@@ -1,0 +1,78 @@
+/// Feasibility evidence for RFC-0004: identical source built for arm64 and wasm32 returned the
+/// same fingerprint. See docs/spec/11-feasibility-evidence.md for how it was run.
+namespace parity_probe
+
+pub fn dot(a: [f32], b: [f32]) -> f32 requires a.len() == b.len() {
+    let n = a.len()
+    let s0 = std.simd.f32x4.splat(0.0f32)
+    let s1 = s0
+    let s2 = s0
+    let s3 = s0
+    let i: u64 = 0
+    while i + 16 <= n {
+        s0 = std.simd.f32x4.add(s0, std.simd.f32x4.mul(std.simd.f32x4.load_slice(a, i), std.simd.f32x4.load_slice(b, i)))
+        s1 = std.simd.f32x4.add(s1, std.simd.f32x4.mul(std.simd.f32x4.load_slice(a, i + 4), std.simd.f32x4.load_slice(b, i + 4)))
+        s2 = std.simd.f32x4.add(s2, std.simd.f32x4.mul(std.simd.f32x4.load_slice(a, i + 8), std.simd.f32x4.load_slice(b, i + 8)))
+        s3 = std.simd.f32x4.add(s3, std.simd.f32x4.mul(std.simd.f32x4.load_slice(a, i + 12), std.simd.f32x4.load_slice(b, i + 12)))
+        i += 16
+    }
+    let v = std.simd.f32x4.to_array(std.simd.f32x4.add(std.simd.f32x4.add(s0, s1), std.simd.f32x4.add(s2, s3)))
+    let acc = (v[0] + v[1]) + (v[2] + v[3])
+    while i < n { acc = acc + a[i] * b[i]; i += 1 }
+    acc
+}
+pub fn dot_fma(a: [f32], b: [f32]) -> f32 requires a.len() == b.len() {
+    let n = a.len()
+    let s0 = std.simd.f32x4.splat(0.0f32)
+    let s1 = s0
+    let s2 = s0
+    let s3 = s0
+    let i: u64 = 0
+    while i + 16 <= n {
+        s0 = std.simd.f32x4.fma(std.simd.f32x4.load_slice(a, i), std.simd.f32x4.load_slice(b, i), s0)
+        s1 = std.simd.f32x4.fma(std.simd.f32x4.load_slice(a, i + 4), std.simd.f32x4.load_slice(b, i + 4), s1)
+        s2 = std.simd.f32x4.fma(std.simd.f32x4.load_slice(a, i + 8), std.simd.f32x4.load_slice(b, i + 8), s2)
+        s3 = std.simd.f32x4.fma(std.simd.f32x4.load_slice(a, i + 12), std.simd.f32x4.load_slice(b, i + 12), s3)
+        i += 16
+    }
+    std.simd.f32x4.reduce_add(std.simd.f32x4.add(std.simd.f32x4.add(s0, s1), std.simd.f32x4.add(s2, s3)))
+}
+priv fn data(n: u64, seed: u64) -> Vec<f32> {
+    let r = std.rand.seeded(seed)
+    let v = Vec.with_capacity<f32>(n)
+    for _i in 0..n { v.push(r.range_f32(-1.0f32, 1.0f32)) }
+    v
+}
+/// bit patterns of dot, exp, tanh, sin over the same inputs, folded.
+pub fn fingerprint() -> u64 {
+    let a = data(1539, 1)
+    let b = data(1539, 2)
+    let h: u64 = dot(a, b).to_bits().to_u64()
+    for x in a {
+        h = h.wrapping_mul(1099511628211) ^ std.f32.exp(x * 20.0f32).to_bits().to_u64()
+        h = h.wrapping_mul(1099511628211) ^ std.f32.tanh(x).to_bits().to_u64()
+        h = h.wrapping_mul(1099511628211) ^ std.f32.sin(x * 1000.0f32).to_bits().to_u64()
+        h = h.wrapping_mul(1099511628211) ^ std.f32.erf(x).to_bits().to_u64()
+    }
+    h
+}
+pub fn work(reps: u64, fused: bool) -> u64 {
+    let a = data(1536, 1)
+    let b = data(1536, 2)
+    let acc = 0.0f32
+    for _r in 0..reps { acc = acc + (if fused { dot_fma(a, b) } else { dot(a, b) }) }
+    acc.to_bits().to_u64()
+}
+
+@export("bt_fingerprint") pub fn bt_fingerprint() -> u64 { fingerprint() }
+@export("bt_work") pub fn bt_work(reps: u32, fused: u32) -> u64 { work(reps.to_u64(), fused == 1) }
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("fingerprint ${fingerprint()}")
+    let t0 = std.perf.now_ns()
+    let x = work(200000, false)
+    let t1 = std.perf.now_ns()
+    let y = work(200000, true)
+    let t2 = std.perf.now_ns()
+    std.sys.Stdio.eprintln("mul+add ms ${(t1 - t0) / 1000000} fma(4 acc) ms ${(t2 - t1) / 1000000} $x $y")
+    0
+}
