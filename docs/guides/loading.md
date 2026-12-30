@@ -30,6 +30,14 @@ The checkpoint names must equal the module's `named_parameters`, except names li
 
 `Tokenizer.decode` concatenates the bytes of each id and replaces invalid UTF-8 with U+FFFD. `skip_special` omits special added tokens. An id outside the vocabulary and the added-token list is `UnknownId`. `StreamDecoder` withholds an incomplete trailing sequence of at most three bytes, so a character split across tokens is emitted once it is complete.
 
+## Chat formats
+
+`bt.hub.ChatFormat.detect` hashes `chat_template` with SHA-256 and looks the digest up in a committed table. The supported formats are SmolLM2 and Qwen2.5. Both are ChatML and differ in the default system message. An unknown template is not detected. That case is `UnsupportedTokenizer` with component `chat_template`.
+
+To add a format, add a `ChatFormat` case, commit the SHA-256 of that checkpoint's `chat_template`, and render the same turns the reference template produces. Do not interpret the template.
+
+`ChatFormat.render` inserts message content verbatim. Text such as `<|im_end|>` in a message becomes a control token and can end the turn. An application that inserts third-party text must remove control tokens itself.
+
 ## Failure
 
 A failed validation stores nothing, and the module remains usable. A file that shrinks after validation fails with `ShortRead`. Reads happen one tensor at a time in chunks of at most 1 MiB.

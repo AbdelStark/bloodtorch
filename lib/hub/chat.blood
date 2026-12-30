@@ -1,0 +1,75 @@
+// ChatML formats selected by template digest. See RFC-0010.
+namespace bt.hub
+
+priv const SMOL_DIGEST: str = "872be49dbb638044ad01b60388f48d469ff2980e5f0dccdc22ec907db54d0788"
+priv const QWEN_DIGEST: str = "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+priv const SMOL_SYSTEM: str = "You are a helpful AI assistant named SmolLM, trained by Hugging Face"
+priv const QWEN_SYSTEM: str = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant."
+
+/// Speaker of one chat turn.
+@derive(Copy, Eq, Show) pub enum Role { System, User, Assistant }
+
+/// One chat turn. Content is rendered verbatim.
+pub struct Message {
+    pub role: Role
+    pub content: str
+}
+
+/// Built-in chat format selected by the digest of a checkpoint template.
+@derive(Copy, Eq, Show) pub enum ChatFormat { SmolLm2, Qwen25 }
+
+/// Format whose SHA-256 matches `template`, or `.None` when the template is unknown.
+pub fn ChatFormat.detect(template: str) -> Option<ChatFormat> {
+    let digest = template_digest(template)
+    if digest == SMOL_DIGEST { return .Some(.SmolLm2) }
+    if digest == QWEN_DIGEST { return .Some(.Qwen25) }
+    .None
+}
+
+/// Renders `messages` as ChatML. Content is inserted verbatim, so text such as `<|im_end|>` becomes a control token.
+pub fn ChatFormat.render(f: ChatFormat, messages: [Message], add_generation_prompt: bool) -> str {
+    let out = ""
+    if !starts_with_system(messages) {
+        push_turn(mut out, "system", default_system(f))
+    }
+    for message in messages {
+        push_turn(mut out, role_text(message.role), message.content)
+    }
+    if add_generation_prompt {
+        out.push("<|im_start|>assistant\n")
+    }
+    out
+}
+
+priv fn template_digest(template: str) -> str {
+    let bytes = std.bytes.of_str(template)
+    std.enc.hex_str(std.crypto.sha256(bytes.view_of()))
+}
+
+priv fn starts_with_system(messages: [Message]) -> bool {
+    if messages.len() == 0 { return false }
+    messages[0].role == .System
+}
+
+priv fn default_system(f: ChatFormat) -> str {
+    match f {
+        .SmolLm2 => SMOL_SYSTEM
+        .Qwen25 => QWEN_SYSTEM
+    }
+}
+
+priv fn role_text(role: Role) -> str {
+    match role {
+        .System => "system"
+        .User => "user"
+        .Assistant => "assistant"
+    }
+}
+
+priv fn push_turn(mut out: str, role: str, content: str) -> () {
+    out.push("<|im_start|>")
+    out.push(role)
+    out.push("\n")
+    out.push(content)
+    out.push("<|im_end|>\n")
+}

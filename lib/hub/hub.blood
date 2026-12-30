@@ -1,2 +1,2 @@
-// Safetensors, model configuration, and tokenizer. See RFC-0009 and RFC-0010.
+// Safetensors, model configuration, tokenizer, and chat formats. See RFC-0009 and RFC-0010.
 namespace bt.hub
