@@ -1,0 +1,59 @@
+namespace bt
+
+test "50 SGD steps on Linear(4, 1) reduce the loss at least tenfold" {
+    provide { Device.CpuHost, Autograd.NoGrad } {
+        let x = tensor([
+            -1.0, -0.5, 0.0, 0.5,
+            -0.75, 0.25, 0.5, -0.25,
+            0.1, -0.2, 0.3, -0.4,
+            0.8, 0.6, -0.7, 0.2,
+            -0.3, 0.9, -0.1, 0.4,
+            0.5, -0.8, 0.7, -0.6,
+            -0.9, 0.2, 0.4, 0.8,
+            0.0, 0.0, 1.0, -1.0,
+        ], [8, 4])?
+        let target = bt.nn.functional.linear(
+            x,
+            tensor([0.7, -0.4, 0.2, 0.5], [1, 4])?,
+            .Some(tensor([0.1], [1])?),
+        )?
+        let weight = tensor([0.0, 0.0, 0.0, 0.0], [1, 4])?
+        let bias = tensor([0.0], [1])?
+        let rate = full([], 0.1)?
+        let first = regression_loss(x, weight, bias, target)?
+        for step in 0..50 {
+            provide { Autograd.Record } {
+                let w = requires_grad(contiguous(weight))
+                let b = requires_grad(contiguous(bias))
+                let loss = regression_recorded(x, w, b, target)?
+                let g = backward(loss)?
+                let .Some(dw) = g.wrt(w) else { fail std.NotFound {} }
+                let .Some(db) = g.wrt(b) else { fail std.NotFound {} }
+                weight = sub(weight, mul(dw, rate)?)?
+                bias = sub(bias, mul(db, rate)?)?
+            }
+        }
+        let last = regression_loss(x, weight, bias, target)?
+        assert first >= 10.0 * last
+    }
+}
+
+priv fn regression_loss(x: Tensor, weight: Tensor, bias: Tensor, target: Tensor) -> f32
+    needs { Device }
+    fails { TensorError }
+{
+    provide { Autograd.NoGrad } {
+        let pred = bt.nn.functional.linear(x, weight, .Some(contiguous(bias)))?
+        let err = sub(pred, target)?
+        to_vec(mean(mul(err, err)?, .None, false)?)[0]
+    }
+}
+
+priv fn regression_recorded(x: Tensor, weight: Tensor, bias: Tensor, target: Tensor) -> Tensor
+    needs { Device, Autograd }
+    fails { TensorError }
+{
+    let pred = bt.nn.functional.linear(x, weight, .Some(contiguous(bias)))?
+    let err = sub(pred, target)?
+    mean(mul(err, err)?, .None, false)?
+}

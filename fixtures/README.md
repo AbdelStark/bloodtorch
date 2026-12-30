@@ -22,6 +22,7 @@ CI caches downloaded weights under `.cache/models`. The cache key is the digest 
 | Path | Content |
 |---|---|
 | [`ops/`](ops/) | PyTorch traces of tensor operations |
+| [`grads/`](grads/) | PyTorch gradients of those operations |
 | [`lean/`](lean/) | Traces emitted by the Lean specification |
 | [`manifest.json`](manifest.json) | Size and digest of every generated file |
 | [`tolerances.json`](tolerances.json) | Comparison tolerances |

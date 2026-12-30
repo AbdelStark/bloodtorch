@@ -59,6 +59,19 @@ class Generate(unittest.TestCase):
                 dtypes = {t["dtype"] for c in cases for t in c["inputs"]}
                 self.assertEqual(dtypes, {"f32", "f16", "bf16"}, path.name)
 
+    def test_every_grad_operation_has_three_cases(self):
+        files = {path.stem: path for path in (FIXTURES / "grads").glob("*.json")}
+        self.assertEqual(set(files), set(generate.GRAD_OPS))
+        for op, path in files.items():
+            cases = load(path)["cases"]
+            self.assertGreaterEqual(len(cases), 3, op)
+            self.assertEqual(len({c["case"] for c in cases}), len(cases), op)
+            for case in cases:
+                names = [t["name"] for t in case["inputs"]]
+                self.assertIn("upstream", names, case["case"])
+                self.assertTrue(all(t["dtype"] == "f32" for t in case["inputs"] + case["outputs"]))
+                self.assertTrue(all(t["name"].startswith("grad_") for t in case["outputs"]))
+
     def test_f16_conversions_agree_with_numpy(self):
         for name, dtype in (("to_f32", np.float32), ("to_f16", np.float16)):
             case = load(FIXTURES / f"ops/{name}.json")["cases"][0]
