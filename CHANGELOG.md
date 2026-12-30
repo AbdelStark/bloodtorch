@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The library package is called `bt`, like its namespace, and no longer `bloodtorch`. Blood refuses a fetched package that declares names outside its own, so the library could not be used from another repository. A manifest that depends on it now says `Dep { name: "bt" }`.
+- T-HIDDEN is 9.061320702197734e-5 and T-LOGIT is 2.9114570869098632e-5, twice the observed checkpoint maxima.
 
 ### Added
 
