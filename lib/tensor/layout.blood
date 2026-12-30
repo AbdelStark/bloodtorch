@@ -166,3 +166,36 @@ priv fn layout_view(l: Layout, shape: [u64]) -> Layout fails { TensorError } {
     out.offset = l.offset
     out
 }
+
+// The rule of `broadcastShape` in spec/BloodTorchSpec/Broadcast.lean. `op` is the public function
+// that an error names.
+priv fn broadcast_dims(op: str, a: [u64], b: [u64]) -> Vec<u64> fails { TensorError } {
+    let rank = std.num.max(a.len(), b.len())
+    let out: Vec<u64> = Vec.filled(rank, 1)
+    for i in 0..rank {
+        // A missing leading dimension counts as 1.
+        let x = if i < a.len() { a[a.len() - 1 - i] } else { 1 }
+        let y = if i < b.len() { b[b.len() - 1 - i] } else { 1 }
+        if x != y && x != 1 && y != 1 {
+            fail .ShapeMismatch { op: op.clone(), lhs: a.to_vec(), rhs: b.to_vec() }
+        }
+        out[rank - 1 - i] = if x == 1 { y } else { x }
+    }
+    out
+}
+
+// Reads `l` as if it had the larger `shape`, repeating it along each dimension of size 1 with stride
+// 0. The shape must come from `broadcast_dims`. TEN-1 holds, because stride 0 reaches nothing new.
+priv fn layout_expand(l: Layout, shape: [u64]) -> Layout {
+    assert l.rank <= shape.len() && shape.len() <= MAX_RANK
+    let lead = shape.len() - l.rank
+    let out = Layout { dims: [1; 6], strides: [0; 6], rank: shape.len(), offset: l.offset }
+    for i in 0..shape.len() {
+        out.dims[i] = shape[i]
+        if i >= lead && l.dims[i - lead] != 1 {
+            assert l.dims[i - lead] == shape[i]
+            out.strides[i] = l.strides[i - lead]
+        }
+    }
+    out
+}
