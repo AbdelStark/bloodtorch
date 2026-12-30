@@ -39,12 +39,20 @@ pub enum LmHead {
     Own(bt.nn.Linear)
 }
 
+priv struct LayerProbe {
+    input_layernorm: str
+    self_attn: str
+    mlp: str
+    hidden: str
+}
+
 /// A Llama or Qwen2 decoder. Parameter names equal the checkpoint keys.
 pub struct Llama {
     pub config: bt.hub.ModelConfig
     pub model: Model
     pub lm_head: LmHead
     rope: bt.nn.RotaryEmbedding
+    probes: Vec<LayerProbe>
 }
 
 /// Why a model step or forward failed.
@@ -112,6 +120,7 @@ pub fn Llama.new(move config: bt.hub.ModelConfig) -> Llama fails { bt.TensorErro
     } else {
         LmHead.Own(bt.nn.Linear.new(hidden, config.vocab_size, false)?)
     }
+    let probes = layer_probes(config.num_layers)
     Llama {
         rope: bt.nn.RotaryEmbedding.new(config.head_dim, config.rope_theta),
         model: Model {
@@ -120,6 +129,7 @@ pub fn Llama.new(move config: bt.hub.ModelConfig) -> Llama fails { bt.TensorErro
             norm: bt.nn.RMSNorm.new(hidden, eps)?
         },
         lm_head,
+        probes,
         config
     }
 }
@@ -187,15 +197,106 @@ pub fn Llama.forward(m: Llama, ids: [u32]) -> bt.Tensor
     logits
 }
 
-/// Scratch lengths for one decode step: hidden, query, key, value, attended, gate, up, mixed, cos, sin, logits.
+/// Runs one token at position `cache.seq_len()`. Writes `vocab_size` logits when `logits` is present.
+///
+/// The cache shape must equal `Llama.kv_shape` for this model, apart from `max_seq`. A mismatch fails
+/// with `CacheMismatch` before any write. A token id at or above `vocab_size` fails with
+/// `TokenOutOfRange`. A position at or above `max_positions` fails with `PositionOutOfRange`. A NaN or
+/// infinite logit fails with `NonFiniteLogits`. A full cache fails with `CacheError.Full`.
+///
+/// Probe points match `forward` for this position. Each emits a tensor when `Probe.enabled()`, and a
+/// `begin`/`end` pair for timing. `norm` and `logits` run only when `logits` is present.
+///
+/// On failure after a layer has written, the pending position is discarded so the cache can be closed
+/// or reused. `pool` must come from `Llama.scratch_sizes`. When `logits` is present it holds
+/// `vocab_size` values.
+pub fn Llama.step(
+    m: Llama,
+    id: u32,
+    mut cache: bt.KvCache,
+    mut pool: bt.BufferPool,
+    mut logits: Option<Vec<f32>>,
+) -> ()
+    needs { bt.Device, bt.Probe }
+    fails { ModelError, bt.CacheError }
+{
+    check_cache(m, cache)?
+    let position = cache.seq_len()
+    if position >= m.config.max_positions {
+        fail .PositionOutOfRange { position, max: m.config.max_positions }
+    }
+    if id.to_u64() >= m.config.vocab_size {
+        fail .TokenOutOfRange { id, vocab: m.config.vocab_size }
+    }
+    if logits is .Some(row) { assert row.len() == m.config.vocab_size }
+    let start = cache.seq_len()
+    let failed = decode(m, id, mut cache, mut pool, mut logits, position)
+    if failed is .Some(err) {
+        if cache.seq_len() == start { cache.truncate(start) }
+        fail_step(err)?
+    }
+}
+
+/// Feeds `ids` through `step`. Writes logits only for the last prompt position.
+///
+/// An empty prompt writes nothing. Failures are the same as `step`. `logits` holds `vocab_size` values.
+pub fn Llama.prefill(
+    m: Llama,
+    ids: [u32],
+    mut cache: bt.KvCache,
+    mut pool: bt.BufferPool,
+    mut logits: Vec<f32>,
+) -> ()
+    needs { bt.Device, bt.Probe }
+    fails { ModelError, bt.CacheError }
+{
+    check_cache(m, cache)?
+    if ids.len() == 0 { return }
+    if cache.seq_len() + ids.len() > m.config.max_positions {
+        fail .PositionOutOfRange { position: m.config.max_positions, max: m.config.max_positions }
+    }
+    for id in ids {
+        if id.to_u64() >= m.config.vocab_size {
+            fail .TokenOutOfRange { id, vocab: m.config.vocab_size }
+        }
+    }
+    assert logits.len() == m.config.vocab_size
+    for i in 0..ids.len() - 1 {
+        let none: Option<Vec<f32>> = .None
+        m.step(ids[i], mut cache, mut pool, mut none)?
+    }
+    let held = std.mem.take(mut logits)
+    let last: Option<Vec<f32>> = .Some(held)
+    let model_fail: Option<ModelError> = .None
+    let cache_fail: Option<bt.CacheError> = .None
+    try { m.step(ids[ids.len() - 1], mut cache, mut pool, mut last)?; () } catch {
+        ModelError.TokenOutOfRange { id, vocab } => { model_fail = .Some(.TokenOutOfRange { id, vocab }) }
+        ModelError.PositionOutOfRange { position, max } => { model_fail = .Some(.PositionOutOfRange { position, max }) }
+        ModelError.CacheMismatch => { model_fail = .Some(.CacheMismatch) }
+        ModelError.NonFiniteLogits { position } => { model_fail = .Some(.NonFiniteLogits { position }) }
+        bt.CacheError.Full { max_seq } => { cache_fail = .Some(.Full { max_seq }) }
+        bt.CacheError.TooLarge => { cache_fail = .Some(.TooLarge) }
+    }
+    match last {
+        .Some(row) => { logits = row }
+        .None => ()
+    }
+    if model_fail is .Some(e) { fail e }
+    if cache_fail is .Some(e) { fail e }
+}
+
+/// Scratch lengths for one decode step: hidden, query, key, value, attended, gate, up, mixed, cos, sin,
+/// and logits. Query, gate, and mixed are large enough for projection temporaries. The last slot is at
+/// least `max_positions` so attention weights fit every legal cache position.
 pub fn Llama.scratch_sizes(m: Llama) -> Vec<u64> {
     let hidden = m.config.hidden_size
     let q = m.config.num_heads * m.config.head_dim
     let kv = m.config.num_kv_heads * m.config.head_dim
     let intermediate = m.config.intermediate_size
+    let work = larger(intermediate, hidden)
     [
-        hidden, q, kv, kv, q, intermediate, intermediate, intermediate,
-        m.config.head_dim, m.config.head_dim, m.config.vocab_size
+        hidden, larger(q, hidden), kv, kv, q, larger(work, q), intermediate, work,
+        m.config.head_dim, m.config.head_dim, larger(m.config.vocab_size, m.config.max_positions)
     ]
 }
 
@@ -313,6 +414,254 @@ impl bt.nn.Module for Llama {
         if bt.nn.strip_field(name, "model") is .Some(rest) { m.model.assign(rest, move t)?; return }
         if bt.nn.strip_field(name, "lm_head") is .Some(rest) { m.lm_head.assign(rest, move t)?; return }
         fail .UnknownName { name: name.clone() }
+    }
+}
+
+priv enum StepFail {
+    Model(ModelError)
+    Cache(bt.CacheError)
+}
+
+priv fn layer_probes(layers: u64) -> Vec<LayerProbe> {
+    let out: Vec<LayerProbe> = []
+    for i in 0..layers {
+        out.push(LayerProbe {
+            input_layernorm: "layers.$i.input_layernorm",
+            self_attn: "layers.$i.self_attn",
+            mlp: "layers.$i.mlp",
+            hidden: "layers.$i"
+        })
+    }
+    out
+}
+
+priv fn larger(a: u64, b: u64) -> u64 {
+    if a > b { a } else { b }
+}
+
+priv fn check_cache(m: Llama, cache: bt.KvCache) -> () fails { ModelError } {
+    if cache.shape.layers != m.config.num_layers { fail .CacheMismatch }
+    if cache.shape.kv_heads != m.config.num_kv_heads { fail .CacheMismatch }
+    if cache.shape.head_dim != m.config.head_dim { fail .CacheMismatch }
+}
+
+priv fn fail_step(err: StepFail) -> () fails { ModelError, bt.CacheError } {
+    match err {
+        .Model(e) => fail e
+        .Cache(e) => fail e
+    }
+}
+
+priv fn decode(
+    m: Llama,
+    id: u32,
+    mut cache: bt.KvCache,
+    mut pool: bt.BufferPool,
+    mut logits: Option<Vec<f32>>,
+    position: u64,
+) -> Option<StepFail>
+    needs { bt.Device, bt.Probe }
+{
+    let hidden_s = pool.lend(0)
+    let query_s = pool.lend(1)
+    let key_s = pool.lend(2)
+    let value_s = pool.lend(3)
+    let attended_s = pool.lend(4)
+    let gate_s = pool.lend(5)
+    let up_s = pool.lend(6)
+    let mixed_s = pool.lend(7)
+    let cos_s = pool.lend(8)
+    let sin_s = pool.lend(9)
+    let logits_s = pool.lend(10)
+    let failed = hidden_s.with_data { mut hidden =>
+        query_s.with_data { mut query =>
+            key_s.with_data { mut key =>
+                value_s.with_data { mut value =>
+                    attended_s.with_data { mut attended =>
+                        gate_s.with_data { mut gate =>
+                            up_s.with_data { mut up =>
+                                mixed_s.with_data { mut mixed =>
+                                    cos_s.with_data { mut cos =>
+                                        sin_s.with_data { mut sin =>
+                                            logits_s.with_data { mut scratch =>
+                                                try {
+                                                    run_position(
+                                                        m, id, mut cache, mut logits, position,
+                                                        mut hidden, mut query, mut key, mut value,
+                                                        mut attended, mut gate, mut up, mut mixed,
+                                                        mut cos, mut sin, mut scratch,
+                                                    )?
+                                                    Option<StepFail>.None
+                                                } catch {
+                                                    ModelError.TokenOutOfRange { id: token, vocab } =>
+                                                        .Some(.Model(.TokenOutOfRange { id: token, vocab }))
+                                                    ModelError.PositionOutOfRange { position: at, max } =>
+                                                        .Some(.Model(.PositionOutOfRange { position: at, max }))
+                                                    ModelError.CacheMismatch => .Some(.Model(.CacheMismatch))
+                                                    ModelError.NonFiniteLogits { position: at } =>
+                                                        .Some(.Model(.NonFiniteLogits { position: at }))
+                                                    bt.CacheError.Full { max_seq } => .Some(.Cache(.Full { max_seq }))
+                                                    bt.CacheError.TooLarge => .Some(.Cache(.TooLarge))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    pool.give_back(move hidden_s)
+    pool.give_back(move query_s)
+    pool.give_back(move key_s)
+    pool.give_back(move value_s)
+    pool.give_back(move attended_s)
+    pool.give_back(move gate_s)
+    pool.give_back(move up_s)
+    pool.give_back(move mixed_s)
+    pool.give_back(move cos_s)
+    pool.give_back(move sin_s)
+    pool.give_back(move logits_s)
+    failed
+}
+
+priv fn run_position(
+    m: Llama,
+    id: u32,
+    mut cache: bt.KvCache,
+    mut logits: Option<Vec<f32>>,
+    position: u64,
+    mut hidden: [f32],
+    mut query: [f32],
+    mut key: [f32],
+    mut value: [f32],
+    mut attended: [f32],
+    mut gate: [f32],
+    mut up: [f32],
+    mut mixed: [f32],
+    mut cos: [f32],
+    mut sin: [f32],
+    mut scratch: [f32],
+) -> ()
+    needs { bt.Device, bt.Probe }
+    fails { ModelError, bt.CacheError }
+{
+    m.model.embed_tokens.forward_into(id, mut hidden)
+    emit_row("embed", hidden, [1, hidden.len()])
+    m.rope.at(position, mut cos, mut sin)
+    let heads = m.config.num_heads
+    let kv_heads = m.config.num_kv_heads
+    let head_dim = m.config.head_dim
+    let group = heads / kv_heads
+    let width = hidden.len()
+    let q_width = heads * head_dim
+    let mid = m.config.intermediate_size
+    for i in 0..m.model.layers.len() {
+        let layer = m.model.layers[i]
+        layer.input_layernorm.forward_into(hidden, mut mixed[0..width])
+        emit_row(m.probes[i].input_layernorm, mixed[0..width], [1, width])
+        layer.self_attn.q_proj.forward_into(mixed[0..width], mut query[0..q_width], mut gate)
+        layer.self_attn.k_proj.forward_into(mixed[0..width], mut key, mut gate)
+        layer.self_attn.v_proj.forward_into(mixed[0..width], mut value, mut gate)
+        bt.ops.rope(mut query[0..q_width], cos, sin, head_dim)
+        bt.ops.rope(mut key, cos, sin, head_dim)
+        cache.write(i, key, value)?
+        attend_heads(cache, i, query[0..q_width], mut attended, mut scratch, heads, group, head_dim)
+        layer.self_attn.o_proj.forward_into(attended, mut mixed[0..width], mut gate)
+        emit_row(m.probes[i].self_attn, mixed[0..width], [1, width])
+        add_into(mut hidden, mixed[0..width])
+        layer.post_attention_layernorm.forward_into(hidden, mut mixed[0..width])
+        layer.mlp.gate_proj.forward_into(mixed[0..width], mut gate[0..mid], mut query)
+        layer.mlp.up_proj.forward_into(mixed[0..width], mut up, mut query)
+        bt.ops.silu(gate[0..mid], mut mixed[0..mid])
+        mul_into(mixed[0..mid], up, mut gate[0..mid])
+        layer.mlp.down_proj.forward_into(gate[0..mid], mut mixed[0..width], mut up)
+        emit_row(m.probes[i].mlp, mixed[0..width], [1, width])
+        add_into(mut hidden, mixed[0..width])
+        emit_row(m.probes[i].hidden, hidden, [1, width])
+    }
+    cache.commit()
+    if logits is .None { return }
+    let vocab = m.config.vocab_size
+    m.model.norm.forward_into(hidden, mut mixed[0..width])
+    emit_row("norm", mixed[0..width], [1, width])
+    head_into(m, mixed[0..width], mut scratch[0..vocab], mut hidden)
+    check_finite_row(scratch[0..vocab], position)?
+    emit_row("logits", scratch[0..vocab], [1, vocab])
+    match move logits {
+        .Some(row) => {
+            copy_row(scratch[0..vocab], mut row)
+            logits = .Some(row)
+        }
+        .None => { logits = .None }
+    }
+}
+
+priv fn head_into(m: Llama, x: [f32], mut out: [f32], mut tmp: [f32]) -> () needs { bt.Device } {
+    if m.lm_head is .Own(head) {
+        head.forward_into(x, mut out, mut tmp)
+        return
+    }
+    tied_head_into(m.model.embed_tokens.weight, x, mut out, mut tmp)
+}
+
+priv fn tied_head_into(weight: bt.Tensor, x: [f32], mut out: [f32], mut tmp: [f32]) -> () {
+    let view = weight.as_view()
+    assert bt.kernel_rank(view) == 2
+    let (n, k) = (bt.kernel_size(view, 0), bt.kernel_size(view, 1))
+    assert k > 0 && x.len() == k && tmp.len() >= k && out.len() == n
+    bt.ops.linear(x, bt.kernel_row(view), .None, mut out, mut tmp, k)
+}
+
+priv fn attend_heads(
+    cache: bt.KvCache,
+    layer: u64,
+    query: [f32],
+    mut attended: [f32],
+    mut scratch: [f32],
+    heads: u64,
+    group: u64,
+    head_dim: u64,
+) -> () {
+    let visible = cache.keys(layer, 0).len() / head_dim
+    assert scratch.len() >= visible
+    for r in 0..heads {
+        let kv = r / group
+        let q = query[r * head_dim..(r + 1) * head_dim]
+        bt.ops.attend(
+            q, cache.keys(layer, kv), cache.values(layer, kv), visible, head_dim,
+            mut scratch, mut attended[r * head_dim..(r + 1) * head_dim],
+        )
+    }
+}
+
+priv fn emit_row(name: str, data: [f32], shape: [u64]) -> () needs { bt.Probe } {
+    bt.Probe.begin(name)
+    if bt.Probe.enabled() { bt.Probe.tensor(name, shape, data) }
+    bt.Probe.end(name)
+}
+
+priv fn add_into(mut dst: [f32], src: [f32]) -> () {
+    assert dst.len() == src.len()
+    for i in 0..dst.len() { dst[i] = dst[i] + src[i] }
+}
+
+priv fn mul_into(a: [f32], b: [f32], mut out: [f32]) -> () {
+    assert a.len() == b.len() && out.len() == a.len()
+    for i in 0..a.len() { out[i] = a[i] * b[i] }
+}
+
+priv fn copy_row(src: [f32], mut dst: [f32]) -> () {
+    assert src.len() == dst.len()
+    for i in 0..src.len() { dst[i] = src[i] }
+}
+
+priv fn check_finite_row(data: [f32], position: u64) -> () fails { ModelError } {
+    for x in data {
+        if !std.f32.is_finite(x) { fail .NonFiniteLogits { position } }
     }
 }
 

@@ -34,9 +34,17 @@ priv fn mod1<M: bt.nn.Module>(mut m: M) -> () fails { bt.nn.ParamError, bt.Tenso
 }
 
 priv fn tiny_config(tie: bool, qwen: bool) -> bt.hub.ModelConfig fails { bt.hub.LoadError } {
+    tiny_shape(tie, qwen, 2, false, 32, 32)?
+}
+
+priv fn tiny_shape(tie: bool, qwen: bool, kv: u64, bias: bool, max_pos: u64, vocab: u64) -> bt.hub.ModelConfig
+    fails { bt.hub.LoadError }
+{
     let kind = if qwen { "qwen2" } else { "llama" }
     let tied = if tie { "true" } else { "false" }
-    let text = "{\"model_type\":\"$kind\",\"vocab_size\":32,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":4,\"num_key_value_heads\":2,\"max_position_embeddings\":32,\"rms_norm_eps\":1e-5,\"hidden_act\":\"silu\",\"tie_word_embeddings\":$tied,\"eos_token_id\":2}"
+    let flagged = if bias { "true" } else { "false" }
+    let mlp = if qwen { "false" } else { flagged }
+    let text = "{\"model_type\":\"$kind\",\"vocab_size\":$vocab,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":4,\"num_key_value_heads\":$kv,\"max_position_embeddings\":$max_pos,\"rms_norm_eps\":1e-5,\"hidden_act\":\"silu\",\"tie_word_embeddings\":$tied,\"attention_bias\":$flagged,\"mlp_bias\":$mlp,\"eos_token_id\":2}"
     bt.hub.parse_config(text, .None)?
 }
 
@@ -210,12 +218,34 @@ priv fn patterned(shape: Vec<u64>, start: f32) -> bt.Tensor fails { bt.TensorErr
 }
 
 priv fn filled_llama(tie: bool, qwen: bool) -> Llama fails { bt.hub.LoadError, bt.nn.ParamError, bt.TensorError } {
-    let m = Llama.new(tiny_config(tie, qwen)?)?
+    filled_shape(tie, qwen, 2, false, 32, 32)?
+}
+
+priv fn filled_shape(tie: bool, qwen: bool, kv: u64, bias: bool, max_pos: u64, vocab: u64) -> Llama
+    fails { bt.hub.LoadError, bt.nn.ParamError, bt.TensorError }
+{
+    let m = Llama.new(tiny_shape(tie, qwen, kv, bias, max_pos, vocab)?)?
     let specs = listed(m)
     for i in 0..specs.len() {
         m.assign(specs[i].name.clone(), patterned(specs[i].shape.clone(), (i + 1).to_f32() / 16.0)?)?
     }
     m
+}
+
+priv fn token_at(t: u64) -> u32 {
+    ((t % 31) + 1).to_u32()
+}
+
+priv fn bits_equal(a: [f32], b: [f32]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].to_bits() != b[i].to_bits() { return false }
+    }
+    true
+}
+
+priv fn row_of(data: [f32], row: u64, width: u64) -> [f32] {
+    data[row * width..(row + 1) * width]
 }
 
 priv fn rows_equal(a: [f32], b: [f32], row: u64, width: u64) -> bool {
@@ -313,6 +343,169 @@ test "forward emits every probe point" {
         ]
         assert kept[0].shape == [4, 16]
         assert kept[kept.len() - 1].shape == [4, 32]
+    }
+}
+
+priv fn lm1_case(tie: bool, qwen: bool, kv: u64, bias: bool) -> ()
+    fails { bt.hub.LoadError, bt.nn.ParamError, bt.TensorError, ModelError, bt.CacheError }
+{
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        let m = filled_shape(tie, qwen, kv, bias, 32, 32)?
+        for n in 1..=32 {
+            let ids: Vec<u32> = []
+            for t in 0..n { ids.push(token_at(t)) }
+            let want = bt.to_vec(m.forward(ids.view_of())?)
+            let cache = bt.KvCache.open(m.kv_shape(32))?
+            defer cache.close()
+            let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+            defer pool.close()
+            let row: Vec<f32> = Vec.filled(32, 0.0)
+            let logits: Option<Vec<f32>> = .Some(row)
+            for t in 0..n {
+                m.step(ids[t], mut cache, mut pool, mut logits)?
+                match logits {
+                    .Some(got) => { assert bits_equal(got.view_of(), row_of(want.view_of(), t, 32)) }
+                    .None => { assert false }
+                }
+            }
+        }
+    }
+}
+
+test "LM-1: step logits equal forward bits on every tiny model" {
+    let cases: u64 = 0
+    for qwen in [false, true] {
+        for tie in [false, true] {
+            for kv in [1u64, 2] {
+                for bias in [false, true] {
+                    if qwen && !bias { continue }
+                    lm1_case(tie, qwen, kv, bias)?
+                    cases += 1
+                }
+            }
+        }
+    }
+    assert cases == 12
+}
+
+test "LM-1 holds when the context is longer than the vocabulary" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        let m = filled_shape(true, false, 2, false, 32, 16)?
+        let ids: [u32] = [3, 1, 4, 1, 5, 9, 2, 6]
+        let want = bt.to_vec(m.forward(ids)?)
+        let cache = bt.KvCache.open(m.kv_shape(32))?
+        defer cache.close()
+        let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+        defer pool.close()
+        let row: Vec<f32> = Vec.filled(16, 0.0)
+        let logits: Option<Vec<f32>> = .Some(row)
+        for t in 0..ids.len() {
+            m.step(ids[t], mut cache, mut pool, mut logits)?
+            match logits {
+                .Some(got) => { assert bits_equal(got.view_of(), row_of(want.view_of(), t, 16)) }
+                .None => { assert false }
+            }
+        }
+    }
+}
+
+test "prefill writes the last forward row" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        let m = filled_llama(true, false)?
+        let ids: [u32] = [3, 1, 4, 1, 5]
+        let want = bt.to_vec(m.forward(ids)?)
+        let cache = bt.KvCache.open(m.kv_shape(32))?
+        defer cache.close()
+        let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+        defer pool.close()
+        let logits: Vec<f32> = Vec.filled(32, 0.0)
+        m.prefill(ids, mut cache, mut pool, mut logits)?
+        assert cache.seq_len() == 5
+        assert bits_equal(logits.view_of(), row_of(want.view_of(), 4, 32))
+    }
+}
+
+@budget(max_heap_allocs: 0) priv fn decode_steps(
+    m: Llama,
+    mut cache: bt.KvCache,
+    mut pool: bt.BufferPool,
+    mut logits: Option<Vec<f32>>,
+    count: u64,
+) -> () needs { bt.Device, bt.Probe } fails { ModelError, bt.CacheError } {
+    for t in 0..count { m.step(token_at(t), mut cache, mut pool, mut logits)? }
+}
+
+test "LM-3: 32 steps after warmup allocate nothing" {
+    provide { bt.Device.CpuHost, bt.Probe.Off } {
+        let m = filled_shape(false, true, 2, true, 64, 64)?
+        let cache = bt.KvCache.open(m.kv_shape(64))?
+        defer cache.close()
+        let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+        defer pool.close()
+        let logits: Option<Vec<f32>> = .Some(Vec.filled(64, 0.0))
+        decode_steps(m, mut cache, mut pool, mut logits, 2)?
+        let allocs = std.perf.heap_allocs()
+        decode_steps(m, mut cache, mut pool, mut logits, 32)?
+        assert std.perf.heap_allocs() == allocs
+    }
+}
+
+test "a mismatched cache gives CacheMismatch before any write" {
+    provide { bt.Device.CpuHost, bt.Probe.Off } {
+        let m = filled_llama(true, false)?
+        let cache = bt.KvCache.open(bt.KvShape { layers: 2, kv_heads: 1, head_dim: 4, max_seq: 8 })?
+        defer cache.close()
+        let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+        defer pool.close()
+        let logits: Option<Vec<f32>> = .Some(Vec.filled(32, 0.0))
+        let matched = false
+        try { m.step(1, mut cache, mut pool, mut logits)?; () } catch {
+            ModelError.CacheMismatch => { matched = cache.seq_len() == 0 }
+            ModelError.TokenOutOfRange { .. } | ModelError.PositionOutOfRange { .. }
+            | ModelError.NonFiniteLogits { .. } => { matched = false }
+            bt.CacheError.Full { .. } | bt.CacheError.TooLarge => { matched = false }
+        }
+        assert matched
+    }
+}
+
+test "failure during a layer leaves a cache that can be closed" {
+    provide { bt.Device.CpuHost, bt.Probe.Off } {
+        let m = filled_llama(true, false)?
+        let cache = bt.KvCache.open(m.kv_shape(1))?
+        defer cache.close()
+        let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+        defer pool.close()
+        let logits: Option<Vec<f32>> = .Some(Vec.filled(32, 0.0))
+        m.step(1, mut cache, mut pool, mut logits)?
+        let matched = false
+        try { m.step(2, mut cache, mut pool, mut logits)?; () } catch {
+            bt.CacheError.Full { max_seq } => { matched = max_seq == 1 && cache.seq_len() == 1 }
+            bt.CacheError.TooLarge => { matched = false }
+            ModelError.TokenOutOfRange { .. } | ModelError.PositionOutOfRange { .. }
+            | ModelError.CacheMismatch | ModelError.NonFiniteLogits { .. } => { matched = false }
+        }
+        assert matched
+    }
+}
+
+test "step emits every probe point" {
+    provide { bt.Device.CpuHost, bt.Probe.Collect } {
+        let m = filled_llama(true, false)?
+        let cache = bt.KvCache.open(m.kv_shape(8))?
+        defer cache.close()
+        let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+        defer pool.close()
+        let logits: Option<Vec<f32>> = .Some(Vec.filled(32, 0.0))
+        m.step(3, mut cache, mut pool, mut logits)?
+        let kept = bt.ProbeLog.take()
+        let names = [p.name.clone() for p in kept]
+        assert names == [
+            "embed",
+            "layers.0.input_layernorm", "layers.0.self_attn", "layers.0.mlp", "layers.0",
+            "layers.1.input_layernorm", "layers.1.self_attn", "layers.1.mlp", "layers.1",
+            "norm", "logits"
+        ]
     }
 }
 
