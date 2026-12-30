@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bt.nn.Embedding`, `bt.nn.RMSNorm`, and `bt.nn.LayerNorm`.
 - `bt.nn.RotaryEmbedding` with split-half frequencies.
 - `bt.KvShape`, `bt.KvCache`, and `bt.CacheError`.
+- `bt.BufferPool` and `bt.Scratch`.
 - `bt.models.llama` structure, parameter names, `Llama.new`, and `Llama.load`.
 - WebAssembly build of the operation harness, Node parity, and the `wasm` CI gate.
 - Native `parity` CI gate on Linux x86-64 and macOS arm64.

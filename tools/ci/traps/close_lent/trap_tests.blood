@@ -1,0 +1,9 @@
+namespace bt
+
+test "closing with a buffer still lent traps" {
+    let sizes: [u64] = [4]
+    let p = BufferPool.open(sizes)
+    let s = p.lend(0)
+    let Scratch { buf: _, slot: _ } = s
+    p.close()
+}

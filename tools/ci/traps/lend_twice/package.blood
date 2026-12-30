@@ -1,0 +1,6 @@
+Package {
+    name: "lend_twice"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "bloodtorch", source: .Path { path: "../lib" } }]
+}

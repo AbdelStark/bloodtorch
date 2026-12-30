@@ -1,0 +1,77 @@
+namespace bt
+
+@budget(max_heap_allocs: 0) priv fn lend_and_return(mut p: BufferPool, slot: u64) -> () {
+    let s = p.lend(slot)
+    s.with_data { mut d =>
+        if d.len() > 0 { d[0] = 1.0 }
+    }
+    p.give_back(move s)
+}
+
+test "open lends buffers of the requested lengths, including a size-0 slot" {
+    let sizes: [u64] = [3, 0, 2]
+    let p = BufferPool.open(sizes)
+    let a = p.lend(0)
+    let z = p.lend(1)
+    let b = p.lend(2)
+    assert a.with_data { mut d => d.len() } == 3
+    assert z.with_data { mut d => d.len() } == 0
+    assert b.with_data { mut d => d.len() } == 2
+    p.give_back(move a)
+    p.give_back(move z)
+    p.give_back(move b)
+    p.close()
+}
+
+test "with_data writes and reads the lent buffer" {
+    let sizes: [u64] = [2]
+    let p = BufferPool.open(sizes)
+    let s = p.lend(0)
+    s.with_data { mut d =>
+        d[0] = 4.0
+        d[1] = 5.0
+    }
+    assert s.with_data { mut d => d[0] } == 4.0
+    assert s.with_data { mut d => d[1] } == 5.0
+    p.give_back(move s)
+    p.close()
+}
+
+test "two live Scratch values do not alias" {
+    let sizes: [u64] = [1, 1]
+    let p = BufferPool.open(sizes)
+    let a = p.lend(0)
+    let b = p.lend(1)
+    a.with_data { mut d => d[0] = 7.0 }
+    b.with_data { mut d => d[0] = 9.0 }
+    assert a.with_data { mut d => d[0] } == 7.0
+    assert b.with_data { mut d => d[0] } == 9.0
+    p.give_back(move a)
+    p.give_back(move b)
+    p.close()
+}
+
+test "a slot can be lent again after give_back" {
+    let sizes: [u64] = [2]
+    let p = BufferPool.open(sizes)
+    let first = p.lend(0)
+    first.with_data { mut d => d[0] = 3.0 }
+    p.give_back(move first)
+    let second = p.lend(0)
+    second.with_data { mut d => d[1] = 8.0 }
+    assert second.with_data { mut d => d[1] } == 8.0
+    p.give_back(move second)
+    p.close()
+}
+
+test "lend and give_back do not allocate" {
+    let sizes: [u64] = [8, 4]
+    let p = BufferPool.open(sizes)
+    lend_and_return(mut p, 0)
+    lend_and_return(mut p, 1)
+    let allocs = std.perf.heap_allocs()
+    lend_and_return(mut p, 0)
+    lend_and_return(mut p, 1)
+    assert std.perf.heap_allocs() == allocs
+    p.close()
+}

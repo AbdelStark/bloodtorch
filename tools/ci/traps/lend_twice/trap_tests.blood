@@ -1,0 +1,9 @@
+test "lending a slot twice traps" {
+    let sizes: [u64] = [4]
+    let p = bt.BufferPool.open(sizes)
+    let first = p.lend(0)
+    let second = p.lend(0)
+    p.give_back(move first)
+    p.give_back(move second)
+    p.close()
+}
