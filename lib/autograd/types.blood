@@ -5,6 +5,12 @@ namespace bt.autograd
 /// Position of an entry on its tape. The inputs of an operation have smaller positions (AG-1).
 @derive(Copy, Eq, Hash, Show) pub struct NodeId { priv ix: u32 }
 
+/// Internal. Position of `n` on its tape.
+pub fn NodeId.position(n: NodeId) -> u32 { n.ix }
+
+/// Internal. The node at position `ix`.
+pub fn NodeId.at(ix: u32) -> NodeId { NodeId { ix } }
+
 /// Form of the GELU activation that was computed.
 @derive(Copy, Eq, Show) pub enum Gelu { Erf, Tanh }
 
@@ -69,6 +75,9 @@ pub struct Grads { priv by_node: Map<NodeId, bt.Tensor> }
     /// A tensor belongs to another tape: position `ix` is not among the `len` entries of this one.
     NodeOutOfRange { ix: u32, len: u64 }
 }
+
+/// Internal. The table that `backward` returns.
+pub fn Grads.make(move by_node: Map<NodeId, bt.Tensor>) -> Grads { Grads { by_node } }
 
 /// Gradient of the loss with respect to `t`, in the shape of `t`. `.None` if `t` was not recorded or
 /// the loss does not depend on it. PyTorch: `t.grad`.

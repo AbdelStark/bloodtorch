@@ -1,0 +1,306 @@
+namespace bt
+
+/// Consumes the current tape and returns the gradients of `loss`. PyTorch: `loss.backward()`.
+///
+/// `loss` must hold exactly one element and must have been recorded on the current tape. The gradient
+/// of a tensor keeps that tensor's shape: broadcast axes are summed (AG-3). A node used more than once
+/// receives the sum of its contributions, added from the latest consumer to the earliest (AG-4).
+/// Gradients are `f32`. A second call without new recording fails with `NotRecorded` (AG-2).
+///
+/// Rules for softmax, activations, norms, embedding, and rotary embedding are not applied yet.
+///
+/// `let g = bt.backward(loss)?; g.wrt(w)`
+pub fn backward(loss: Tensor) -> bt.autograd.Grads
+    needs { Device, Autograd }
+    fails { bt.autograd.AutogradError, TensorError }
+{
+    let .Some(node) = loss.node else { fail .NotRecorded }
+    if !Autograd.enabled() { fail .NotRecorded }
+    let loss_shape = shape(loss)
+    if numel(loss) != 1 { fail .NotScalar { shape: loss_shape } }
+
+    let tape = Autograd.take()
+    if tape.entries.is_empty() { fail .NotRecorded }
+    let loss_at = slot_of(node, tape.first, tape.entries.len())?
+
+    let slots: Vec<Option<Vec<f32>>> = Vec.filled(tape.entries.len(), .None)
+    let seed: Vec<f32> = [1.0]
+    slots[loss_at] = .Some(move seed)
+
+    let cursor = tape.entries.len()
+    while cursor > 0 {
+        cursor -= 1
+        let .Some(.Some(g)) = slots.get_cloned(cursor) else { continue }
+        let .Some(entry) = tape.entries.get_cloned(cursor) else { continue }
+        apply(move entry.op, g, entry.shape, tape, mut slots)?
+    }
+
+    let by_node: Map<bt.autograd.NodeId, Tensor> = Map.new()
+    for i in 0..slots.len() {
+        let .Some(.Some(values)) = slots.get_cloned(i) else { continue }
+        let id = bt.autograd.NodeId.at(tape.first + i.to_u32())
+        let .Some(entry) = tape.entries.get_cloned(i) else { continue }
+        by_node.insert(id, tensor(move values, entry.shape)?)
+    }
+    bt.autograd.Grads.make(move by_node)
+}
+
+priv fn slot_of(node: bt.autograd.NodeId, first: u32, len: u64) -> u64 fails { bt.autograd.AutogradError } {
+    let ix = bt.autograd.NodeId.position(node)
+    if ix < first || ix.to_u64() - first.to_u64() >= len {
+        fail .NodeOutOfRange { ix, len }
+    }
+    ix.to_u64() - first.to_u64()
+}
+
+priv fn apply(
+    move op: bt.autograd.TapeOp,
+    g: Vec<f32>,
+    g_shape: Vec<u64>,
+    tape: bt.autograd.Tape,
+    mut slots: Vec<Option<Vec<f32>>>,
+) -> () fails { bt.autograd.AutogradError } {
+    match move op {
+        .Leaf => {}
+        .Add { a, b, a_shape, b_shape } => {
+            contribute(a, move sum_to(g, g_shape, a_shape), tape, mut slots)?
+            contribute(b, move sum_to(g, g_shape, b_shape), tape, mut slots)?
+        }
+        .Sub { a, b, a_shape, b_shape } => {
+            contribute(a, move sum_to(g, g_shape, a_shape), tape, mut slots)?
+            contribute(b, move sum_to(negate(g), g_shape, b_shape), tape, mut slots)?
+        }
+        .Mul { a, b, a_val, b_val } => {
+            let left = to_vec(a_val)
+            let right = to_vec(b_val)
+            let a_shape = shape(a_val)
+            let b_shape = shape(b_val)
+            contribute(a, move sum_to(mul_expanded(g, g_shape, right, b_shape), g_shape, a_shape), tape, mut slots)?
+            contribute(b, move sum_to(mul_expanded(g, g_shape, left, a_shape), g_shape, b_shape), tape, mut slots)?
+        }
+        .MatMul { a, b, a_val, b_val } => {
+            let (da, db) = matmul_grads(g, g_shape, a_val, b_val)
+            contribute(a, move da, tape, mut slots)?
+            contribute(b, move db, tape, mut slots)?
+        }
+        .Sum { a, a_shape, dim } => {
+            contribute(a, move reduce_grad(g, g_shape, a_shape, dim, false), tape, mut slots)?
+        }
+        .Mean { a, a_shape, dim } => {
+            contribute(a, move reduce_grad(g, g_shape, a_shape, dim, true), tape, mut slots)?
+        }
+        .View { a, layout } => {
+            let .Some(node) = a else { return }
+            let at = slot_of(node, tape.first, tape.entries.len())?
+            contribute(.Some(node), move view_grad(g, g_shape, layout, tape.entries[at].shape), tape, mut slots)?
+        }
+        .Cat { parts, sizes, dim } => {
+            cat_grads(g, g_shape, parts, sizes, dim, tape, mut slots)?
+        }
+        .Softmax { .. } | .Silu { .. } | .Gelu { .. } | .RmsNorm { .. } | .LayerNorm { .. }
+        | .Embedding { .. } | .Rope { .. } => {
+            assert false
+        }
+    }
+}
+
+priv fn contribute(
+    node: Option<bt.autograd.NodeId>,
+    move addend: Vec<f32>,
+    tape: bt.autograd.Tape,
+    mut slots: Vec<Option<Vec<f32>>>,
+) -> () fails { bt.autograd.AutogradError } {
+    let .Some(id) = node else { return }
+    let at = slot_of(id, tape.first, tape.entries.len())?
+    if slots[at] is .Some(prev) {
+        let sum: Vec<f32> = []
+        for i in 0..prev.len() { sum.push(prev[i] + addend[i]) }
+        slots[at] = .Some(move sum)
+    } else {
+        slots[at] = .Some(move addend)
+    }
+}
+
+priv fn negate(g: Vec<f32>) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for x in g { out.push(-x) }
+    out
+}
+
+priv fn product(shape: [u64]) -> u64 {
+    let n: u64 = 1
+    for size in shape { n = n * size }
+    n
+}
+
+priv fn unravel(flat: u64, shape: [u64]) -> Vec<u64> {
+    let index: Vec<u64> = Vec.filled(shape.len(), 0)
+    let rest = flat
+    let axis = shape.len()
+    while axis > 0 {
+        axis -= 1
+        let size = shape[axis]
+        if size == 0 { return index }
+        index[axis] = rest % size
+        rest = rest / size
+    }
+    index
+}
+
+priv fn flat_index(index: [u64], shape: [u64]) -> u64 {
+    let at: u64 = 0
+    for i in 0..shape.len() { at = at * shape[i] + index[i] }
+    at
+}
+
+priv fn sum_to(g: [f32], g_shape: [u64], want: [u64]) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(product(want), 0.0)
+    if g.is_empty() || out.is_empty() { return out }
+    let lead = g_shape.len() - want.len()
+    for flat in 0..g.len() {
+        let index = unravel(flat, g_shape)
+        let dest: Vec<u64> = []
+        for i in 0..want.len() {
+            dest.push(if want[i] == 1 { 0 } else { index[lead + i] })
+        }
+        let at = flat_index(dest, want)
+        out[at] = out[at] + g[flat]
+    }
+    out
+}
+
+priv fn expand_at(index: [u64], shape: [u64], g_shape: [u64]) -> u64 {
+    let lead = g_shape.len() - shape.len()
+    let src: Vec<u64> = []
+    for i in 0..shape.len() {
+        src.push(if shape[i] == 1 { 0 } else { index[lead + i] })
+    }
+    flat_index(src, shape)
+}
+
+priv fn mul_expanded(g: [f32], g_shape: [u64], other: [f32], other_shape: [u64]) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for flat in 0..g.len() {
+        let index = unravel(flat, g_shape)
+        out.push(g[flat] * other[expand_at(index, other_shape, g_shape)])
+    }
+    out
+}
+
+priv fn reduce_grad(g: [f32], g_shape: [u64], a_shape: [u64], dim: Option<u64>, averaged: bool) -> Vec<f32> {
+    let scale = if averaged { mean_scale(a_shape, dim) } else { 1.0 }
+    let out: Vec<f32> = Vec.filled(product(a_shape), 0.0)
+    if out.is_empty() { return out }
+    for flat in 0..out.len() {
+        let index = unravel(flat, a_shape)
+        let src = reduced_index(index, g_shape, dim)
+        out[flat] = g[flat_index(src, g_shape)] / scale
+    }
+    out
+}
+
+priv fn mean_scale(a_shape: [u64], dim: Option<u64>) -> f32 {
+    if dim is .Some(axis) { a_shape[axis].to_f32() } else { product(a_shape).to_f32() }
+}
+
+priv fn reduced_index(index: [u64], g_shape: [u64], dim: Option<u64>) -> Vec<u64> {
+    if dim is .None { return [] }
+    let axis = dim ?? 0
+    if g_shape.len() == index.len() {
+        let kept = index.to_vec()
+        kept[axis] = 0
+        return kept
+    }
+    let out: Vec<u64> = []
+    for i in 0..index.len() {
+        if i != axis { out.push(index[i]) }
+    }
+    out
+}
+
+priv fn view_grad(g: [f32], g_shape: [u64], layout: Layout, a_shape: [u64]) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(product(a_shape), 0.0)
+    for flat in 0..g.len() {
+        let at = layout.position(unravel(flat, g_shape))
+        out[at] = out[at] + g[flat]
+    }
+    out
+}
+
+priv fn cat_grads(
+    g: [f32],
+    g_shape: [u64],
+    parts: Vec<Option<bt.autograd.NodeId>>,
+    sizes: Vec<u64>,
+    dim: u64,
+    tape: bt.autograd.Tape,
+    mut slots: Vec<Option<Vec<f32>>>,
+) -> () fails { bt.autograd.AutogradError } {
+    let start: u64 = 0
+    for p in 0..parts.len() {
+        let part_shape = g_shape.to_vec()
+        part_shape[dim] = sizes[p]
+        let piece: Vec<f32> = Vec.filled(product(part_shape), 0.0)
+        for flat in 0..piece.len() {
+            let index = unravel(flat, part_shape)
+            index[dim] = index[dim] + start
+            piece[flat] = g[flat_index(index, g_shape)]
+        }
+        contribute(parts[p], move piece, tape, mut slots)?
+        start = start + sizes[p]
+    }
+}
+
+priv fn matmul_grads(g: [f32], g_shape: [u64], a_val: Tensor, b_val: Tensor) -> (Vec<f32>, Vec<f32>) {
+    let a_shape = shape(a_val)
+    let b_shape = shape(b_val)
+    let a = to_vec(a_val)
+    let b = to_vec(b_val)
+    let rank = g_shape.len()
+    let m = g_shape[rank - 2]
+    let n = g_shape[rank - 1]
+    let k = a_shape[a_shape.len() - 1]
+    let batch = g_shape[0..rank - 2].to_vec()
+    let a_batch = a_shape[0..a_shape.len() - 2].to_vec()
+    let b_batch = b_shape[0..b_shape.len() - 2].to_vec()
+
+    let da_shape = batch.clone()
+    da_shape.push(m)
+    da_shape.push(k)
+    let db_shape = batch.clone()
+    db_shape.push(k)
+    db_shape.push(n)
+    let da: Vec<f32> = Vec.filled(product(da_shape), 0.0)
+    let db: Vec<f32> = Vec.filled(product(db_shape), 0.0)
+
+    let batches = product(batch)
+    for bi in 0..batches {
+        let index = unravel(bi, batch)
+        let a_at = batch_offset(index, batch, a_batch, m * k)
+        let b_at = batch_offset(index, batch, b_batch, k * n)
+        let g_at = bi * m * n
+        let rhs_t = transpose_matrix(b[b_at..b_at + k * n], k, n)
+        let lhs_t = transpose_matrix(a[a_at..a_at + m * k], m, k)
+        bt.ops.matmul(g[g_at..g_at + m * n], rhs_t, mut da[bi * m * k..(bi + 1) * m * k], m, n, k)
+        bt.ops.matmul(lhs_t, g[g_at..g_at + m * n], mut db[bi * k * n..(bi + 1) * k * n], k, m, n)
+    }
+    (sum_to(da, da_shape, a_shape), sum_to(db, db_shape, b_shape))
+}
+
+priv fn batch_offset(index: [u64], batch: [u64], src_batch: [u64], stride: u64) -> u64 {
+    if src_batch.is_empty() { return 0 }
+    let lead = batch.len() - src_batch.len()
+    let src: Vec<u64> = []
+    for i in 0..src_batch.len() {
+        src.push(if src_batch[i] == 1 { 0 } else { index[lead + i] })
+    }
+    flat_index(src, src_batch) * stride
+}
+
+priv fn transpose_matrix(x: [f32], rows: u64, cols: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(rows * cols, 0.0)
+    for i in 0..rows {
+        for j in 0..cols { out[j * rows + i] = x[i * cols + j] }
+    }
+    out
+}

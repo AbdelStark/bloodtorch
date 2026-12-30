@@ -1,0 +1,164 @@
+namespace bt
+
+priv fn grad_of(g: bt.autograd.Grads, t: Tensor) -> Vec<f32> fails { std.NotFound } {
+    let .Some(found) = g.wrt(t) else { fail std.NotFound {} }
+    to_vec(found)
+}
+
+test "AG-3: broadcast add returns gradients of the input shapes" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let a = requires_grad(ones([3, 1])?)
+        let b = requires_grad(ones([1, 4])?)
+        let loss = sum(add(a, b)?, .None, false)?
+        let g = backward(loss)?
+        let .Some(ga) = g.wrt(a) else { fail std.NotFound {} }
+        let .Some(gb) = g.wrt(b) else { fail std.NotFound {} }
+        assert shape(ga) == [3, 1] && shape(gb) == [1, 4]
+        assert grad_of(g, a)? == [4.0, 4.0, 4.0]
+        assert grad_of(g, b)? == [3.0, 3.0, 3.0, 3.0]
+    }
+}
+
+test "AG-3: broadcast mul returns gradients of the input shapes" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let a = requires_grad(tensor([1.0, 2.0, 3.0], [3, 1])?)
+        let b = requires_grad(tensor([4.0, 5.0, 6.0, 7.0], [1, 4])?)
+        let loss = sum(mul(a, b)?, .None, false)?
+        let g = backward(loss)?
+        assert shape((g.wrt(a) ?? fail std.NotFound {})) == [3, 1]
+        assert shape((g.wrt(b) ?? fail std.NotFound {})) == [1, 4]
+        assert grad_of(g, a)? == [22.0, 22.0, 22.0]
+        assert grad_of(g, b)? == [6.0, 6.0, 6.0, 6.0]
+    }
+}
+
+test "AG-4: x * x gives gradient 2x" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([1.0, 2.0, 3.0], [3])?)
+        let loss = sum(mul(x, x)?, .None, false)?
+        let g = backward(loss)?
+        assert grad_of(g, x)? == [2.0, 4.0, 6.0]
+    }
+}
+
+test "a non-scalar loss fails with NotScalar and leaves the tape" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(ones([2, 3])?)
+        let bad_shape = try { backward(x)?; [] } catch {
+            bt.autograd.AutogradError.NotScalar { shape } => shape
+            bt.autograd.AutogradError.NotRecorded => fail std.NotFound {}
+            bt.autograd.AutogradError.NodeOutOfRange { .. } => fail std.NotFound {}
+            bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+            | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.SizeOverflow { .. } => fail std.NotFound {}
+        }
+        assert bad_shape == [2, 3]
+        let loss = sum(x, .None, false)?
+        let g = backward(loss)?
+        assert grad_of(g, x)? == [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    }
+}
+
+test "a second backward fails with NotRecorded" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(ones([2])?)
+        let loss = sum(x, .None, false)?
+        backward(loss)?
+        let again = try { backward(loss)?; false } catch {
+            bt.autograd.AutogradError.NotRecorded => true
+            bt.autograd.AutogradError.NotScalar { .. } | bt.autograd.AutogradError.NodeOutOfRange { .. } => false
+            bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+            | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.SizeOverflow { .. } => false
+        }
+        assert again
+    }
+}
+
+test "backward under NoGrad fails with NotRecorded" {
+    provide { Device.CpuHost, Autograd.NoGrad } {
+        let loss = sum(ones([2])?, .None, false)?
+        let failed = try { backward(loss)?; false } catch {
+            bt.autograd.AutogradError.NotRecorded => true
+            bt.autograd.AutogradError.NotScalar { .. } | bt.autograd.AutogradError.NodeOutOfRange { .. } => false
+            bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+            | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.SizeOverflow { .. } => false
+        }
+        assert failed
+    }
+}
+
+test "a node from a consumed tape fails with NodeOutOfRange" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let w = requires_grad(ones([2])?)
+        backward(sum(w, .None, false)?)?
+        let stale = sum(w, .None, false)?
+        let failed = try { backward(stale)?; false } catch {
+            bt.autograd.AutogradError.NodeOutOfRange { .. } => true
+            bt.autograd.AutogradError.NotScalar { .. } | bt.autograd.AutogradError.NotRecorded => false
+            bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+            | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.SizeOverflow { .. } => false
+        }
+        assert failed
+    }
+}
+
+test "matmul, mean, reshape, and permute gradients match the rules" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let a = requires_grad(tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])?)
+        let b = requires_grad(tensor([1.0, 0.0, 0.0, 1.0, 1.0, 1.0], [3, 2])?)
+        let loss = sum(matmul(a, b)?, .None, false)?
+        let g = backward(loss)?
+        assert grad_of(g, a)? == [1.0, 1.0, 2.0, 1.0, 1.0, 2.0]
+        assert grad_of(g, b)? == [5.0, 5.0, 7.0, 7.0, 9.0, 9.0]
+    }
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([2.0, 4.0, 6.0, 8.0], [2, 2])?)
+        let loss = mean(x, .None, false)?
+        let g = backward(loss)?
+        assert grad_of(g, x)? == [0.25, 0.25, 0.25, 0.25]
+    }
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(arange(6)?)
+        let y = reshape(x, [2, 3])?
+        let turned = contiguous(y.as_view().permute([1, 0])?)
+        let loss = sum(turned, .None, false)?
+        let g = backward(loss)?
+        assert grad_of(g, x)? == [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    }
+}
+
+test "sub, cat, keepdim sum, and batched matmul follow the backward rules" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let a = requires_grad(tensor([1.0, 2.0], [2])?)
+        let b = requires_grad(tensor([3.0, 4.0], [2])?)
+        let g = backward(sum(sub(a, b)?, .None, false)?)?
+        assert grad_of(g, a)? == [1.0, 1.0]
+        assert grad_of(g, b)? == [-1.0, -1.0]
+    }
+    provide { Device.CpuHost, Autograd.Record } {
+        let a = requires_grad(ones([2])?)
+        let b = requires_grad(ones([3])?)
+        let g = backward(sum(cat([a.clone(), b.clone()], 0)?, .None, false)?)?
+        assert grad_of(g, a)? == [1.0, 1.0]
+        assert grad_of(g, b)? == [1.0, 1.0, 1.0]
+    }
+    provide { Device.CpuHost, Autograd.Record } {
+        let x = requires_grad(tensor([1.0, 2.0, 3.0, 4.0], [2, 2])?)
+        let g = backward(sum(sum(x, .Some(1), true)?, .None, false)?)?
+        assert grad_of(g, x)? == [1.0, 1.0, 1.0, 1.0]
+    }
+    provide { Device.CpuHost, Autograd.Record } {
+        let a = requires_grad(ones([2, 2, 2])?)
+        let b = requires_grad(ones([2, 2])?)
+        let g = backward(sum(matmul(a, b)?, .None, false)?)?
+        assert grad_of(g, a)? == [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+        assert grad_of(g, b)? == [4.0, 4.0, 4.0, 4.0]
+    }
+}

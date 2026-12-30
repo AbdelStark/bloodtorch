@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - WebAssembly build of the operation harness, Node parity, and the `wasm` CI gate.
 - Native `parity` CI gate on Linux x86-64 and macOS arm64.
 - Kernel fingerprint compared across arm64, x86-64, and WebAssembly.
+- `bt.backward` for arithmetic, reductions, and shape operations.
 
 ### Numerics
 
