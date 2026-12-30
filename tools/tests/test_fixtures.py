@@ -36,6 +36,10 @@ VALID = {
             {"id": "T-EXACT", "quantity": "q", "rule": "exact", "basis": "b"},
         ],
     },
+    "pending": {
+        "schema": "bloodtorch.pending.v1",
+        "cases": [{"suite": "lean", "op": "softmax", "case": "2x16"}],
+    },
     "models": {
         "schema": "bloodtorch.models.v1",
         "models": [
@@ -81,6 +85,7 @@ class Schemas(unittest.TestCase):
             "exact with a value": changed("tolerances", ["tolerances", 1, "value"], 0.1),
             "branch as revision": changed("models", ["models", 0, "revision"], "main"),
             "unknown model field": changed("models", ["models", 0, "note"], "x"),
+            "pending case without a suite": changed("pending", ["cases"], [{"op": "a", "case": "b"}]),
             "not an object": [],
         }
         del (no_value := copy.deepcopy(VALID["tolerances"]))["tolerances"][0]["value"]

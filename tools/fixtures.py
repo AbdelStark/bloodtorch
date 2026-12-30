@@ -11,8 +11,8 @@ from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMAS = ROOT / "docs" / "schemas"
-# Edited by hand, so review and ISO-2 protect them instead of a digest.
-UNLISTED = {"manifest.json", "tolerances.json", "models.json"}
+# Edited by hand, so review and the isolation gate protect them instead of a digest.
+UNLISTED = {"manifest.json", "tolerances.json", "models.json", "pending.json"}
 
 
 def reject_constant(text: str):

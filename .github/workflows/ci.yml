@@ -14,6 +14,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Runs the script of the base branch, so a change cannot weaken the rule that judges it.
+  isolation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          if git cat-file -e "$BASE:tools/ci/isolation.py"; then
+            git show "$BASE:tools/ci/isolation.py" > "$RUNNER_TEMP/isolation.py"
+          else
+            cp tools/ci/isolation.py "$RUNNER_TEMP/isolation.py" # only while the base has no gate
+          fi
+          python3 -I "$RUNNER_TEMP/isolation.py" "$BASE" "$HEAD"
+
   core:
     strategy:
       fail-fast: false

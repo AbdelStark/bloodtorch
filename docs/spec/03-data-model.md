@@ -51,6 +51,7 @@ Invariants keep these identifiers in code comments and test names, so a search f
 | `bloodtorch.trace.v1` | Lean, Python, `--trace` | Parity tool | [0014](../rfcs/RFC-0014-golden-traces-and-differential-testing.md) |
 | `bloodtorch.fixtures.v1` | Generators | Parity tool, CI | 0014 |
 | `bloodtorch.tolerances.v1` | By hand | Parity tool | 0014 |
+| `bloodtorch.pending.v1` | By hand | Parity tool, isolation gate | [0017](../rfcs/RFC-0017-ci-gates-isolation-and-site.md#isolation-rules) |
 | `bloodtorch.models.v1` | By hand | Host, site, CI | 0014, 0009 |
 | `bloodtorch.bench.v1` | Benchmark harness | `compare`, site | [0016](../rfcs/RFC-0016-benchmark-harness.md) |
 | `bloodtorch.events.v1` | CLI `--json` | Scripts | [0012](../rfcs/RFC-0012-generation-sampling-and-cli.md) |
