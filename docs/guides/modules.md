@@ -63,3 +63,7 @@ Half-precision weights stay in storage. `forward` and `forward_into` widen them 
 ## LayerNorm
 
 [`LayerNorm.new`](../rfcs/RFC-0007-module-protocol.md#layers) stores `dim` and `eps`. With affine weights it fills `weight` and `bias` of shape `[dim]` with zeros; without them both are absent. `forward` normalizes each last-dimension row to zero mean and unit biased variance.
+
+## RotaryEmbedding
+
+[`RotaryEmbedding.new`](../rfcs/RFC-0007-module-protocol.md#layers) stores `head_dim / 2` inverse frequencies. `at` fills cosine and sine for one position. The second half of each vector repeats the first, matching the split-half layout of the Hugging Face checkpoints.

@@ -1,0 +1,43 @@
+// Inverse frequencies and per-position cosine and sine. See RFC-0007 and RFC-0011.
+namespace bt.nn
+
+/// Holds no parameters. `inv_freq` has `head_dim / 2` entries.
+pub struct RotaryEmbedding {
+    inv_freq: Vec<f32>
+}
+
+/// Frequencies of the split-half rotary embedding. `head_dim` is even.
+///
+/// `RotaryEmbedding.new(64, 10000.0)` has 32 inverse frequencies.
+pub fn RotaryEmbedding.new(head_dim: u64, theta: f64) -> RotaryEmbedding
+    requires head_dim % 2 == 0
+{
+    let inv_freq: Vec<f32> = []
+    let base = theta.to_f32()
+    let dim = head_dim.to_f32()
+    for j in 0..head_dim / 2 {
+        let exponent = (2 * j).to_f32() / dim
+        inv_freq.push(1.0f32 / std.f32.pow(base, exponent))
+    }
+    RotaryEmbedding { inv_freq }
+}
+
+/// Fills `cos` and `sin` (each `head_dim` long) for one position.
+///
+/// The second half of each vector repeats the first. A caller that passes buffers of another length
+/// traps.
+pub fn RotaryEmbedding.at(m: RotaryEmbedding, position: u64, mut cos: [f32], mut sin: [f32]) -> () {
+    let half = m.inv_freq.len()
+    let head_dim = half * 2
+    assert cos.len() == head_dim && sin.len() == head_dim
+    let pos = position.to_f32()
+    for j in 0..half {
+        let angle = pos * m.inv_freq[j]
+        let c = std.f32.cos(angle)
+        let s = std.f32.sin(angle)
+        cos[j] = c
+        cos[j + half] = c
+        sin[j] = s
+        sin[j + half] = s
+    }
+}
