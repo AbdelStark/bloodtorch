@@ -1,0 +1,95 @@
+namespace bt.cli
+
+/// `bloodtorch run` and the only command in v0.1.
+@derive(cli.Command)
+@cli.Command(name: "bloodtorch", version: "0.1.0", about: "Generate text from a local Llama or Qwen2 checkpoint")
+pub enum Command {
+    /// Generate text from a prompt.
+    Run(Run)
+}
+
+/// Options of `bloodtorch run`.
+@derive(cli.Command)
+pub struct Run {
+    /// Directory, or `org/name` present in the local cache.
+    @cli.Command(positional: true, help: "directory, or org/name present in the local cache")
+    pub model: str
+    /// Prompt text. `-` reads standard input.
+    @cli.Command(help: "prompt text; \"-\" reads standard input")
+    pub prompt: str
+    /// System message. The chat format supplies the default.
+    @cli.Command(help: "system message; default comes from the chat format")
+    pub system: Option<str>
+    /// Encode the prompt without a chat template.
+    @cli.Command(help: "encode the prompt without a chat template")
+    pub raw: bool
+    /// Maximum number of new tokens.
+    @cli.Command(help: "maximum number of new tokens", default: "256")
+    pub max_new_tokens: u64
+    /// Maximum sequence length, capped by the model.
+    @cli.Command(help: "maximum sequence length, capped by the model", default: "2048")
+    pub max_seq: u64
+    /// Sampling temperature. Absent or 0 selects greedy decoding.
+    @cli.Command(help: "sampling temperature; 0 selects greedy decoding")
+    pub temperature: Option<f32>
+    /// Nucleus probability. Requires temperature above 0.
+    @cli.Command(help: "nucleus probability; requires --temperature above 0")
+    pub top_p: Option<f32>
+    /// Replay seed. Absent draws one seed from the system.
+    @cli.Command(help: "replay seed; default is drawn from the system and reported")
+    pub seed: Option<u64>
+    /// Allow fetching missing files over HTTPS.
+    @cli.Command(help: "allow fetching missing files over HTTPS")
+    pub download: bool
+    /// Hub revision. Requires `--download`.
+    @cli.Command(help: "hub revision; default main; requires --download")
+    pub revision: Option<str>
+}
+
+/// Why a parsed command line is still unusable.
+pub struct UsageError {
+    pub message: str
+}
+
+/// Checks option combinations that the parser cannot express.
+pub fn check_run(move opts: Run) -> Run fails { UsageError } {
+    if opts.prompt.is_empty() {
+        fail UsageError { message: "--prompt must not be empty.\n  Pass a prompt, or \"-\" to read standard input." }
+    }
+    if opts.raw && opts.system is .Some(_) {
+        fail UsageError { message: "--system cannot be used with --raw.\n  Drop --raw, or drop --system." }
+    }
+    if opts.revision is .Some(_) && !opts.download {
+        fail UsageError { message: "--revision requires --download.\n  Pass --download, or drop --revision." }
+    }
+    if opts.top_p is .Some(_) {
+        if opts.temperature is .None {
+            fail UsageError { message: "--top-p requires --temperature above 0.\n  Pass --temperature, or drop --top-p." }
+        }
+    }
+    if opts.temperature is .Some(temperature) {
+        if !std.f32.is_finite(temperature) || temperature < 0.0 {
+            fail UsageError { message: "--temperature must be finite and at least 0.\n  Pass 0 for greedy decoding, or a finite value above 0." }
+        }
+        if temperature == 0.0 && opts.top_p is .Some(_) {
+            fail UsageError { message: "--top-p requires --temperature above 0.\n  Pass --temperature, or drop --top-p." }
+        }
+        if temperature > 0.0 {
+            let top_p = opts.top_p ?? 1.0
+            if !std.f32.is_finite(top_p) || top_p <= 0.0 || top_p > 1.0 {
+                fail UsageError { message: "--top-p must lie in (0, 1].\n  Pass a value in that range." }
+            }
+        }
+    }
+    opts
+}
+
+/// Sampling selected by the command line. Temperature 0 or absent is greedy.
+pub fn sampling_of(opts: Run) -> bt.models.Sampling {
+    if opts.temperature is .Some(temperature) {
+        if temperature > 0.0 {
+            return .TopP { temperature, top_p: opts.top_p ?? 1.0 }
+        }
+    }
+    .Greedy
+}

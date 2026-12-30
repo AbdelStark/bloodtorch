@@ -1,0 +1,19 @@
+namespace bt.cli
+
+/// Generated text prepared for the destination of standard output.
+/// A terminal replaces control characters other than newline and tab. A pipe is unchanged.
+pub fn for_stdout(text: str, tty: bool) -> str {
+    if !tty { return text.clone() }
+    let out = ""
+    for c in text.chars() {
+        let u: u32 = c
+        if u == 0x0a || u == 0x09 { out.push(std.text.from_scalar(u)) }
+        else if is_control(u) { out.push(std.text.from_scalar(0xfffd)) }
+        else { out.push(std.text.from_scalar(u)) }
+    }
+    out
+}
+
+priv fn is_control(u: u32) -> bool {
+    u < 0x20 || u == 0x7f || (u >= 0x80 && u <= 0x9f)
+}

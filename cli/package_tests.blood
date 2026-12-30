@@ -1,4 +1,279 @@
 namespace bt.cli
 
-// Placeholder until the package has code; keeps every member under `blood test`.
-test "cli package builds" { assert true }
+priv const TINY_CONFIG: str = "{\"model_type\":\"llama\",\"vocab_size\":256,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":4,\"num_key_value_heads\":2,\"max_position_embeddings\":512,\"rms_norm_eps\":1e-5,\"hidden_act\":\"silu\",\"tie_word_embeddings\":true,\"attention_bias\":false,\"mlp_bias\":false,\"eos_token_id\":2}"
+
+priv fn byte_direct(b: u8) -> bool {
+    (b >= 33 && b <= 126) || (b >= 161 && b <= 172) || (b >= 174)
+}
+
+priv fn byte_scalar(b: u8) -> u32 {
+    if byte_direct(b) { return b.to_u32() }
+    let n: u32 = 0
+    for i in 0..b.to_u64() {
+        if !byte_direct(i.to_u8()) { n += 1 }
+    }
+    256 + n
+}
+
+priv fn json_escape(s: str) -> str {
+    let out = "\""
+    for c in s.chars() {
+        let u: u32 = c
+        if u == 34 { out.push("\\\"") }
+        else if u == 92 { out.push("\\\\") }
+        else if u == 10 { out.push("\\n") }
+        else { out.push(std.text.from_scalar(u)) }
+    }
+    out.push("\"")
+    out
+}
+
+priv fn tokenizer_json() -> str {
+    let json = "{\"version\":\"1.0\",\"truncation\":null,\"padding\":null,\"added_tokens\":[],\"normalizer\":null,\"pre_tokenizer\":{\"type\":\"ByteLevel\",\"add_prefix_space\":false,\"trim_offsets\":true,\"use_regex\":false},\"post_processor\":null,\"decoder\":{\"type\":\"ByteLevel\",\"add_prefix_space\":true,\"trim_offsets\":true,\"use_regex\":true},\"model\":{\"type\":\"BPE\",\"dropout\":null,\"unk_token\":null,\"continuing_subword_prefix\":\"\",\"end_of_word_suffix\":\"\",\"fuse_unk\":false,\"byte_fallback\":false,\"vocab\":{"
+    for i in 0..256 {
+        if i > 0 { json.push(",") }
+        json.push(json_escape(std.text.from_scalar(byte_scalar(i.to_u8()))))
+        json.push(":")
+        std.text.push_u64(mut json, i)
+    }
+    json.push("},\"merges\":[]}}")
+    json
+}
+
+priv fn smol_template() -> str {
+    "{% for message in messages %}{% if loop.first and messages[0]['role'] != 'system' %}{{ '<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n' }}{% endif %}{{'<|im_start|>' + message['role'] + '\n' + message['content'] + '<|im_end|>' + '\n'}}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\n' }}{% endif %}"
+}
+
+priv fn tokenizer_config() -> str {
+    let json = "{\"chat_template\":"
+    json.push(json_escape(smol_template()))
+    json.push("}")
+    json
+}
+
+priv fn u64_le(n: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..8 { out.push((n >> (8 * i).to_u32()).to_u8()) }
+    out
+}
+
+priv fn f32_bytes(values: [f32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for x in values {
+        let bits = x.to_bits()
+        for i in 0..4 { out.push((bits >> (8 * i).to_u32()).to_u8()) }
+    }
+    out
+}
+
+priv fn numel(shape: Vec<u64>) -> u64 {
+    let n: u64 = 1
+    for d in shape { n = n * d }
+    n
+}
+
+priv fn pack_checkpoint(m: bt.models.llama.Llama) -> Vec<u8> {
+    let specs: Vec<bt.nn.ParamSpec> = []
+    m.named_parameters("", mut specs)
+    let json = "{"
+    let data: Vec<u8> = []
+    let offset: u64 = 0
+    for i in 0..specs.len() {
+        if i > 0 { json.push(",") }
+        let count = numel(specs[i].shape)
+        let end = offset + count * 4
+        json.push("\"${specs[i].name}\":{\"dtype\":\"F32\",\"shape\":${specs[i].shape},\"data_offsets\":[${offset},${end}]}")
+        let values = Vec.filled(count, 0.02)
+        for b in f32_bytes(values.view_of()).view_of() { data.push(b) }
+        offset = end
+    }
+    json.push("}")
+    let header = std.bytes.of_str(json)
+    let out = u64_le(header.len())
+    for b in header.view_of() { out.push(b) }
+    for b in data.view_of() { out.push(b) }
+    out
+}
+
+priv fn write_text(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn write_tiny(dir: str, chat: bool, penalty: bool) needs { std.sys.Fs } fails { std.sys.IoError, bt.hub.LoadError, bt.TensorError } {
+    std.sys.Fs.make_dir_all(dir)?
+    write_text(std.path.join(dir, "config.json"), TINY_CONFIG)?
+    let built = bt.models.llama.Llama.new(bt.hub.parse_config(TINY_CONFIG, .None)?)?
+    std.sys.Fs.write(std.path.join(dir, "model.safetensors"), pack_checkpoint(built))?
+    write_text(std.path.join(dir, "tokenizer.json"), tokenizer_json())?
+    if chat { write_text(std.path.join(dir, "tokenizer_config.json"), tokenizer_config())? }
+    if penalty {
+        write_text(std.path.join(dir, "generation_config.json"), "{\"repetition_penalty\":1.1}")?
+    }
+}
+
+priv fn args_raw(model: str) -> Vec<str> {
+    ["run", model.clone(), "--prompt", "x", "--raw", "--seed", "1", "--max-new-tokens", "4"]
+}
+
+test "help exits 0" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        assert dispatch(["--help"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("bloodtorch")
+    }
+}
+
+test "missing prompt is a usage error" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        assert dispatch(["run", "model"]) == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("error")
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "--top-p without temperature is a usage error" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        assert dispatch(["run", "model", "--prompt", "x", "--top-p", "0.9"]) == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("--top-p requires --temperature above 0")
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "--top-p with temperature 0 is a usage error" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        assert dispatch(["run", "model", "--prompt", "x", "--temperature", "0", "--top-p", "0.9"]) == 2
+    }
+}
+
+test "--revision without --download is a usage error" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        assert dispatch(["run", "model", "--prompt", "x", "--revision", "main"]) == 2
+    }
+}
+
+test "--system with --raw is a usage error" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        assert dispatch(["run", "model", "--prompt", "x", "--raw", "--system", "sys"]) == 2
+    }
+}
+
+test "a missing model exits 1" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        assert dispatch(["run", "/missing", "--prompt", "x", "--raw", "--seed", "1"]) == 1
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("error")
+    }
+}
+
+test "--download without a host download layer exits 1" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        assert dispatch(["run", "org/name", "--prompt", "x", "--download"]) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("HTTPS download is not available")
+    }
+}
+
+test "--download still runs when the model is already local" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        write_tiny("/tiny", false, false)?
+        assert dispatch(["run", "/tiny", "--prompt", "x", "--raw", "--seed", "1", "--max-new-tokens", "2", "--download"]) == 0
+    }
+}
+
+test "a rejected checkpoint exits 3" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        std.sys.Fs.make_dir_all("/bad")?
+        write_text("/bad/config.json", "{\"model_type\":\"bert\"}")?
+        assert dispatch(["run", "/bad", "--prompt", "x", "--raw", "--seed", "1"]) == 3
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "a prompt that fills max_seq exits 4" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        write_tiny("/tiny", false, false)?
+        assert dispatch(["run", "/tiny", "--prompt", "x", "--raw", "--seed", "1", "--max-seq", "1"]) == 4
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("generate.context_overflow")
+    }
+}
+
+test "greedy raw generation exits 0 and writes only generated text" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        write_tiny("/tiny", false, false)?
+        assert dispatch(args_raw("/tiny")) == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        let err = std.sys.Stdio.Capture.stderr_text()?
+        assert !out.contains("seed:")
+        assert !out.contains("error")
+        assert !out.contains("warning")
+        assert err == ""
+    }
+}
+
+test "a drawn seed is reported on standard error" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        write_tiny("/tiny", false, false)?
+        assert dispatch(["run", "/tiny", "--prompt", "x", "--raw", "--max-new-tokens", "2"]) == 0
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("seed:")
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("seed:")
+    }
+}
+
+test "\"-\" reads the prompt from standard input" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        write_tiny("/tiny", false, false)?
+        std.sys.Stdio.Capture.feed_text("x")
+        assert dispatch(["run", "/tiny", "--prompt", "-", "--raw", "--seed", "1", "--max-new-tokens", "2"]) == 0
+    }
+}
+
+test "a closed pipe exits 0" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.BrokenPipe, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        write_tiny("/tiny", false, false)?
+        assert dispatch(args_raw("/tiny")) == 0
+    }
+}
+
+test "chat formatting uses the checkpoint template" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        write_tiny("/tiny", true, false)?
+        assert dispatch(["run", "/tiny", "--prompt", "x", "--seed", "1", "--max-new-tokens", "2"]) == 0
+    }
+}
+
+test "an unknown chat template exits 3" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        write_tiny("/tiny", false, false)?
+        write_text("/tiny/tokenizer_config.json", "{\"chat_template\":\"unknown\"}")?
+        assert dispatch(["run", "/tiny", "--prompt", "x", "--seed", "1", "--max-new-tokens", "2"]) == 3
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("chat_template")
+    }
+}
+
+test "an ignored repetition penalty is warned on standard error" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        write_tiny("/tiny", false, true)?
+        assert dispatch(args_raw("/tiny")) == 0
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("repetition_penalty")
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("repetition_penalty")
+    }
+}
+
+test "top-p sampling with a seed exits 0" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        write_tiny("/tiny", false, false)?
+        assert dispatch(["run", "/tiny", "--prompt", "x", "--raw", "--temperature", "0.8", "--top-p", "0.9", "--seed", "7", "--max-new-tokens", "2"]) == 0
+    }
+}
+
+test "a terminal replaces control characters other than newline and tab" {
+    let raw = "a"
+    raw.push(std.text.from_scalar(1))
+    raw.push("\tb\nc")
+    raw.push(std.text.from_scalar(0x7f))
+    let shown = for_stdout(raw, true)
+    assert shown.contains("a")
+    assert shown.contains("\tb\nc")
+    assert !shown.contains(std.text.from_scalar(1))
+    assert shown.contains(std.text.from_scalar(0xfffd))
+    assert for_stdout(raw, false) == raw
+}
