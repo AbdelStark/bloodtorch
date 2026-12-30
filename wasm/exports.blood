@@ -1,5 +1,8 @@
 namespace bt.wasm
 
+/// The kernel fingerprint of NUM-3 and NUM-6.
+@export("bt_fingerprint") pub fn bt_fingerprint() -> u64 { bt.ops.fingerprint() }
+
 /// Runs one `bloodtorch.trace.v1` case. Writes rank, shape, and dtype into `meta`, and the widened
 /// values into `out`. Returns the element count, or a negative status.
 @export("bt_run_case") pub fn bt_run_case(text: [u8], mut meta: [u32], mut out: [f32]) -> i32 {

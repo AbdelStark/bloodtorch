@@ -1,0 +1,7 @@
+namespace bt.ops
+
+test "NUM-3, NUM-6: fingerprint is stable" {
+    let first = fingerprint()
+    assert first == fingerprint()
+    assert first != 0
+}

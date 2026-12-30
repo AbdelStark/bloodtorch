@@ -1,0 +1,112 @@
+namespace bt.ops
+
+/// One 64-bit fold of every kernel output, including `cos` (NUM-3, NUM-6).
+pub fn fingerprint() -> u64 {
+    let h: u64 = 14695981039346656037
+    let a = sample(1539, 1)
+    let b = sample(1539, 2)
+    h = mix_u32(h, dot(a, b).to_bits())
+    h = mix_u32(h, sum(a).to_bits())
+
+    let half: Vec<f16> = []
+    let brain: Vec<u16> = []
+    for i in 0..64u64 {
+        half.push(std.f16.from_bits((0x3c00 + i).to_u16()))
+        brain.push((0x3f80 + i).to_u16())
+    }
+    let wide: Vec<f32> = Vec.filled(64, 0.0)
+    widen(.F16(half), mut wide)
+    h = mix_row(h, wide)
+    widen(.Bf16(brain), mut wide)
+    h = mix_row(h, wide)
+
+    let x = sample(4 * 16, 3)
+    let w = sample(3 * 16, 4)
+    let bias = sample(3, 5)
+    let linear_out: Vec<f32> = Vec.filled(4 * 3, 0.0)
+    let tmp: Vec<f32> = Vec.filled(16, 0.0)
+    linear(x, .F32(w), .Some(bias), mut linear_out, mut tmp, 16)
+    h = mix_row(h, linear_out)
+    let brain_w: Vec<u16> = []
+    for v in w { brain_w.push((v.to_bits() >> 16).to_u16()) }
+    linear(x, .Bf16(brain_w), .None, mut linear_out, mut tmp, 16)
+    h = mix_row(h, linear_out)
+
+    let left = sample(4 * 16, 6)
+    let right = sample(16 * 5, 7)
+    let product: Vec<f32> = Vec.filled(4 * 5, 0.0)
+    matmul(left, right, mut product, 4, 16, 5)
+    h = mix_row(h, product)
+
+    let rows = sample(3 * 17, 8)
+    let normed: Vec<f32> = Vec.filled(3 * 17, 0.0)
+    softmax(rows, mut normed, 17)
+    h = mix_row(h, normed)
+    let weight = sample(17, 9)
+    rms_norm(rows, .F32(weight), 1.0e-5, mut normed, 17)
+    h = mix_row(h, normed)
+    layer_norm(rows, .Some(.F32(weight)), .Some(.F32(weight)), 1.0e-5, mut normed, 17)
+    h = mix_row(h, normed)
+
+    silu(rows, mut normed)
+    h = mix_row(h, normed)
+    gelu(rows, false, mut normed)
+    h = mix_row(h, normed)
+    gelu(rows, true, mut normed)
+    h = mix_row(h, normed)
+
+    let turned = sample(2 * 16, 10)
+    let cos: Vec<f32> = []
+    let sin: Vec<f32> = []
+    for i in 0..16u64 {
+        let angle = 7.0f32 * (i.to_f32() + 1.0f32) / 16.0f32
+        cos.push(std.f32.cos(angle))
+        sin.push(std.f32.sin(angle))
+    }
+    rope(mut turned, cos, sin, 16)
+    h = mix_row(h, turned)
+    h = mix_row(h, cos)
+    h = mix_row(h, sin)
+
+    let q = sample(8, 11)
+    let keys = sample(4 * 8, 12)
+    let values = sample(4 * 8, 13)
+    let weights: Vec<f32> = Vec.filled(4, 0.0)
+    let attended: Vec<f32> = Vec.filled(8, 0.0)
+    attend(q, keys, values, 4, 8, mut weights, mut attended)
+    h = mix_row(h, weights)
+    h = mix_row(h, attended)
+
+    for v in a {
+        h = mix_u32(h, std.f32.exp(v * 20.0f32).to_bits())
+        h = mix_u32(h, std.f32.tanh(v).to_bits())
+        h = mix_u32(h, std.f32.sin(v * 1000.0f32).to_bits())
+        h = mix_u32(h, std.f32.cos(v * 1000.0f32).to_bits())
+        h = mix_u32(h, std.f32.erf(v).to_bits())
+    }
+    h
+}
+
+priv fn sample(n: u64, seed: u64) -> Vec<f32> {
+    let values: Vec<f32> = []
+    let state = seed
+    for _i in 0..n {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1)
+        let unit = ((state >> 40).to_u32()).to_f32() / 16777216.0f32
+        values.push(unit * 2.0f32 - 1.0f32)
+    }
+    values
+}
+
+priv fn mix_u32(h: u64, bits: u32) -> u64 {
+    (h ^ bits.to_u64()).wrapping_mul(1099511628211)
+}
+
+priv fn mix_row(start: u64, values: [f32]) -> u64 {
+    let h = start
+    for v in values {
+        let bits = if std.f32.is_nan(v) { 0x7fc00000u32 } else { v.to_bits() }
+        h = mix_u32(h, bits)
+    }
+    h
+}

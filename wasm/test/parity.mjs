@@ -281,6 +281,8 @@ function main() {
     console.log("FAIL    pending.json names a case of ops that does not exist, or one case twice");
   }
   console.log(`ops: ${passed} passed, ${failed} failed, ${skipped} pending`);
+  const fingerprint = instance.exports.bt_fingerprint();
+  console.log(`fingerprint ${fingerprint}`);
   if (passed + failed === 0) fail("no case ran");
   process.exit(failed > 0 ? 1 : 0);
 }
