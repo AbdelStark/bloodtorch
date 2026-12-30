@@ -1,0 +1,170 @@
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ci"))
+import policy
+
+MANIFEST = """Package {
+    name: "bloodtorch"
+    caps: []
+    deps: [
+        Dep { name: "regex", source: .Blood, caps: [] }
+    ]
+}
+"""
+PIN = "a" * 40
+
+
+def problems(files: dict[str, str]) -> list[str]:
+    return policy.problems({"lib/package.blood": MANIFEST, **files})
+
+
+class Rules(unittest.TestCase):
+    def assert_reported(self, cases: dict[str, tuple[dict, str]]):
+        """Each case must produce exactly one problem, which contains the text."""
+        for name, (files, text) in cases.items():
+            with self.subTest(name):
+                found = problems(files)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(text, found[0])
+
+    def assert_accepted(self, cases: dict[str, dict]):
+        for name, files in cases.items():
+            with self.subTest(name):
+                self.assertEqual(problems(files), [])
+
+    def test_core_manifest(self):
+        path = "lib/package.blood"
+        extra = '        Dep { name: "json", source: .Blood }\n    ]'
+        self.assert_reported({
+            "capability": ({path: MANIFEST.replace("caps: []\n", "caps: [.Fs]\n")}, "caps must be []"),
+            "caps omitted, which grants all": ({path: MANIFEST.replace("    caps: []\n", "")}, "caps must be []"),
+            "caps commented out": ({path: MANIFEST.replace("    caps", "    // caps")}, "caps must be []"),
+            "ffi": ({path: MANIFEST.replace("    deps", "    ffi: Ffi {}\n    deps")}, "ffi is forbidden"),
+            "another dependency": ({path: MANIFEST.replace("    ]", extra)}, "deps must be"),
+        })
+
+    def test_unsafe(self):
+        code = "namespace x\npriv fn f() -> u64 { provide { std.Unsafe } { 1 } }\n"
+        self.assert_reported({
+            package: ({f"{package}/a.blood": code}, f"{package}/a.blood:2: std.Unsafe")
+            for package in policy.PACKAGES
+        })
+        self.assert_accepted({"mentioned in text": {"wasm/a.blood": '// std.Unsafe\npriv const A: str = "std.Unsafe"\n'}})
+
+    def test_err4_library_does_not_print_or_exit(self):
+        self.assert_reported({
+            name: ({"lib/ops/a.blood": f"priv fn f() {{ {call} }}\n"}, "ERR-4")
+            for name, call in {
+                "print": 'std.sys.Stdio.eprintln("x")',
+                "exit": "std.os.exit(1)",
+                "debug output": "dbg(1)",
+            }.items()
+        })
+        self.assert_accepted({"host package": {"host/a.blood": "priv fn f() { std.os.exit(1) }\n"}})
+
+    def test_module_use(self):
+        self.assert_reported({
+            "ops uses a tensor": ({"lib/ops/a.blood": "priv fn f(t: bt.Tensor) {}\n"}, "ops may not use bt.Tensor"),
+            "nn uses hub": ({"lib/nn/a.blood": "priv fn f(t: bt.hub.Header) {}\n"}, "nn may not use bt.hub.Header"),
+            "hub uses a layer": ({"lib/hub/a.blood": "priv fn f(t: bt.nn.Linear) {}\n"}, "hub may not use bt.nn.Linear"),
+            "tensor uses tape logic": (
+                {"lib/tensor/a.blood": "priv fn f() { bt.autograd.backward_step() }\n"},
+                "tensor may not use bt.autograd.backward_step",
+            ),
+        })
+        self.assert_accepted({
+            "downward": {"lib/models/a.blood": "priv fn f(t: bt.nn.Linear, h: bt.hub.Header, x: bt.Tensor) {}\n"},
+            "own module": {"lib/ops/a.blood": "namespace bt.ops\npriv fn f() { bt.ops.dot() }\n"},
+            "declared pair": {"lib/tensor/a.blood": "priv fn f(n: bt.autograd.NodeId) {}\n"},
+            "module trait": {"lib/hub/a.blood": "priv fn f<M: bt.nn.Module>(m: M) {}\n"},
+            "test file": {"lib/ops/a_tests.blood": "priv fn f(t: bt.Tensor) {}\n"},
+        })
+
+    def test_visibility(self):
+        self.assert_reported({
+            "function": ({"cli/a.blood": "fn f() {}\n"}, "item f is neither pub nor priv"),
+            "derived struct": ({"lib/ops/a.blood": "@derive(Copy) struct S {}\n"}, "item S is neither"),
+        })
+        self.assert_accepted({
+            "service operation": {"cli/a.blood": "/// Doc.\npub service S {\n    fn f() -> u64\n}\n"},
+            "test file": {"cli/a_tests.blood": "fn f() {}\n"},
+        })
+
+    def test_api5_public_items_are_documented(self):
+        self.assert_reported({
+            "function": ({"lib/ops/a.blood": "pub fn f() {}\n"}, "API-5: public item f "),
+            "derived struct": ({"lib/ops/a.blood": "@derive(Copy) pub struct S {}\n"}, "API-5: public item S "),
+            "linear struct": ({"lib/ops/a.blood": "pub linear struct S {}\n"}, "API-5: public item S "),
+            "comment of another item": (
+                {"lib/ops/a.blood": "/// Doc.\npub fn f() {}\npub fn T.g() {}\n"},
+                "API-5: public item T.g ",
+            ),
+            "plain comment": ({"lib/ops/a.blood": "// Note.\npub const A: u64 = 1\n"}, "API-5: public item A "),
+        })
+        self.assert_accepted({
+            "documented": {"lib/ops/a.blood": "/// Doc.\n@derive(Copy)\npub struct S {}\n/// Doc.\npub fn f() {}\n"},
+            "private": {"lib/ops/a.blood": "priv fn f() {}\n"},
+        })
+
+    def test_actions_are_pinned(self):
+        path = ".github/workflows/a.yml"
+        self.assert_reported({
+            name: ({path: f"steps:\n  - uses: {ref}\n"}, "not pinned")
+            for name, ref in {"tag": "actions/checkout@v7", "no version": "a/b", "short digest": "a/b@1234567"}.items()
+        })
+        self.assert_accepted({
+            "digest": {path: f"steps:\n  - uses: actions/checkout@{PIN} # v7\n"},
+            "local action": {path: "steps:\n  - uses: ./.github/actions/setup\n"},
+        })
+
+    def test_links(self):
+        target = {"docs/b.md": "# Title\n## A `b` & C\n## Twice\n## Twice\n"}
+        self.assert_reported({
+            "missing file": ({"docs/a.md": "[x](c.md)"}, "broken link c.md"),
+            "missing heading": ({**target, "docs/a.md": "[x](b.md#nope)"}, "no heading for b.md#nope"),
+            "missing heading in the same file": ({"a.md": "# T\n[x](#u)"}, "no heading for #u"),
+            "outside the repository": ({"a.md": "[x](../b.md)"}, "broken link ../b.md"),
+        })
+        self.assert_accepted({
+            "heading": {**target, "a.md": "[x](docs/b.md#a-b--c) [y](docs/b.md#twice-1) [z](docs)"},
+            "external": {"a.md": "[x](https://example.com/a#b) <mailto:a@b.c>"},
+            "code": {"a.md": "`[x](c.md)`\n```\n[x](c.md)\n```\n"},
+        })
+
+
+class Tree(unittest.TestCase):
+    def run_policy(self, *args: str) -> int:
+        script = policy.ROOT / "tools/ci/policy.py"
+        return subprocess.run([sys.executable, script, *args], capture_output=True).returncode
+
+    def test_exit_status(self):
+        self.assertEqual(self.run_policy(), 0)
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(["git", "init", "-q", directory], check=True)
+            self.assertEqual(self.run_policy(directory), 1)
+
+    def test_compiler_refuses_unsafe_code_in_the_core(self):
+        source = policy.ROOT / "tools/ci/negative/unsafe_core"
+        manifest = (source / "package.blood").read_text()
+        core = (policy.ROOT / "lib/package.blood").read_text()
+        self.assertEqual(manifest, core, "the fixture must use the manifest of the core")
+        workspace = (policy.ROOT / "workspace.blood").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copytree(source, root / "unsafe_core")
+            shutil.copy(policy.ROOT / "package.lock", root)
+            # Keep the toolchain pin, so that the compiler under test is the one the project uses.
+            (root / "workspace.blood").write_text(re.sub(r"members: \[.*?\]", 'members: ["unsafe_core"]', workspace))
+            run = subprocess.run(["blood", "check"], cwd=root, capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("service_wiring", run.stdout + run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,6 +12,7 @@ blood lint
 blood test --release
 uv run --directory tools python -m unittest discover tests
 uv run --directory tools python fixtures.py
+python3 tools/ci/policy.py
 ```
 
 Then check that:
@@ -20,6 +21,20 @@ Then check that:
 - Every new error variant and every invariant you rely on has a test. Tests of an invariant start with its identifier, such as `TEN-1`.
 - Every `pub` item has a documentation comment.
 - `CHANGELOG.md` has an entry if behavior, output bits, a schema, or a budget changed.
+
+## What the policy gate checks
+
+`tools/ci/policy.py` enforces rules that neither the compiler nor a test covers:
+
+- `lib/package.blood` has `caps: []`, no `ffi`, and `regex` as its only dependency.
+- `std.Unsafe` occurs in no Blood package.
+- Modules under `lib/` use only the modules that [the architecture](docs/spec/01-architecture.md#modules-of-the-core) allows. A deliberate exception changes that document and the table in the script together.
+- Library code does not print, exit, or call the host (`ERR-4`).
+- Every top-level item is `pub` or `priv`, and every `pub` item in `lib/` has a documentation comment (`API-5`).
+- Workflow actions are pinned by commit digest.
+- Relative Markdown links and their anchors resolve.
+
+The same gate validates [the fixtures](docs/schemas/README.md#checking), and confirms that the compiler refuses unsafe code in a package with the core manifest.
 
 ## Changing what a kernel computes
 

@@ -1,0 +1,210 @@
+"""Check the repository rules that neither the compiler nor the tests enforce.
+
+Rules: RFC-0002 (core manifest, unsafe code, visibility), docs/spec/01-architecture.md (allowed module use),
+ERR-4, API-5, SEC-11 (pinned actions), and relative Markdown links.
+"""
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+PACKAGES = ("lib", "host", "wasm", "cli", "bench")
+
+# "May use" column of docs/spec/01-architecture.md. `tensor` stands for names directly under `bt`.
+ALLOWED_USE = {
+    "tensor": set(),
+    "ops": set(),
+    "autograd": {"tensor", "ops"},
+    "nn": {"tensor", "ops", "autograd"},
+    "hub": {"tensor", "nn"},
+    "models": {"tensor", "ops", "autograd", "nn", "hub"},
+}
+# Upward references that the same document declares, and the only part of `nn` that `hub` may use.
+DECLARED = {"tensor": {"bt.autograd.NodeId", "bt.autograd.TapeOp", "bt.autograd.Tape"}}
+RESTRICTED = {("hub", "nn"): {"bt.nn.Module", "bt.nn.ParamSpec", "bt.nn.ParamError"}}
+
+ATTRIBUTES = r"^(?:@\w+(?:\([^)]*\))?\s+)*"
+DECLARATION = r"(?:linear\s+|shareable\s+|extern\s+)*(?:fn|struct|enum|trait|service|layer|const|type)\s+([\w.]+)"
+PUBLIC_ITEM = re.compile(ATTRIBUTES + r"pub\s+" + DECLARATION)
+BARE_ITEM = re.compile(ATTRIBUTES + DECLARATION)
+
+
+def code_only(text: str) -> str:
+    """Blank out comments and string contents, keeping every line and column."""
+    blank = lambda m: re.sub(r"[^\n]", " ", m[0])
+    return re.sub(r'r#".*?"#|"(?:\\.|[^"\\\n])*"|//[^\n]*', blank, text, flags=re.DOTALL)
+
+
+def check_core_manifest(files: dict[str, str]):
+    path = "lib/package.blood"
+    text = re.sub(r"//[^\n]*", "", files.get(path, ""))
+    own = re.sub(r"\bDep\s*\{[^}]*\}", "", text)
+    if not re.search(r"\bcaps:\s*\[\s*\]", own):
+        yield f"{path}: caps must be []"
+    if re.search(r"\bffi\b|\ballow_ffi\b", text):
+        yield f"{path}: ffi is forbidden"
+    deps = re.findall(r'\bDep\s*\{\s*name:\s*"([^"]*)"', text)
+    if deps != ["regex"]:
+        yield f'{path}: deps must be ["regex"], found {deps}'
+
+
+def check_unsafe(files: dict[str, str]):
+    for path, line, code in blood_lines(files, PACKAGES):
+        if re.search(r"\bstd\s*\.\s*Unsafe\b", code):
+            yield f"{path}:{line}: std.Unsafe is forbidden"
+
+
+def check_host_access(files: dict[str, str]):
+    for path, line, code in blood_lines(files, ("lib",)):
+        if is_test(path):
+            continue
+        if found := re.search(r"\bstd\.(?:os|sys)\.\w+|\bdbg\s*\(", code):
+            yield f"{path}:{line}: ERR-4: the core must not use {found[0].rstrip('( ')}"
+
+
+def check_module_use(files: dict[str, str]):
+    for path, line, code in blood_lines(files, ("lib",)):
+        module = path.split("/")[1]
+        if module not in ALLOWED_USE or is_test(path) or re.match(r"\s*namespace\s", code):
+            continue
+        for name in re.findall(r"\bbt\.\w+(?:\.\w+)*", code):
+            segment = name.split(".")[1]
+            target = segment if segment in ALLOWED_USE else "tensor"
+            names = {".".join(name.split(".")[:3])}
+            if target == module or names <= DECLARED.get(module, set()):
+                continue
+            allowed = RESTRICTED.get((module, target))
+            if target not in ALLOWED_USE[module] or (allowed and not names <= allowed):
+                yield f"{path}:{line}: {module} may not use {name}"
+
+
+def check_visibility(files: dict[str, str]):
+    for path, line, code in blood_lines(files, PACKAGES):
+        if not is_test(path) and (item := BARE_ITEM.match(code)):
+            yield f"{path}:{line}: item {item[1]} is neither pub nor priv"
+
+
+def check_doc_comments(files: dict[str, str]):
+    for path, text in files.items():
+        if not in_packages(path, ("lib",)) or is_test(path):
+            continue
+        documented = False
+        for number, line in enumerate(text.splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("///"):
+                documented = True
+            elif item := PUBLIC_ITEM.match(stripped):
+                if not documented:
+                    yield f"{path}:{number}: API-5: public item {item[1]} has no documentation comment"
+                documented = False
+            elif not stripped.startswith("@"):
+                documented = False
+
+
+def check_actions(files: dict[str, str]):
+    for path, text in files.items():
+        if not re.fullmatch(r"\.github/(workflows|actions)/.*\.ya?ml", path):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if used := re.match(r"\s*(?:-\s*)?uses:\s*['\"]?([^\s'\"#]+)", line):
+                if not re.fullmatch(r"\./.*|[^@]+@[0-9a-f]{40}|docker://[^@]+@sha256:[0-9a-f]{64}", used[1]):
+                    yield f"{path}:{number}: action {used[1]} is not pinned by commit digest"
+
+
+def anchors(markdown: str) -> set[str]:
+    """Heading anchors as GitHub derives them."""
+    found: dict[str, int] = {}
+    result = set(re.findall(r"<a (?:id|name)=\"([^\"]+)\"", markdown))
+    for heading in re.findall(r"^#{1,6}\s+(.*?)\s*#*$", without_fences(markdown), re.MULTILINE):
+        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+        slug = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
+        count = found.get(slug, 0)
+        found[slug] = count + 1
+        result.add(f"{slug}-{count}" if count else slug)
+    return result
+
+
+def without_fences(markdown: str) -> str:
+    return re.sub(r"^(\s*)(```+|~~~+).*?^\s*\2", "", markdown, flags=re.DOTALL | re.MULTILINE)
+
+
+def check_links(files: dict[str, str]):
+    folders = {parent.as_posix() for path in files for parent in Path(path).parents}
+    for path, text in files.items():
+        if not path.endswith(".md"):
+            continue
+        for link in re.findall(r"\]\(<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\)", re.sub(r"`[^`\n]*`", "", without_fences(text))):
+            if re.match(r"[a-z][a-z0-9+.-]*:", link):
+                continue
+            name, _, anchor = link.partition("#")
+            target = normalize(path, name) if name else path
+            if target not in files and target not in folders:
+                yield f"{path}: broken link {link}"
+            elif anchor and target.endswith(".md") and anchor not in anchors(files[target]):
+                yield f"{path}: no heading for {link}"
+
+
+def normalize(source: str, link: str) -> str:
+    parts: list[str] = []
+    for part in [*Path(source).parent.parts, *link.split("/")]:
+        if part == "..":
+            if not parts:
+                return link
+            parts.pop()
+        elif part not in ("", "."):
+            parts.append(part)
+    return "/".join(parts) or "."
+
+
+def in_packages(path: str, packages: tuple[str, ...]) -> bool:
+    return path.endswith(".blood") and path.split("/")[0] in packages
+
+
+def is_test(path: str) -> bool:
+    return path.endswith(("_tests.blood", "_spec.blood", "/tests.blood"))
+
+
+def blood_lines(files: dict[str, str], packages: tuple[str, ...]):
+    for path, text in files.items():
+        if in_packages(path, packages):
+            for number, line in enumerate(code_only(text).splitlines(), 1):
+                yield path, number, line
+
+
+CHECKS = (
+    check_core_manifest,
+    check_unsafe,
+    check_host_access,
+    check_module_use,
+    check_visibility,
+    check_doc_comments,
+    check_actions,
+    check_links,
+)
+
+
+def read_tree(root: Path) -> dict[str, str]:
+    """Text of every file that is tracked, or new and not ignored."""
+    command = ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    names = subprocess.run(command, check=True, capture_output=True, text=True).stdout.split("\0")
+    paths = [name for name in names if name and (root / name).is_file()]
+    return {name: (root / name).read_text(encoding="utf-8", errors="replace") for name in sorted(paths)}
+
+
+def problems(files: dict[str, str]) -> list[str]:
+    return [problem for check in CHECKS for problem in check(files)]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", nargs="?", type=Path, default=ROOT)
+    found = problems(read_tree(parser.parse_args().root))
+    print("\n".join(found) or "policy: ok")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
