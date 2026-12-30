@@ -1,0 +1,82 @@
+namespace bt.ops.reference
+
+// Agreement with Lean and PyTorch is tested in bench/norm_tests.blood, which can read fixtures.
+
+test "softmax of inputs near 1e4 does not overflow" {
+    let out: Vec<f32> = Vec.filled(4, 0.0)
+    softmax([10000.0, 10000.0, 9000.0, 10000.0], mut out, 4)
+    assert out == [1.0f32 / 3.0, 1.0f32 / 3.0, 0.0, 1.0f32 / 3.0]
+    softmax([-10000.0, 10000.0], mut out[0..2], 1)
+    assert out[0] == 1.0 && out[1] == 1.0
+}
+
+test "softmax of an all-equal row gives equal weights" {
+    for d in [1u64, 2, 16, 32] {
+        let out: Vec<f32> = Vec.filled(d, 0.0)
+        let x: Vec<f32> = Vec.filled(d, -3.5)
+        softmax(x, mut out, d)
+        for v in out { assert v == 1.0f32 / d.to_f32() }
+    }
+}
+
+test "constant rows do not divide by zero" {
+    for value in [0.0f32, 2.0, -7.0] {
+        let x: Vec<f32> = Vec.filled(32, value)
+        let weight: Vec<f32> = Vec.filled(16, 1.0)
+        let out: Vec<f32> = Vec.filled(32, 9.0)
+        layer_norm(x, .Some(.F32(weight)), .None, 1.0e-5, mut out, 16)
+        assert out == Vec.filled(32, 0.0)
+        rms_norm(x, .F32(weight), 1.0e-5, mut out, 16)
+        for v in out { assert std.f32.is_finite(v) && std.f32.signum(v) == std.f32.signum(value) }
+    }
+}
+
+test "each row is normalized alone" {
+    let x: Vec<f32> = [3.0, 4.0, 30.0, 40.0]
+    let weight: Vec<f32> = [1.0, 2.0]
+    let out: Vec<f32> = Vec.filled(4, 0.0)
+    rms_norm(x, .F32(weight), 0.0, mut out, 2)
+    let single: Vec<f32> = Vec.filled(2, 0.0)
+    rms_norm(x[2..4], .F32(weight), 0.0, mut single, 2)
+    assert out[2..4].to_vec() == single
+}
+
+test "NUM-5: normalization gives the same bits for half-precision and widened weights" {
+    let x: Vec<f32> = [0.5, -1.25, 3.0]
+    let brains: Vec<u16> = [0x3f80, 0xbe99, 0x4001]
+    let halves: Vec<f16> = []
+    for b in [0x3c00u16, 0xb4cd, 0x4001] { halves.push(std.f16.from_bits(b)) }
+    for w in [bt.ops.Row.Bf16(brains), .F16(halves)] {
+        let wide: Vec<f32> = Vec.filled(3, 0.0)
+        widen(w, mut wide)
+        let (a, b) = (Vec.filled(3, 0.0f32), Vec.filled(3, 0.0f32))
+        rms_norm(x, w, 1.0e-5, mut a, 3)
+        rms_norm(x, .F32(wide), 1.0e-5, mut b, 3)
+        assert a == b
+        layer_norm(x, .Some(w), .Some(w), 1.0e-5, mut a, 3)
+        layer_norm(x, .Some(.F32(wide)), .Some(.F32(wide)), 1.0e-5, mut b, 3)
+        assert a == b
+    }
+}
+
+test "NaN propagates through a row and no further" {
+    let out: Vec<f32> = Vec.filled(4, 0.0)
+    softmax([1.0, std.f32.NAN, 1.0, 1.0], mut out, 2)
+    assert std.f32.is_nan(out[0]) && std.f32.is_nan(out[1])
+    assert out[2] == 0.5 && out[3] == 0.5
+}
+
+@budget(max_heap_allocs: 0) priv fn norms_without_heap(x: [f32], w: [f32], mut out: [f32]) {
+    softmax(x, mut out, w.len())
+    rms_norm(x, .F32(w), 1.0e-5, mut out, w.len())
+    layer_norm(x, .Some(.F32(w)), .None, 1.0e-5, mut out, w.len())
+}
+
+test "normalization kernels do not allocate" {
+    let x = uneven(34)
+    let w = uneven(17)
+    let out: Vec<f32> = Vec.filled(34, 0.0)
+    norms_without_heap(x, w, mut out)
+    // The last kernel ran: it centers each row around 0 before scaling.
+    assert out != Vec.filled(34, 0.0)
+}
