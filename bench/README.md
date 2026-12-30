@@ -12,7 +12,7 @@ blood run --release bt.bench.main -- run --only matmul --out runs/base.json
 
 Without `--out` the snapshot goes to standard output. Always pass `--release` and no other build flag: the program cannot see how it was compiled, and the snapshot states what the protocol prescribes. `BLOOD_CPU` is recorded as `cpu_target`.
 
-`matmul` measures the kernel behind `linear`. Until `bt.ops.linear` exists, that is the scalar reference.
+`matmul` measures `bt.ops.linear`. The run stops without a snapshot if the result differs from the reference kernel in any bit.
 
 ## Compare
 

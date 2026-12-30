@@ -1,0 +1,121 @@
+namespace bt.ops
+
+// Lengths around the 16 accumulators of NUM-1, and the widths of the reference models.
+priv fn lengths() -> Vec<u64> {
+    let v: Vec<u64> = [575, 576, 1536, 4864]
+    for n in 0..68u64 { v.push(n) }
+    v
+}
+
+// Values whose sum depends on the order, mixed with signed zeros and subnormals. One in `rare` is
+// infinite, or none if `rare` is 0.
+priv fn awkward(n: u64, seed: u64, rare: u64) -> Vec<f32> {
+    let r = std.rand.seeded(seed)
+    let v: Vec<f32> = Vec.with_capacity(n)
+    for _i in 0..n {
+        let x = r.range_f32(-1.0, 1.0)
+        v.push(match r.below(8) {
+            0 => std.f32.copysign(0.0, x)
+            1 => x * 1.0e-39
+            2 => x * 1.0e5
+            _ => x
+        })
+        if rare > 0 && r.below(rare) == 0 { v[v.len() - 1] = std.f32.copysign(std.f32.INFINITY, x) }
+    }
+    v
+}
+
+// Equal bits. NaN payloads are excluded (NUM-3).
+priv fn same(a: [f32], b: [f32]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].to_bits() != b[i].to_bits() && !(std.f32.is_nan(a[i]) && std.f32.is_nan(b[i])) { return false }
+    }
+    true
+}
+
+test "NUM-1, NUM-2: dot equals the reference at every length" (seed: u64) {
+    for n in lengths() {
+        for rare in [0u64, 40] {
+            let (a, b) = (awkward(n, seed, rare), awkward(n, seed + 100, rare))
+            assert same([dot(a, b)], [bt.ops.reference.dot(a, b)])
+        }
+    }
+}
+
+test "NUM-5: widen equals the reference for every half-precision pattern" {
+    let halves: Vec<f16> = []
+    let brains: Vec<u16> = []
+    for bits in 0..65536u64 {
+        halves.push(std.f16.from_bits(bits.to_u16()))
+        brains.push(bits.to_u16())
+    }
+    let floats = awkward(67, 1, 5)
+    for row in [Row.F16(halves), .Bf16(brains), .F32(floats)] {
+        let got: Vec<f32> = Vec.filled(row.len(), 1.0)
+        let want: Vec<f32> = Vec.filled(row.len(), 2.0)
+        widen(row, mut got)
+        bt.ops.reference.widen(row, mut want)
+        assert same(got, want)
+    }
+}
+
+test "NUM-4: linear equals the reference for each dtype, tile, and length" (seed: u64) {
+    let (m, n) = (3u64, 5u64)
+    let bias = awkward(n, seed + 7, 0)
+    for k in lengths() {
+        if k == 0 { continue }
+        let x = awkward(m * k, seed, 0)
+        let floats = awkward(n * k, seed + 1, 4000)
+        let halves: Vec<f16> = []
+        let brains: Vec<u16> = []
+        for w in floats {
+            halves.push(w.to_f16())
+            brains.push((w.to_bits() >> 16).to_u16())
+        }
+        for w in [Row.F32(floats), .F16(halves), .Bf16(brains)] {
+            for with_bias in [false, true] {
+                let b: Option<[f32]> = if with_bias { .Some(bias) } else { .None }
+                let want: Vec<f32> = Vec.filled(m * n, 1.0)
+                let row: Vec<f32> = Vec.filled(k, 0.0)
+                bt.ops.reference.linear(x, w, b, mut want, mut row, k)
+                // One row, a tile that does not divide n, a tile with a partial row, and more than n.
+                for space in [k, 2 * k, 3 * k + k / 2, 7 * k] {
+                    let got: Vec<f32> = Vec.filled(m * n, 2.0)
+                    let tmp: Vec<f32> = Vec.filled(space, std.f32.NAN)
+                    linear(x, w, b, mut got, mut tmp, k)
+                    assert same(got, want)
+                }
+            }
+        }
+    }
+}
+
+test "NUM-4: matmul equals the reference for each remainder of the columns" (seed: u64) {
+    let m: u64 = 2
+    for k in lengths() {
+        for n in [1u64, 3, 4, 9] {
+            let (a, b) = (awkward(m * k, seed, 0), awkward(k * n, seed + 1, 2000))
+            let got: Vec<f32> = Vec.filled(m * n, 1.0)
+            let want: Vec<f32> = Vec.filled(m * n, 2.0)
+            matmul(a, b, mut got, m, k, n)
+            bt.ops.reference.matmul(a, b, mut want, m, k, n)
+            assert same(got, want)
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0) priv fn without_heap(x: [f32], w: Row, mut out: [f32], mut tmp: [f32]) {
+    linear(x, w, .None, mut out, mut tmp, x.len())
+    matmul(x, tmp, mut out, 1, x.len(), 1)
+    out[0] = out[0] + dot(x, tmp)
+}
+
+test "matrix kernels do not allocate" {
+    let x = awkward(33, 1, 0)
+    let w: Vec<u16> = Vec.filled(33, 0x3f80)
+    let out: Vec<f32> = [0.0]
+    let tmp: Vec<f32> = Vec.filled(33, 0.0)
+    without_heap(x, .Bf16(w), mut out, mut tmp)
+    assert out[0] == 2.0f32 * dot(x, tmp)
+}
