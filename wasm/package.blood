@@ -3,5 +3,5 @@ Package {
     version: "0.1.0"
     caps: []
     ffi: Ffi { symbols: ["bt_*"] }
-    deps: [Dep { name: "bloodtorch", source: .Path { path: "../lib" } }]
+    deps: [Dep { name: "bt", source: .Path { path: "../lib" } }]
 }

@@ -2,5 +2,5 @@ Package {
     name: "bloodtorch_site"
     caps: []
     ffi: Ffi { symbols: ["btsite_*"] }
-    deps: [Dep { name: "bloodtorch", source: .Path { path: "../lib" } }]
+    deps: [Dep { name: "bt", source: .Path { path: "../lib" } }]
 }

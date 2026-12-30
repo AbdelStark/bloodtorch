@@ -19,7 +19,7 @@ Claims about the language and the reference models were checked before the RFCs 
 | Function returning a mutable slice | Rejected: no mutable return type | RFC-0008 |
 | Copyable view struct holding `view Storage`, trait returning it | Compiles, runs | RFC-0003 |
 | `std.Unsafe` in a package without `ffi` | Rejected: `service_wiring` | RFC-0002 |
-| Namespace `bt` in package `bloodtorch` | Compiles, runs | RFC-0002 |
+| Namespace `bt` in package `bloodtorch` | Compiles and runs in one workspace. Refused when the package is fetched | RFC-0002 |
 | JSON decoding with optional, null, and unknown fields | Works | RFC-0009 |
 | GPT-2 and Qwen2.5 split patterns in the regex package | Expected pieces for contractions, digits, newlines, accented and Japanese text, and U+3000 | RFC-0010 |
 

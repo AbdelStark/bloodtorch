@@ -41,7 +41,7 @@ class BufferPoolTraps(unittest.TestCase):
 
         self.assert_trap(
             self.run_temp(setup, "lending a slot twice traps"),
-            "assertion_failed in bloodtorch:bt.BufferPool.lend",
+            "assertion_failed in bt:bt.BufferPool.lend",
         )
 
     def test_closing_with_a_buffer_still_lent_traps(self):
@@ -54,7 +54,7 @@ class BufferPoolTraps(unittest.TestCase):
 
         self.assert_trap(
             self.run_temp(setup, "closing with a buffer still lent traps"),
-            "requires_violation in bloodtorch:bt.BufferPool.close",
+            "requires_violation in bt:bt.BufferPool.close",
         )
 
 

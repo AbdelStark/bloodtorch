@@ -80,7 +80,7 @@ There is no release to depend on yet. To run the example, make a `hello/` direct
 Package {
     name: "hello"
     entry: "hello.main"
-    deps: [Dep { name: "bloodtorch" }]
+    deps: [Dep { name: "bt" }]
     caps: [.Stdio]
 }
 ```
@@ -135,7 +135,7 @@ The [theorems](spec/README.md#what-is-proved) say that views and broadcasts stay
 
 | Directory | Contents |
 |---|---|
-| `lib/` | The library `bloodtorch`, namespace `bt`: no host access, no foreign functions |
+| `lib/` | The library, package `bt`: no host access, no foreign functions |
 | `host/` | Files, network, clock and randomness |
 | `wasm/` | WebAssembly build and its interface |
 | `cli/` | The future `bloodtorch` command |
