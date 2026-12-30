@@ -33,3 +33,16 @@ jobs:
         run: sudo unshare --net sudo -u "$USER" env "PATH=$PATH" "HOME=$HOME" BLOOD_OFFLINE=1 blood test --release
       - if: runner.os == 'macOS'
         run: BLOOD_OFFLINE=1 sandbox-exec -p '(version 1) (allow default) (deny network*)' blood test --release
+
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+      - run: uv run --locked --directory tools python -m unittest discover tests
+      - run: uv run --locked --directory tools python fixtures.py

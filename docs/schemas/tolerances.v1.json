@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodtorch.tolerances.v1",
+  "description": "The only source of comparison tolerances. See RFC-0014.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "tolerances"],
+  "properties": {
+    "schema": { "const": "bloodtorch.tolerances.v1" },
+    "tolerances": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "quantity", "rule", "basis"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^T-[A-Z]+$" },
+          "quantity": { "type": "string", "minLength": 1 },
+          "rule": {
+            "description": "Bound on |actual - reference|: absolute is value; relative is value * |reference| per element; relative_to_max is value * max |reference|; exact is equality.",
+            "enum": ["absolute", "relative", "relative_to_max", "exact"]
+          },
+          "value": { "type": "number", "exclusiveMinimum": 0 },
+          "basis": { "type": "string", "minLength": 1 }
+        },
+        "if": { "properties": { "rule": { "const": "exact" } } },
+        "then": { "properties": { "value": false } },
+        "else": { "required": ["value"] }
+      }
+    }
+  }
+}

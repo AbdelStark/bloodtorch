@@ -13,6 +13,8 @@ blood --version            # inside the repository: blood 0.0.28 (...)
 
 WebAssembly builds also need a Clang with the wasm32 backend and `wasm-ld`. The macOS system compiler has neither. `BLOOD_WASM_LD` selects the linker.
 
+The scripts in `tools/` need [uv](https://docs.astral.sh/uv/), which installs their pinned Python packages.
+
 ## Commands
 
 Run from the repository root:
@@ -45,5 +47,6 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | Gate | Runners | Local equivalent |
 |---|---|---|
 | `core` | Linux x86-64, macOS arm64 | `blood check && blood lint && blood test --release` |
+| `policy` | Linux x86-64 | `cd tools && uv run python -m unittest discover tests && uv run python fixtures.py` |
 
 CI installs the toolchain through `.github/actions/setup-blood`, which accepts only the archives listed in its `SHA256SUMS`. A pin change updates that file. Tests run without a network connection. Nothing is retried: a flaky test is a defect.

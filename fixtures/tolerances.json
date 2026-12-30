@@ -1,0 +1,53 @@
+{
+  "schema": "bloodtorch.tolerances.v1",
+  "tolerances": [
+    {
+      "id": "T-OP",
+      "quantity": "One operation against Lean or PyTorch",
+      "rule": "absolute",
+      "value": 1e-5,
+      "basis": "PRD FR 7 and FR 8. Inputs in [-1, 1], reduced dimension at most 64"
+    },
+    {
+      "id": "T-GRAD",
+      "quantity": "Analytic gradient against PyTorch",
+      "rule": "absolute",
+      "value": 1e-5,
+      "basis": "PRD M2, same input limits as T-OP"
+    },
+    {
+      "id": "T-FD",
+      "quantity": "Analytic gradient against central differences",
+      "rule": "relative",
+      "value": 1e-2,
+      "basis": "Truncation and rounding error at step 1e-3 in f32"
+    },
+    {
+      "id": "T-HIDDEN",
+      "quantity": "Hidden state after each layer of a checkpoint",
+      "rule": "relative_to_max",
+      "value": 1e-4,
+      "basis": "Initial value, OQ-3"
+    },
+    {
+      "id": "T-LOGIT",
+      "quantity": "Final logits of a checkpoint",
+      "rule": "relative_to_max",
+      "value": 1e-3,
+      "basis": "Initial value, OQ-3"
+    },
+    {
+      "id": "T-PROB",
+      "quantity": "Top-p probabilities",
+      "rule": "absolute",
+      "value": 1e-6,
+      "basis": "Normalized quantities"
+    },
+    {
+      "id": "T-EXACT",
+      "quantity": "Optimized against reference kernel, native against wasm, token ids",
+      "rule": "exact",
+      "basis": "RFC-0004, RFC-0010, RFC-0012"
+    }
+  ]
+}
