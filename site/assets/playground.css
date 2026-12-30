@@ -1,0 +1,21 @@
+.playground main { max-width: 72rem; margin: 0 auto; padding: 1.5rem var(--gutter) 3rem; }
+.play h1 { font-size: clamp(2rem, 1.4rem + 2vw, 3.2rem); margin-bottom: 1rem; }
+.play > p { max-width: 40rem; }
+.play h2 { font-size: 1.25rem; margin: 2rem 0 .75rem; }
+.source, .controls { margin-top: 1.75rem; display: grid; gap: 1rem; }
+.source fieldset, .controls { border: 0; padding: 0; margin-left: 0; margin-right: 0; }
+.source legend, .play label { font: 500 .8125rem/1.4 var(--font-mono); }
+.source label { display: inline-flex; align-items: center; gap: .4rem; margin-right: 1.25rem; }
+.controls { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.prompt { grid-column: 1 / -1; display: grid; gap: .4rem; }
+.controls label:not(.prompt) { display: grid; gap: .4rem; }
+.controls textarea, .controls input { width: 100%; }
+.controls textarea { min-height: 7rem; resize: vertical; }
+.actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .6rem; }
+.file { display: grid; gap: .4rem; }
+.status { margin-top: 1.5rem; font-weight: 600; }
+.output { min-height: 8rem; padding: 1rem; background: var(--sheet); border: 1px solid var(--rule); white-space: pre-wrap; font: 400 .9375rem/1.5 var(--font-mono); }
+.output:focus-visible { outline: 2px solid var(--structure); outline-offset: 3px; }
+#timings { font: 400 .8125rem/1.4 var(--font-mono); }
+button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 48rem) { .controls { grid-template-columns: minmax(0, 1fr); } }

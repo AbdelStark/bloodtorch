@@ -1,0 +1,53 @@
+<section class="play" aria-labelledby="title">
+<h1 id="title">Playground</h1>
+<p>SmolLM2-135M-Instruct runs in this browser. Weights stay on this origin. The first download needs a click and states its size.</p>
+
+<div class="source">
+<fieldset>
+<legend>Model source</legend>
+<label><input type="radio" name="source" value="hub" checked> Download</label>
+<label><input type="radio" name="source" value="local"> Local files</label>
+</fieldset>
+<div id="hub-panel">
+<p id="download-note" class="quiet">Loading the pinned checkpoint list.</p>
+<button type="button" id="download" disabled>Download</button>
+</div>
+<div id="local-panel" hidden>
+<label class="file">Checkpoint files <input type="file" id="files" multiple></label>
+<p class="quiet">Choose <code>config.json</code>, <code>model.safetensors</code>, <code>tokenizer.json</code> and <code>tokenizer_config.json</code> from one directory.</p>
+<button type="button" id="load-local" disabled>Load local files</button>
+</div>
+</div>
+
+<div class="controls">
+<label class="prompt">Prompt <textarea id="prompt" rows="4" maxlength="4000">Hello</textarea></label>
+<label>Temperature <input type="number" id="temperature" min="0" max="2" step="0.1" value="0"></label>
+<label>Top-p <input type="number" id="top-p" min="0.01" max="1" step="0.01" value="1"></label>
+<label>Maximum tokens <input type="number" id="max-new" min="1" max="256" step="1" value="32"></label>
+<label>Seed <input type="text" id="seed" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="drawn if empty"></label>
+<div class="actions">
+<button type="button" id="generate" class="main" disabled>Generate</button>
+<button type="button" id="stop" disabled>Stop</button>
+<button type="button" id="clear">Clear cache</button>
+</div>
+</div>
+
+<p id="status" class="status" aria-live="polite">Load a model to generate.</p>
+<p id="speed" class="quiet"></p>
+<p id="seed-out" class="quiet"></p>
+
+<section class="out-block" aria-labelledby="out-title">
+<h2 id="out-title">Output</h2>
+<pre id="output" class="output" tabindex="0" aria-live="polite"></pre>
+</section>
+
+<section class="time-block" aria-labelledby="time-title">
+<h2 id="time-title">Time per layer</h2>
+<div class="table" tabindex="0" role="region" aria-label="Time per layer">
+<table id="timings">
+<thead><tr><th>Name</th><th>Calls</th><th>Milliseconds</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</section>
+</section>

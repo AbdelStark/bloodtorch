@@ -4,21 +4,22 @@ The source of [abdelstark.github.io/bloodtorch/](https://abdelstark.github.io/bl
 
 ```sh
 site/demo/build.sh
+blood build --target wasm32-unknown-unknown --emit cdylib -o wasm/bloodtorch.wasm --release
 node site/build.mjs --serve
 ```
 
-The first command builds what the front page runs. The second writes the site to `site/dist`, checks every internal link and serves it on http://localhost:4173. It needs Node.js 22 or later and the pinned Blood. `site/build.mjs` builds `site/render`, which turns Markdown into HTML with the first-party `md` package. `site/render` is not a workspace member, so the build selects the release named in `workspace.blood`. Its lock pins `md` to that same tag.
+The first command builds what the front page runs. The second builds the playground module. The third writes the site to `site/dist`, checks every internal link and serves it on http://localhost:4173. It needs Node.js 22 or later and the pinned Blood. `site/build.mjs` builds `site/render`, which turns Markdown into HTML with the first-party `md` package. `site/render` is not a workspace member, so the build selects the release named in `workspace.blood`. Its lock pins `md` to that same tag.
 
 ```sh
 node site/test.mjs
 ```
 
-That command rebuilds the site, checks that a missing generated input fails the build, and checks that the proof section says the theorems are about the Lean model. `node --test site/test` checks the inference worker. `node site/test/storage.browser.mjs` checks download and local files in headless Chrome.
+That command rebuilds the site, checks that a missing generated input fails the build, and checks that the proof section says the theorems are about the Lean model. `node --test site/test` checks the inference worker. `node site/test/storage.browser.mjs` checks download and local files in headless Chrome. `node site/test/playground.browser.mjs` checks the playground page.
 
 | Path | Content |
 |---|---|
 | `site.mjs` | The pages, the menu and the warning on every page |
-| `pages/` | The landing page |
+| `pages/` | The landing page and the playground |
 | `docs/` | Guides. The rest of the documentation comes from `docs/` and the other files that `site.mjs` lists |
 | `render/` | The Markdown renderer |
 | `assets/`, `js/` | Styles and scripts. Colours, fonts and logos come from `branding/` |

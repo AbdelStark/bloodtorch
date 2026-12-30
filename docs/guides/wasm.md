@@ -1,6 +1,6 @@
 # WebAssembly ABI
 
-The `bloodtorch_wasm` module exposes generation through RFC-0015. JavaScript loads a checkpoint with three host imports, then pulls decoded text one token at a time. `site/js/infer.mjs` is the dedicated worker that speaks the protocol below. The playground page is a separate issue.
+The `bloodtorch_wasm` module exposes generation through RFC-0015. JavaScript loads a checkpoint with three host imports, then pulls decoded text one token at a time. `site/js/infer.mjs` is the dedicated worker that speaks the protocol below. The [playground](playground.md) is the page that drives it.
 
 Build the module from `wasm/`:
 
@@ -85,4 +85,4 @@ A `"hub"` load downloads the pinned SmolLM2-135M-Instruct files from `fixtures/m
 
 If the browser has no origin private file system, or the quota is exceeded, the worker reports a recoverable error and asks for local files. A digest mismatch deletes the file. `clear-cache` removes every stored model file and replies with `done` and `reason` `"cleared"`.
 
-`node site/test/storage.browser.mjs` runs the tiny model in headless Chrome through both sources. It also checks resume, a wrong digest, and a quota failure.
+`node site/test/storage.browser.mjs` runs the tiny model in headless Chrome through both sources. It also checks resume, a wrong digest, and a quota failure. `node site/test/playground.browser.mjs` drives the playground page against a tiny checkpoint on the same origin.

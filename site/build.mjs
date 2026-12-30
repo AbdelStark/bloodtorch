@@ -147,6 +147,9 @@ for (const path of site.modules ?? []) {
 }
 write('data/build.json', JSON.stringify({ project: site.name, commit, drawn, blood: toolchain, modules }, null, 2) + '\n')
 write('data/models.json', read('fixtures/models.json'))
+if (!existsSync(join(root, 'wasm/bloodtorch.wasm'))) fail('wasm/bloodtorch.wasm is missing. Build the wasm module first')
+mkdirSync(join(dist, 'wasm'), { recursive: true })
+cpSync(join(root, 'wasm/bloodtorch.wasm'), join(dist, 'wasm/bloodtorch.wasm'))
 
 // The pages of the documentation, in reading order. `source` is a path in the repository.
 const sections = site.docs.map(({ title, pages, folder, out }) => ({

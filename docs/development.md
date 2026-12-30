@@ -32,7 +32,7 @@ export BLOOD_WASM_LD=wasm/wasm-ld
 export BLOOD_WASM_LD_REAL=/opt/homebrew/bin/wasm-ld
 ```
 
-On Linux, the distribution Clang and `lld` packages provide both. `BLOOD_CC` selects the compiler. `wasm/wasm-ld` calls `wasm-ld` with `--allow-undefined`, which the host imports need. `BLOOD_WASM_LD_REAL` names the real linker when it is not on `PATH`. `python3 tools/fetch_tokenizers.py` downloads the pinned `tokenizer.json` files. `node wasm/test/parity.mjs` builds the module, checks the import and export list, and runs the operation cases and the tokenizer suite. `node wasm/test/abi.mjs` loads a tiny checkpoint through mocked host imports and checks the RFC-0015 model ABI. `node --test site/test` checks the inference worker protocol. `node site/test/storage.browser.mjs` checks download, storage, and local files in headless Chrome.
+On Linux, the distribution Clang and `lld` packages provide both. `BLOOD_CC` selects the compiler. `wasm/wasm-ld` calls `wasm-ld` with `--allow-undefined`, which the host imports need. `BLOOD_WASM_LD_REAL` names the real linker when it is not on `PATH`. `python3 tools/fetch_tokenizers.py` downloads the pinned `tokenizer.json` files. `node wasm/test/parity.mjs` builds the module, checks the import and export list, and runs the operation cases and the tokenizer suite. `node wasm/test/abi.mjs` loads a tiny checkpoint through mocked host imports and checks the RFC-0015 model ABI. `node --test site/test` checks the inference worker protocol. `node site/test/storage.browser.mjs` checks download, storage, and local files in headless Chrome. `node site/test/playground.browser.mjs` checks the playground page in headless Chrome.
 
 The scripts in `tools/` need [uv](https://docs.astral.sh/uv/), which installs their pinned Python packages, PyTorch among them. [tools/README.md](../tools/README.md) explains how to regenerate fixtures.
 
@@ -73,7 +73,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `spec` | Linux x86-64 | See [spec/README.md](../spec/README.md#checks) |
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, `uv run python generate.py ops --check`, `uv run python generate.py grads --check`, `uv run python generate.py tiny --check`, `uv run python generate.py tokenizer --check`, and `uv run python generate.py llm --check` |
-| `wasm` | Linux x86-64 | `python3 tools/fetch_tokenizers.py && node wasm/test/parity.mjs && node wasm/test/abi.mjs && node --test site/test && node site/test/storage.browser.mjs` |
+| `wasm` | Linux x86-64 | `python3 tools/fetch_tokenizers.py && node wasm/test/parity.mjs && node wasm/test/abi.mjs && node --test site/test && node site/test/storage.browser.mjs && node site/test/playground.browser.mjs` |
 | `parity` | Linux x86-64, macOS arm64 | `python3 tools/fetch_tokenizers.py`, then `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, `tokenizer`, `llm --case tiny`, and `fingerprint` |
 | `model` | Linux x86-64 | `python3 tools/fetch_models.py`, then `blood run --release bt.bench.parity.main -- llm --case smollm2-135m-instruct`. On `main` and nightly, also `llm --case qwen2.5-0.5b-instruct` |
 

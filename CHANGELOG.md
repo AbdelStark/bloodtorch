@@ -56,6 +56,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Site build renders Markdown with the first-party `md` package. The landing page shows generated proof and benchmark claims, each with its commit.
 - Inference worker for the RFC-0015 protocol: load local files, generate, stop between tokens, and replace the instance after a trap.
 - Browser download of the pinned SmolLM2 checkpoint into origin private storage, with resume, SHA-256 checks, local files, and cache clearing.
+- Browser playground that downloads or opens local SmolLM2 files, streams generated text, and shows the seed and per-layer timings.
 
 ### Numerics
 
