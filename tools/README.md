@@ -15,6 +15,7 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 | `uv run --directory tools python generate.py llm` | Regenerate `fixtures/llm/` from the pinned checkpoints and record it in the manifest |
 | `uv run --directory tools python generate.py llm --check` | Compare the committed checkpoint goldens with newly generated ids, gaps, and tensors, and write nothing |
 | `python3 tools/fetch_tokenizers.py` | Download the pinned `tokenizer.json` files into `.cache/models` |
+| `python3 tools/fetch_models.py` | Download the pinned checkpoint files into `.cache/models` |
 | `uv run --directory tools python fixtures.py` | Validate every fixture against its schema and digest |
 | `uv run --directory tools python compare_traces.py <expected> <actual>` | Compare two directories of traces |
 | `uv run --directory tools python -m unittest discover tests` | Test the tools |
