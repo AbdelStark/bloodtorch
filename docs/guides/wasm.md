@@ -65,10 +65,11 @@ Messages carry `{ "v": 1, "type": ..., "id": ... }`.
 
 | Direction | Type | Payload |
 |---|---|---|
-| to worker | `load` | `source`: a list of `File` objects; `maxSeq`. `"hub"` is reserved for the download issue |
+| to worker | `load` | `source`: a list of `File` objects, or `{ name, bytes }` for Node tests; `maxSeq`. `"hub"` is reserved for the download issue |
 | to worker | `generate` | `prompt`, `raw`, `maxNew`, `temperature`, `topP`, `seed` |
 | to worker | `stop` | none; honored between tokens |
 | to worker | `clear-cache` | none; storage lands with the download issue |
+| from worker | `progress` | `phase`, `loaded`, `total` |
 | from worker | `ready` | model name, load time |
 | from worker | `token` | `text`, `elapsedMs` |
 | from worker | `done` | `reason`, token counts, timings, seed |
@@ -76,4 +77,4 @@ Messages carry `{ "v": 1, "type": ..., "id": ... }`.
 
 The worker checks WebAssembly SIMD before it loads a module. After each token it yields, so `stop` takes effect within one token. A missing `seed` is drawn with `crypto.getRandomValues` and returned on `done`. A trap discards the instance and reports a recoverable error. The next `load` starts a fresh instance.
 
-`node --test site/test` builds the tiny model, runs the protocol, checks `stop`, and injects a trap.
+`node --test site/test` builds the tiny model, runs the protocol, checks `stop`, and injects a trap. The Node tests pass each file as `{ name, bytes }`, because Node 22 clones a `File` as a nameless `Blob`. A browser worker still receives `File` objects.

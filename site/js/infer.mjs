@@ -271,9 +271,14 @@ function modelName() {
 
 async function readFiles(list) {
   const out = new Map()
-  for (const file of list) {
-    if (typeof FileReaderSync === 'function') out.set(file.name, file)
-    else out.set(file.name, new Uint8Array(await file.arrayBuffer()))
+  for (const item of list) {
+    if (!item?.name) throw new Error('A model file is missing its name.')
+    if (item.bytes) {
+      out.set(item.name, item.bytes instanceof Uint8Array ? item.bytes : new Uint8Array(item.bytes))
+      continue
+    }
+    if (typeof FileReaderSync === 'function') out.set(item.name, item)
+    else out.set(item.name, new Uint8Array(await item.arrayBuffer()))
   }
   return out
 }

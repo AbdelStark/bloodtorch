@@ -28,7 +28,10 @@ function ensureModule() {
 }
 
 function filesFrom(dir) {
-  return ['config.json', 'model.safetensors', 'tokenizer.json'].map((name) => new File([readFileSync(join(dir, name))], name))
+  return ['config.json', 'model.safetensors', 'tokenizer.json'].map((name) => ({
+    name,
+    bytes: new Uint8Array(readFileSync(join(dir, name))),
+  }))
 }
 
 function startWorker() {
@@ -76,7 +79,7 @@ test('protocol generates tokens from the tiny model', async () => {
   const session = startWorker()
   try {
     const ready = await loadTiny(session, dir)
-    assert.equal(ready.type, 'ready')
+    assert.equal(ready.type, 'ready', ready.message)
     assert.equal(ready.name, 'llama')
     session.send({
       v: 1, type: 'generate', id: 'gen', prompt: 'x', raw: true, maxNew: 8, temperature: 0, topP: 1, seed: 1,
@@ -92,7 +95,8 @@ test('protocol generates tokens from the tiny model', async () => {
     assert.equal(done.timings?.schema, 'bloodtorch.timings.v1')
     const again = startWorker()
     try {
-      assert.equal((await loadTiny(again, dir)).type, 'ready')
+      const againReady = await loadTiny(again, dir)
+      assert.equal(againReady.type, 'ready', againReady.message)
       again.send({
         v: 1, type: 'generate', id: 'gen2', prompt: 'x', raw: true, maxNew: 8, temperature: 0, topP: 1, seed: 1,
       })
@@ -112,7 +116,8 @@ test('stop takes effect within one token', async () => {
   writeTiny(dir)
   const session = startWorker()
   try {
-    assert.equal((await loadTiny(session, dir)).type, 'ready')
+    const loaded = await loadTiny(session, dir)
+    assert.equal(loaded.type, 'ready', loaded.message)
     session.send({
       v: 1, type: 'generate', id: 'gen', prompt: 'x', raw: true, maxNew: 64, temperature: 0, topP: 1, seed: 1,
     })
@@ -140,7 +145,8 @@ test('a missing seed is drawn and reported', async () => {
   writeTiny(dir)
   const session = startWorker()
   try {
-    assert.equal((await loadTiny(session, dir)).type, 'ready')
+    const loaded = await loadTiny(session, dir)
+    assert.equal(loaded.type, 'ready', loaded.message)
     session.send({
       v: 1, type: 'generate', id: 'gen', prompt: 'x', raw: true, maxNew: 2, temperature: 0, topP: 1,
     })
@@ -172,7 +178,7 @@ test('an injected trap is recoverable and the next run succeeds', async () => {
     assert.equal(trapped.type, 'error')
     assert.equal(trapped.recoverable, true)
     const ready = await loadTiny(session, dir)
-    assert.equal(ready.type, 'ready')
+    assert.equal(ready.type, 'ready', ready.message)
     session.send({
       v: 1, type: 'generate', id: 'gen', prompt: 'x', raw: true, maxNew: 2, temperature: 0, topP: 1, seed: 1,
     })
