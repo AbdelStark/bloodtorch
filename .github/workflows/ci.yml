@@ -28,11 +28,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: |
-          if git cat-file -e "$BASE:tools/ci/isolation.py"; then
-            git show "$BASE:tools/ci/isolation.py" > "$RUNNER_TEMP/isolation.py"
-          else
-            cp tools/ci/isolation.py "$RUNNER_TEMP/isolation.py" # only while the base has no gate
-          fi
+          git show "$BASE:tools/ci/isolation.py" > "$RUNNER_TEMP/isolation.py"
           python3 -I "$RUNNER_TEMP/isolation.py" "$BASE" "$HEAD"
 
   core:
@@ -107,3 +103,17 @@ jobs:
       - run: lake exe emit --out "$RUNNER_TEMP/lean"
         working-directory: spec
       - run: uv run --locked --directory tools python compare_traces.py ../fixtures/lean "$RUNNER_TEMP/lean"
+
+  # Branch protection requires this job only. It fails when a gate failed, was cancelled, or was skipped.
+  required:
+    if: always()
+    needs: [isolation, policy, spec, core]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 tools/ci/required.py "$GITHUB_EVENT_NAME"
+        env:
+          NEEDS: ${{ toJSON(needs) }}

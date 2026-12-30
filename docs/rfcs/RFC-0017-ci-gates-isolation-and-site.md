@@ -117,7 +117,11 @@ GitHub Pages cannot set cross-origin isolation headers. The single-threaded modu
 
 ## Open Questions
 
-- **OQ-5.** Should branch protection require these gates for the repository owner? Owner: AbdelStark. Resolution: decide when the M1 gates are green; the CI issue includes the setting.
+None.
+
+Resolved:
+
+- **OQ-5.** Should branch protection require these gates for the repository owner? Yes, decided in v0.1-M1. Automation acts with the owner's credentials, so an exemption for the owner would exempt what the isolation rules constrain. Protection of `main` requires the `required` job on a branch that is up to date, applies to administrators, and forbids force pushes and deletion. It requires no approving review, because the project has one maintainer. The owner can still change the setting, which leaves a trace in the audit log.
 
 ## References
 
