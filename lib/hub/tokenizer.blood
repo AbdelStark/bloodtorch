@@ -1,4 +1,4 @@
-// Added tokens and byte-level BPE encoding. See RFC-0010.
+// Added tokens, byte-level BPE encoding, and decoding. See RFC-0010.
 namespace bt.hub
 
 priv const TOK_JSON_LIMIT: u64 = 64000000
@@ -75,6 +75,62 @@ pub fn Tokenizer.token_to_id(t: Tokenizer, token: str) -> Option<u32> {
         if added.content == token { return .Some(added.id) }
     }
     t.model.vocab.get_cloned_str(token)
+}
+
+/// Decodes `ids` to text. Invalid UTF-8 is replaced with U+FFFD.
+pub fn Tokenizer.decode(t: Tokenizer, ids: [u32], skip_special: bool) -> str fails { TokenizeError } {
+    let bytes: Vec<u8> = []
+    for id in ids { append_id_bytes(t, id, skip_special, mut bytes)? }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+/// Holds back bytes until they complete a UTF-8 character.
+pub struct StreamDecoder {
+    priv held: Vec<u8>
+}
+
+/// An empty streaming decoder.
+pub fn StreamDecoder.new() -> StreamDecoder {
+    StreamDecoder { held: [] }
+}
+
+/// Appends `id` and returns the text that is now complete.
+pub fn StreamDecoder.push(mut d: StreamDecoder, t: Tokenizer, id: u32) -> str fails { TokenizeError } {
+    append_id_bytes(t, id, false, mut d.held)?
+    emit_complete(mut d)
+}
+
+/// Emits any bytes still held, replacing an incomplete sequence with U+FFFD.
+pub fn StreamDecoder.finish(mut d: StreamDecoder) -> str {
+    let text = std.text.from_utf8_lossy(d.held.view_of())
+    d.held.clear()
+    text
+}
+
+priv fn append_id_bytes(t: Tokenizer, id: u32, skip_special: bool, mut out: Vec<u8>) -> () fails { TokenizeError } {
+    for token in t.added {
+        if token.id != id { continue }
+        if skip_special && token.special { return }
+        push_bytes(mut out, std.bytes.of_str(token.content).view_of())
+        return
+    }
+    let i = id.to_u64()
+    if i >= t.model.pieces.len() { fail .UnknownId { id } }
+    let piece = t.model.pieces.get_cloned(i) ?? []
+    if piece.len() == 0 { fail .UnknownId { id } }
+    push_bytes(mut out, piece.view_of())
+}
+
+priv fn push_bytes(mut out: Vec<u8>, bytes: [u8]) -> () {
+    for b in bytes { out.push(b) }
+}
+
+priv fn emit_complete(mut d: StreamDecoder) -> str {
+    let safe = std.bytes.utf8_safe_prefix_len(d.held.view_of(), d.held.len())
+    if safe == 0 { return "" }
+    let ready = d.held.slice(0, safe)
+    d.held = d.held.slice(safe, d.held.len())
+    std.text.from_utf8_lossy(ready.view_of())
 }
 
 priv fn encode_normalized(t: Tokenizer, raw: str, mut ids: Vec<u32>) -> () fails { TokenizeError } {

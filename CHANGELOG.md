@@ -42,7 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bt.hub.BpeModel` for byte-level BPE vocabulary, both merge formats, and heap merging.
 - `bt.hub.PreTokenizer` for Digits, Isolated Split, and the GPT-2 byte-level pattern.
 - `bt.hub.nfc` for Unicode NFC normalization.
-- `bt.hub.Tokenizer` for `tokenizer.json`, added tokens, `encode`, and `token_to_id`.
+- `bt.hub.Tokenizer` for `tokenizer.json`, added tokens, `encode`, `decode`, `token_to_id`, and `StreamDecoder`.
 
 ### Numerics
 
