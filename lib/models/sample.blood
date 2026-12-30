@@ -1,0 +1,70 @@
+// Token selection for generation. See RFC-0012.
+namespace bt.models
+
+/// How the next token is chosen. Temperature 0 on the command line selects `Greedy`.
+@derive(Copy, Eq, Show) pub enum Sampling {
+    Greedy
+    TopP { temperature: f32, top_p: f32 }
+}
+
+@derive(Copy) priv struct Candidate {
+    id: u32
+    p: f32
+}
+
+/// Token with the largest logit. The lowest id wins a tie.
+pub fn argmax(logits: [f32]) -> u32 requires logits.len() > 0 {
+    let best: u64 = 0
+    for i in 1..logits.len() {
+        if logits[i] > logits[best] { best = i }
+    }
+    best.to_u32()
+}
+
+/// Samples one token by temperature and nucleus filtering. Consumes one `Rng.uniform` draw.
+///
+/// `temperature` is finite and positive. `top_p` lies in (0, 1]. `logits` is non-empty.
+pub fn sample_top_p(logits: [f32], temperature: f32, top_p: f32) -> u32
+    needs { bt.Rng }
+    requires logits.len() > 0
+{
+    let kept = nucleus(logits, temperature, top_p)
+    let u = bt.Rng.uniform()
+    let mass: f32 = 0.0
+    for c in kept {
+        mass = mass + c.p
+        if mass > u { return c.id }
+    }
+    kept[kept.len() - 1].id
+}
+
+priv fn nucleus(logits: [f32], temperature: f32, top_p: f32) -> Vec<Candidate> {
+    let scaled: Vec<f32> = []
+    for x in logits { scaled.push(x / temperature) }
+    let probs: Vec<f32> = Vec.filled(logits.len(), 0.0)
+    bt.ops.softmax(scaled.view_of(), mut probs, logits.len())
+    let ranked: Vec<Candidate> = []
+    for i in 0..logits.len() {
+        ranked.push(Candidate { id: i.to_u32(), p: probs[i] })
+    }
+    ranked.sort_by { a, b => rank_candidates(a, b) }
+    let kept: Vec<Candidate> = []
+    let mass: f32 = 0.0
+    for c in ranked {
+        kept.push(c)
+        mass = mass + c.p
+        if mass >= top_p { break }
+    }
+    let total: f32 = 0.0
+    for c in kept { total = total + c.p }
+    for i in 0..kept.len() { kept[i].p = kept[i].p / total }
+    kept
+}
+
+priv fn rank_candidates(a: Candidate, b: Candidate) -> std.Ordering {
+    if a.p > b.p { return .Less }
+    if a.p < b.p { return .Greater }
+    if a.id < b.id { return .Less }
+    if a.id > b.id { return .Greater }
+    .Equal
+}

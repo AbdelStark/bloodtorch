@@ -1,0 +1,97 @@
+namespace bt.models
+
+priv fn abs_diff(a: f32, b: f32) -> f32 {
+    if a > b { a - b } else { b - a }
+}
+
+priv fn pick(logits: [f32], temperature: f32, top_p: f32, u: f32) -> u32 {
+    let kept = nucleus(logits, temperature, top_p)
+    let mass: f32 = 0.0
+    for c in kept {
+        mass = mass + c.p
+        if mass > u { return c.id }
+    }
+    kept[kept.len() - 1].id
+}
+
+test "GEN-1: ties resolve to the lowest id" {
+    assert argmax([0.1, 2.0, 2.0, 1.5]) == 1
+    assert argmax([3.0, 3.0, 1.0]) == 0
+    assert argmax([-1.0, -1.0, -1.0]) == 0
+    assert argmax([0.5]) == 0
+}
+
+test "GEN-3: kept set and probabilities match PyTorch within T-PROB" {
+    check_nucleus(
+        [0.1, 2.0, 0.5, -1.0, 1.5], 1.0, 0.9,
+        [1, 4, 2],
+        [0.5465494, 0.3314990, 0.12195165],
+    )
+    check_nucleus(
+        [0.1, 2.0, 0.5, -1.0, 1.5], 0.7, 0.8,
+        [1, 4],
+        [0.6713475, 0.3286525],
+    )
+    check_nucleus(
+        [1.0, 1.0, 1.0, 1.0], 1.0, 0.6,
+        [0, 1, 2],
+        [0.33333334, 0.33333334, 0.33333334],
+    )
+    check_nucleus(
+        [3.0, 0.0, 0.0, 0.0, 0.0], 1.0, 0.1,
+        [0],
+        [1.0],
+    )
+    check_nucleus(
+        [0.0, 0.0, 0.0, 0.0, 0.0], 1.0, 1.0,
+        [0, 1, 2, 3, 4],
+        [0.2, 0.2, 0.2, 0.2, 0.2],
+    )
+    check_nucleus(
+        [2.5, -0.5, 1.25, 1.25, 0.0, -2.0], 1.2, 0.85,
+        [0, 2, 3],
+        [0.5862585, 0.20687075, 0.20687075],
+    )
+}
+
+priv fn check_nucleus(logits: [f32], temperature: f32, top_p: f32, ids: [u32], probs: [f32]) -> () {
+    let kept = nucleus(logits, temperature, top_p)
+    assert kept.len() == ids.len() && kept.len() == probs.len()
+    for i in 0..kept.len() {
+        assert kept[i].id == ids[i]
+        assert abs_diff(kept[i].p, probs[i]) <= 1.0e-6
+    }
+}
+
+test "GEN-4: each sampled token draws once" {
+    provide { bt.Rng.Replay(11) } {
+        let logits: [f32] = [0.1, 2.0, 0.5, -1.0, 1.5]
+        let want: Vec<u32> = []
+        for _ in 0..8 { want.push(pick(logits, 0.8, 0.9, bt.Rng.uniform())) }
+        let got: Vec<u32> = []
+        provide { bt.Rng.Replay(11) } {
+            for _ in 0..8 { got.push(sample_top_p(logits, 0.8, 0.9)) }
+        }
+        assert got == want
+    }
+}
+
+test "chi-squared frequencies match a fixed seed" {
+    provide { bt.Rng.Replay(7) } {
+        let logits: [f32] = [1.2, 0.4, -0.3, 0.8, -1.0]
+        let kept = nucleus(logits, 1.0, 1.0)
+        let counts: Vec<u64> = Vec.filled(5, 0)
+        let draws: u64 = 100000
+        for _ in 0..draws {
+            let id = sample_top_p(logits, 1.0, 1.0)
+            counts[id.to_u64()] = counts[id.to_u64()] + 1
+        }
+        let chi: f32 = 0.0
+        for c in kept {
+            let expect = draws.to_f32() * c.p
+            let delta = counts[c.id.to_u64()].to_f32() - expect
+            chi = chi + delta * delta / expect
+        }
+        assert chi < 18.47
+    }
+}
