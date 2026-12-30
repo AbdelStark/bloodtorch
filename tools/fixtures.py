@@ -1,4 +1,4 @@
-"""Validate the documents under fixtures/ and the digests in its manifest."""
+"""Validate the documents under fixtures/ and the digests in its manifest, or record new digests."""
 
 import argparse
 import hashlib
@@ -71,10 +71,37 @@ def check_tree(fixtures: Path) -> list[str]:
     return problems
 
 
+def record(fixtures: Path, directory: str, producer: str, command: str) -> None:
+    """Replace the manifest entries of one directory with its current files."""
+    manifest = load(fixtures / "manifest.json")
+    files = [entry for entry in manifest["files"] if not entry["path"].startswith(f"{directory}/")]
+    for path in (fixtures / directory).rglob("*"):
+        if path.is_file():
+            data = path.read_bytes()
+            files.append({
+                "path": path.relative_to(fixtures).as_posix(),
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "producer": producer,
+                "command": command,
+            })
+    manifest["files"] = sorted(files, key=lambda entry: entry["path"])
+    (fixtures / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("fixtures", nargs="?", type=Path, default=ROOT / "fixtures")
-    problems = check_tree(parser.parse_args().fixtures)
+    parser.add_argument("--fixtures", type=Path, default=ROOT / "fixtures")
+    parser.add_argument(
+        "--record",
+        nargs=3,
+        metavar=("DIRECTORY", "PRODUCER", "COMMAND"),
+        help="first replace the manifest entries of a directory under fixtures/",
+    )
+    args = parser.parse_args()
+    if args.record:
+        record(args.fixtures, *args.record)
+    problems = check_tree(args.fixtures)
     for problem in problems:
         print(problem, file=sys.stderr)
     return 1 if problems else 0

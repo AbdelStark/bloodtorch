@@ -134,6 +134,17 @@ class Tree(unittest.TestCase):
             ["ops/softmax.json: listed in manifest.json but missing", "ops/other.json: not listed in manifest.json"],
         )
 
+    def test_record_replaces_one_directory(self):
+        for name in ("lean/a.json", "lean/b.json"):
+            (self.root / "lean").mkdir(exist_ok=True)
+            (self.root / name).write_bytes(self.trace)
+            fixtures.record(self.root, "lean", "lean 4.37.0", "emit")
+        (self.root / "lean/a.json").unlink()
+        fixtures.record(self.root, "lean", "lean 4.37.0", "emit")
+        self.assertEqual(fixtures.check_tree(self.root), [])
+        listed = [entry["path"] for entry in fixtures.load(self.root / "manifest.json")["files"]]
+        self.assertEqual(listed, ["lean/b.json", "ops/softmax.json"])
+
     def test_nan_is_not_json(self):
         (self.root / "ops/softmax.json").write_bytes(self.trace.replace(b"-1", b"NaN"))
         self.assertEqual(fixtures.check_tree(self.root), ["ops/softmax.json: NaN is not JSON"])

@@ -1,4 +1,103 @@
 {
   "schema": "bloodtorch.fixtures.v1",
-  "files": []
+  "files": [
+    {
+      "path": "lean/attention.json",
+      "bytes": 7792,
+      "sha256": "457f6e3316f8b5560a42722605524834f851ce07bc7651defb735f9b154ad11c",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/decoder_layer.json",
+      "bytes": 37274,
+      "sha256": "883f41d76456f63b628c6676821f5b74c696098590256868c35a9e1b04255d90",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/dot.json",
+      "bytes": 4189,
+      "sha256": "8fde05d44130687eb1e48d7dfb51eca28c537de9973f0feeb32d0b7adb593937",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/gelu.json",
+      "bytes": 5981,
+      "sha256": "80975cc7fdaec3b8e72a4363dd1548d93af2c35097f6dec81882db3f8208d234",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/gelu_tanh.json",
+      "bytes": 5981,
+      "sha256": "3a0de34b9edc9d68a77f7511234fa547ad4055dc57122e72187360bbbe2973c7",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/layer_norm.json",
+      "bytes": 15088,
+      "sha256": "f2e212fdec5ab1fc3a2464d8d737623a4788f49386919d21ba8bfc6fde055202",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/linear.json",
+      "bytes": 21494,
+      "sha256": "1066e689d86f2315cc567b9ae9c6cc825a38db6df5b46b427d62678bb779a18e",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/matmul.json",
+      "bytes": 10593,
+      "sha256": "85227cb695ee849cfd079c66d6a8abc320d009fc6467ae62acef2fbe9938f9d7",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/model.json",
+      "bytes": 90363,
+      "sha256": "eebb78277b987b0574a8beac05c72b797e6e5904a52769ecf63314eb47ade723",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/rms_norm.json",
+      "bytes": 7600,
+      "sha256": "d621cf36021c8004a3ba4b308a130f8ffb959ddf9126a88925d95c700f0bd5af",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/rope.json",
+      "bytes": 3360,
+      "sha256": "dcdbf322e764ae0ed3be3980f6d2acdb5ea1a521d5cd396943afe5f674cab4dc",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/silu.json",
+      "bytes": 5897,
+      "sha256": "d3fe9611c68589d56e7ba3aa3d172b05252f94e7429d8c5fb1ddd6f10373fb26",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/softmax.json",
+      "bytes": 5909,
+      "sha256": "6eee5bac8a692b285c2f643144c3181bf7ad47ac7b6b340bfea37a16e4f1e6c2",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    },
+    {
+      "path": "lean/sum.json",
+      "bytes": 3476,
+      "sha256": "dc82639cad7c029ebf6fe34b9dfab91072d0174d67a4aa7896e88d2e6df3e2e7",
+      "producer": "lean 4.37.0",
+      "command": "cd spec && lake exe emit --out ../fixtures/lean"
+    }
+  ]
 }
