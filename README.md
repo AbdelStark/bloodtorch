@@ -31,7 +31,7 @@
 An open model is a file of numbers and a modest amount of arithmetic. bloodtorch writes that arithmetic so that you can read all of it: no C++ underneath, no Python on top, no unsafe code in the library. PyTorch is the reference it is tested against, and a Lean 4 model settles what the indices should do.
 
 > [!IMPORTANT]
-> bloodtorch is pre-alpha. **It cannot turn a prompt into text yet**, because the tokenizer and the command line are not built. There is no release, and no interface is stable. [Limits](#limits) has the rest.
+> bloodtorch is pre-alpha. **It cannot turn a prompt into text yet**, because the tokenizer and the command line are not built. No interface is stable. [Limits](#limits) has the rest.
 
 ## Quick start
 
@@ -74,18 +74,23 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
 
 Two things differ from PyTorch on purpose. A wrong shape is a value that you handle with `?`, not an exception. And gradients are recorded only where you `provide` recording, so inference code cannot build a graph by accident. [From PyTorch](site/docs/from-pytorch.md) maps the names you know.
 
-There is no release to depend on yet. To run the example, make a `hello/` directory with that file as `main.blood`, add `"hello"` to the members in `workspace.blood`, and give it this `package.blood`:
+To run the example, make a `hello/` directory with that file as `main.blood` and this `package.blood`:
 
 ```blood
 Package {
     name: "hello"
     entry: "hello.main"
-    deps: [Dep { name: "bt" }]
     caps: [.Stdio]
 }
 ```
 
-Then `blood run hello`.
+Then add the [first pre-alpha version](https://github.com/AbdelStark/bloodtorch/releases/tag/v0.1.0-alpha.0), whose package is called `bt`, and run it. Any interface can still change.
+
+```sh
+cd hello
+blood pkg add github:AbdelStark/bloodtorch@v0.1.0-alpha.0 --path lib --name bt
+blood run
+```
 
 ## Checkpoints
 
@@ -107,7 +112,7 @@ The headers of both are pinned in [fixtures](fixtures) and checked by the tests.
 | Backward pass, checked against PyTorch gradients | Text from a prompt |
 | Loading and validation of safetensors checkpoints | Playground in the browser |
 | Llama and Qwen2 forward pass, with a KV cache | Published benchmarks |
-| Greedy and top-p sampling over token ids | A release |
+| Greedy and top-p sampling over token ids | A stable interface |
 
 [docs/roadmap/IMPLEMENTATION.md](docs/roadmap/IMPLEMENTATION.md) lists every unit of work, and the [issues](https://github.com/AbdelStark/bloodtorch/issues) are newer than this table.
 
@@ -157,7 +162,7 @@ python3 tools/ci/policy.py
 
 ## Citation
 
-To cite bloodtorch, use the "Cite this repository" button on GitHub, or [CITATION.cff](CITATION.cff). There is no release yet, so name the commit that you used.
+To cite bloodtorch, use the "Cite this repository" button on GitHub, or [CITATION.cff](CITATION.cff). Name the version or the commit that you used.
 
 ## License
 
