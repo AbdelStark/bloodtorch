@@ -562,6 +562,7 @@ def gradient_cases() -> dict[str, Iterator[dict]]:
 
 
 TINY_LIMIT = 5 * 1024 * 1024
+TINY_ATOL = 1e-5
 TINY_IDS = [3, 1, 4, 1, 5, 9, 2, 6]
 TINY_PROBES = (
     "embed",
@@ -772,7 +773,9 @@ def check_tiny_from_inputs(directory: Path) -> list[str]:
         "producer": PRODUCER,
         "cases": [recompute_tiny_case(case) for case in committed["cases"]],
     }
-    problems = [f"tiny/model.json: {problem}" for problem in compare_traces.compare(committed, recomputed)]
+    problems = [
+        f"tiny/model.json: {problem}" for problem in compare_traces.compare(committed, recomputed, TINY_ATOL)
+    ]
     size = (directory / "model.json").stat().st_size
     if size >= TINY_LIMIT:
         problems.append(f"tiny: {size} bytes is not below {TINY_LIMIT}")

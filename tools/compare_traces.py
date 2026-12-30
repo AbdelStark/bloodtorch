@@ -22,7 +22,7 @@ def values(tensor: dict) -> np.ndarray:
         return data.astype(np.float64)
 
 
-def compare(want: dict, got: dict) -> list[str]:
+def compare(want: dict, got: dict, atol: float = ATOL) -> list[str]:
     """Differences between two valid trace documents. The producer may differ."""
     problems = []
     if [(c["op"], c["case"], c["attrs"], c["inputs"]) for c in want["cases"]] != [
@@ -38,8 +38,8 @@ def compare(want: dict, got: dict) -> list[str]:
             continue
         for t, u in zip(a["outputs"], b["outputs"], strict=True):
             x, y = values(t), values(u)
-            atol = ATOL if t["dtype"] == "f32" else 0
-            bad = np.flatnonzero(~np.isclose(x, y, rtol=0, atol=atol, equal_nan=True))
+            limit = atol if t["dtype"] == "f32" else 0
+            bad = np.flatnonzero(~np.isclose(x, y, rtol=0, atol=limit, equal_nan=True))
             if bad.size:
                 i = bad[0]
                 problems.append(f"{where}/{t['name']}[{i}]: {y[i]!r}, expected {x[i]!r}")

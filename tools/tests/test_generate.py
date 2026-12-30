@@ -60,6 +60,16 @@ class Generate(unittest.TestCase):
         path.write_text(json.dumps(document), encoding="utf-8")
         self.assertEqual(generate.check("tiny", self.copy), [])
 
+    def test_tiny_on_another_platform_finds_a_changed_golden(self):
+        path = self.copy / "tiny/model.json"
+        document = load(path)
+        document["producer"]["platform"] = "another-platform"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        self.flip("tiny/model.json", '"name": "logits"')
+        problems = generate.check("tiny", self.copy)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("tiny/model.json", problems[0])
+
     def test_check_finds_a_missing_file(self):
         (self.copy / "ops/silu.json").unlink()
         self.assertEqual(generate.check("ops", self.copy), ["ops: the set of files differs"])

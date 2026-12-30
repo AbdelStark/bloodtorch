@@ -39,7 +39,7 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 
 ## Checking committed goldens
 
-With `--check`, the bytes must be equal on the platform recorded in the files. On another platform the inputs must be equal and the outputs within 1e-6, or equal if they are half precision, because PyTorch chooses its vector code by processor. Gradient goldens on another platform are recomputed from the committed inputs, because a finite-difference retry can draw different values on another processor. Tiny-model goldens on another platform are recomputed from the committed weights.
+With `--check`, the bytes must be equal on the platform recorded in the files. On another platform the inputs must be equal and the outputs within 1e-6, or equal if they are half precision, because PyTorch chooses its vector code by processor. Gradient goldens on another platform are recomputed from the committed inputs, because a finite-difference retry can draw different values on another processor. Tiny-model goldens on another platform are recomputed from the committed weights, and the outputs must agree within 1e-5, the RFC-0011 bound for these models.
 
 ## Half precision
 
