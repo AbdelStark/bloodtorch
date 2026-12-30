@@ -13,7 +13,7 @@ Committed files that tests and CI read without the network. Model weights are no
 
 [`headers/`](headers/) holds the safetensors header of each checkpoint, extracted from the pinned `model.safetensors`. SmolLM2 lists 272 tensors. Qwen2.5 lists 290.
 
-[`corrupt/`](corrupt/) holds one malformed safetensors file per rule ST-1 to ST-7.
+[`corrupt/`](corrupt/) holds one malformed loader input per rule ST-1 to ST-7 and ST-9.
 
 CI caches downloaded weights under `.cache/models`. The cache key is the digest of the repositories, revisions, and file hashes in `models.json`.
 

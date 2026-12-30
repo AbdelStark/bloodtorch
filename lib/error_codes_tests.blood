@@ -36,7 +36,11 @@ priv fn load_cases() -> Vec<bt.hub.LoadError> {
         .BadHeader { file: "model.safetensors", at: 0, detail: "header must start with {" },
         .BadOffsets { tensor: "weight", begin: 0, end: 4 },
         .UnsupportedDType { tensor: "weight", dtype: "I64" },
-        .DuplicateTensor { tensor: "weight" }
+        .DuplicateTensor { tensor: "weight" },
+        .MissingTensor { tensor: "weight" },
+        .UnexpectedTensor { tensor: "bias" },
+        .BadIndex { detail: "index needs weight_map" },
+        .UnsafePath { path: "../x" }
     ]
 }
 
@@ -86,7 +90,11 @@ priv fn documented_codes() -> Vec<str> {
         "load.bad_header",
         "load.bad_offsets",
         "load.unsupported_dtype",
-        "load.duplicate_tensor"
+        "load.duplicate_tensor",
+        "load.missing_tensor",
+        "load.unexpected_tensor",
+        "load.bad_index",
+        "load.unsafe_path"
     ]
 }
 
@@ -107,7 +115,7 @@ test "each error type added later extends the test" {
     assert tensor_codes().len() == 7
     assert autograd_codes().len() == 3
     assert param_codes().len() == 2
-    assert load_codes().len() == 8
+    assert load_codes().len() == 12
     assert all_codes().len() == documented_codes().len()
 }
 
@@ -182,6 +190,22 @@ test "ERR-2: messages contain operation, shape, or name data, and never file con
     let dup = bt.hub.LoadError.DuplicateTensor { tensor: "weight" }
     assert dup.message().contains("weight")
     assert !dup.message().contains(contents)
+
+    let missing = bt.hub.LoadError.MissingTensor { tensor: "weight" }
+    assert missing.message().contains("weight")
+    assert !missing.message().contains(contents)
+
+    let unexpected = bt.hub.LoadError.UnexpectedTensor { tensor: "bias" }
+    assert unexpected.message().contains("bias")
+    assert !unexpected.message().contains(contents)
+
+    let index = bt.hub.LoadError.BadIndex { detail: "index needs weight_map" }
+    assert index.message().contains("index needs weight_map")
+    assert !index.message().contains(contents)
+
+    let unsafe_path = bt.hub.LoadError.UnsafePath { path: "../x" }
+    assert unsafe_path.message().contains("../x")
+    assert !unsafe_path.message().contains(contents)
 }
 
 test "every current error message includes a remedy" {
