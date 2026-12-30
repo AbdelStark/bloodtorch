@@ -1,0 +1,35 @@
+# Gates of RFC-0017. No step is retried (TST-5), and no job needs a secret.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-blood
+      - run: blood check
+      - run: blood lint
+      # TST-3: tests have no network.
+      - if: runner.os == 'Linux'
+        run: sudo unshare --net sudo -u "$USER" env "PATH=$PATH" "HOME=$HOME" BLOOD_OFFLINE=1 blood test --release
+      - if: runner.os == 'macOS'
+        run: BLOOD_OFFLINE=1 sandbox-exec -p '(version 1) (allow default) (deny network*)' blood test --release

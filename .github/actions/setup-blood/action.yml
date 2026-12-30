@@ -1,0 +1,44 @@
+name: Set up Blood
+description: Install the compiler release pinned in workspace.blood and the locked packages.
+
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: bash
+      run: |
+        version=$(sed -nE 's/^ *toolchain: "([^"]+)"$/\1/p' workspace.blood)
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) target=linux-x86_64 ;;
+          macOS-ARM64) target=macos-arm64 ;;
+          *) echo "no toolchain digest for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+        esac
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "archive=blood-$version-$target.tar.gz" >> "$GITHUB_OUTPUT"
+        echo "$HOME/.blood-pinned" >> "$GITHUB_PATH"
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.blood-pinned
+          ~/.cache/blood/v1/pkgs
+        key: blood-${{ steps.pin.outputs.archive }}-${{ hashFiles('.github/actions/setup-blood/SHA256SUMS', 'package.lock') }}
+
+    - shell: bash
+      env:
+        VERSION: ${{ steps.pin.outputs.version }}
+        ARCHIVE: ${{ steps.pin.outputs.archive }}
+      run: |
+        if [ ! -x ~/.blood-pinned/blood ]; then
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$VERSION/$ARCHIVE"
+          grep -F "  $ARCHIVE" "$GITHUB_WORKSPACE/.github/actions/setup-blood/SHA256SUMS" | shasum -a 256 --check --strict
+          mkdir -p ~/.blood-pinned
+          tar -xzf "$ARCHIVE" -C ~/.blood-pinned
+          cd "$GITHUB_WORKSPACE"
+        fi
+        case "$(blood --version)" in
+          "blood $VERSION "*) blood --version ;;
+          *) echo "expected blood $VERSION, found $(blood --version)" >&2; exit 1 ;;
+        esac
+        blood pkg fetch
