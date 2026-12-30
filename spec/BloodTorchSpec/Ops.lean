@@ -120,3 +120,4 @@ instance : Add Term := ⟨.add⟩
 #guard rope (#[1, 2, 3, 4] : Vec Float32) (ropeAngles 10000 4 0) == #[1, 2, 3, 4]
 
 end BloodTorchSpec
+-- Isolation check.
