@@ -22,6 +22,12 @@ The checkpoint names must equal the module's `named_parameters`, except names li
 
 `bt.hub.parse_config` reads `config.json` and, when present, `generation_config.json`. Supported `model_type` values are `llama` and `qwen2`. `hidden_act` must be `silu`. `rope_scaling` and `rope_parameters.rope_type` must be null or `default`. `use_sliding_window` must be false or absent. `rope_theta` may sit at the top level or under `rope_parameters`. Llama `attention_bias` applies to query, key, value, and output, and defaults to false. Qwen2 always uses query, key, and value bias, and never output bias. End-of-sequence ids come from `generation_config.json` first, then `config.json`. Unknown fields are ignored. A known field with an unsupported value is an error. Each configuration file is limited to 1 MB.
 
+## Tokenizers
+
+`bt.hub.Tokenizer.from_json` reads `tokenizer.json`. The file is limited to 64 MB. Supported tokenizers are byte-level BPE. The normalizer is absent, null, or NFC. Pre-tokenizers are `Digits` with `individual_digits: true`, `Split` with a regex, `Isolated` behavior, and `invert: false`, and `ByteLevel`. `ByteLevel` with `use_regex: true` uses the GPT-2 pattern. `add_prefix_space` must be false. The decoder is `ByteLevel`. The post-processor is null or `ByteLevel` without a prefix space. Truncation and padding must be null. `dropout`, `byte_fallback`, `fuse_unk`, and `ignore_merges` must be unset or false. `unk_token`, `continuing_subword_prefix`, and `end_of_word_suffix` must be null or empty.
+
+`Tokenizer.encode` splits on added tokens first, longest match at each position, including `lstrip`, `rstrip`, and `single_word`. Unmatched text is normalized when NFC is configured, then pre-tokenized and merged. A vocabulary byte token that is missing is skipped, matching the reference tokenizer. `Tokenizer.token_to_id` looks up the vocabulary and the added-token list.
+
 ## Failure
 
 A failed validation stores nothing, and the module remains usable. A file that shrinks after validation fails with `ShortRead`. Reads happen one tensor at a time in chunks of at most 1 MiB.

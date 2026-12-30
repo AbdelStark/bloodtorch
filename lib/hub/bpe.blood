@@ -45,9 +45,9 @@ pub fn BpeModel.from_json(text: str) -> BpeModel fails { LoadError } {
 }
 
 /// Merges the bytes of one pre-tokenized piece. Lowest rank first, leftmost on ties.
-pub fn BpeModel.merge(m: BpeModel, bytes: [u8]) -> Vec<u32> fails { LoadError } {
+pub fn BpeModel.merge(m: BpeModel, bytes: [u8]) -> Vec<u32> {
     if bytes.len() == 0 { return [] }
-    let nodes = start_nodes(m, bytes)?
+    let nodes = start_nodes(m, bytes)
     let heap = start_heap(m, nodes)
     apply_merges(m, mut nodes, mut heap)
     collect_ids(nodes)
@@ -116,33 +116,19 @@ priv fn merged_of(packed: u64) -> u32 {
     packed.to_u32()
 }
 
-priv fn start_nodes(m: BpeModel, bytes: [u8]) -> Vec<Node> fails { LoadError } {
-    let table = byte_table(m)?
+priv fn start_nodes(m: BpeModel, bytes: [u8]) -> Vec<Node> {
+    let ids: Vec<u32> = []
+    for b in bytes {
+        if m.vocab.get_cloned_str(byte_token(b)) is .Some(id) { ids.push(id) }
+    }
     let nodes: Vec<Node> = []
-    let n = bytes.len()
+    let n = ids.len()
     for i in 0..n {
-        let id = table[bytes[i].to_u64()]
         let prev = if i == 0 { n } else { i - 1 }
         let next = if i + 1 == n { n } else { i + 1 }
-        nodes.push(Node { id, prev, next, gen: 0, alive: true })
+        nodes.push(Node { id: ids[i], prev, next, gen: 0, alive: true })
     }
     nodes
-}
-
-priv fn byte_table(m: BpeModel) -> Vec<u32> fails { LoadError } {
-    let table: Vec<u32> = []
-    for i in 0..256 {
-        table.push(byte_id(m, i.to_u8())?)
-    }
-    table
-}
-
-priv fn byte_id(m: BpeModel, b: u8) -> u32 fails { LoadError } {
-    let token = byte_token(b)
-    let .Some(id) = m.vocab.get_cloned_str(token) else {
-        fail .BadTokenizer { detail: "vocabulary is missing a byte token" }
-    }
-    id
 }
 
 priv fn start_heap(m: BpeModel, nodes: Vec<Node>) -> std.BinaryHeap<std.Reverse<Pair>> {
@@ -237,7 +223,6 @@ priv fn load_model(root: std.json.Cursor) -> BpeModel fails { LoadError } {
     check_model_header(model)?
     let vocab = read_named_vocab(model)?
     let pieces = decode_pieces(vocab)?
-    check_byte_alphabet(vocab)?
     let ranks = read_named_merges(model, vocab)?
     BpeModel { vocab, pieces, ranks }
 }
@@ -343,14 +328,6 @@ priv fn max_vocab_id(vocab: std.SecureMap<str, u32>) -> u64 {
         if id.to_u64() > max_id { max_id = id.to_u64() }
     }
     max_id
-}
-
-priv fn check_byte_alphabet(vocab: std.SecureMap<str, u32>) -> () fails { LoadError } {
-    for i in 0..256 {
-        if !vocab.contains(byte_token(i.to_u8())) {
-            fail .BadTokenizer { detail: "vocabulary is missing a byte token" }
-        }
-    }
 }
 
 priv fn read_merges(cursor: std.json.Cursor, vocab: std.SecureMap<str, u32>) -> std.SecureMap<u64, u64> fails { LoadError } {

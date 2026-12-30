@@ -1,0 +1,478 @@
+// Added tokens and byte-level BPE encoding. See RFC-0010.
+namespace bt.hub
+
+priv const TOK_JSON_LIMIT: u64 = 64000000
+priv const TOK_ID_LIMIT: u64 = 1000000
+priv const WORD_PATTERN: str = "\\w"
+
+/// A byte-level BPE tokenizer loaded from `tokenizer.json`.
+pub struct Tokenizer {
+    priv model: BpeModel
+    priv pre: Vec<PreTokenizer>
+    priv nfc: bool
+    priv added: Vec<AddedToken>
+}
+
+/// A token matched before normalization and BPE.
+pub struct AddedToken {
+    pub id: u32
+    pub content: str
+    pub special: bool
+    pub lstrip: bool
+    pub rstrip: bool
+    pub single_word: bool
+    pub normalized: bool
+}
+
+@derive(Copy) priv struct AddedHit {
+    start: u64
+    stop: u64
+    index: u64
+}
+
+priv enum TokPiece {
+    Raw { text: str }
+    Hit { id: u32 }
+}
+
+/// Loads a supported `tokenizer.json`. The file is limited to 64 MB.
+pub fn Tokenizer.from_json(text: str) -> Tokenizer fails { LoadError } {
+    let bytes = std.bytes.of_str(text)
+    if bytes.len() > TOK_JSON_LIMIT {
+        fail .BadTokenizer { detail: "tokenizer.json exceeds 64 MB" }
+    }
+    let model = BpeModel.from_json(text)?
+    let pre = load_pre_tokenizers(text)?
+    check_tokenizer_nesting(bytes.view_of())?
+    let root = tokenizer_root(bytes.view_of())?
+    let nfc = read_normalizer(root)?
+    let added = read_added_tokens(root)?
+    check_root_components(root)?
+    check_model_flags(root)?
+    check_added_tokens(model, added)?
+    let fields = root
+    while (tok_field(mut fields)?) is .Some(_) {}
+    check_tokenizer_trailing(bytes.view_of(), fields.offset())?
+    Tokenizer { model, pre, nfc, added }
+}
+
+/// Encodes `text` to token ids. Added tokens are matched first, longest first.
+pub fn Tokenizer.encode(t: Tokenizer, text: str) -> Vec<u32> fails { TokenizeError } {
+    let ids: Vec<u32> = []
+    if text.len() == 0 { return ids }
+    for piece in split_added(text, t.added, false)? {
+        match piece {
+            .Hit { id } => ids.push(id)
+            .Raw { text: raw } => encode_normalized(t, raw, mut ids)?
+        }
+    }
+    ids
+}
+
+/// Id of `token` in the vocabulary or the added-token list.
+pub fn Tokenizer.token_to_id(t: Tokenizer, token: str) -> Option<u32> {
+    for added in t.added {
+        if added.content == token { return .Some(added.id) }
+    }
+    t.model.vocab.get_cloned_str(token)
+}
+
+priv fn encode_normalized(t: Tokenizer, raw: str, mut ids: Vec<u32>) -> () fails { TokenizeError } {
+    let text = if t.nfc { nfc(raw.clone()) } else { raw.clone() }
+    for piece in split_added(text, t.added, true)? {
+        match piece {
+            .Hit { id } => ids.push(id)
+            .Raw { text: plain } => encode_plain(t, plain, mut ids)?
+        }
+    }
+}
+
+priv fn encode_plain(t: Tokenizer, text: str, mut ids: Vec<u32>) -> () fails { TokenizeError } {
+    if text.len() == 0 { return }
+    for piece in split_pre_tokenizers(t.pre.view_of(), text)? {
+        let bytes = std.bytes.of_str(piece)
+        for id in t.model.merge(bytes.view_of()) { ids.push(id) }
+    }
+}
+
+priv fn split_added(text: str, added: Vec<AddedToken>, normalized: bool) -> Vec<TokPiece> fails { TokenizeError } {
+    let pieces: Vec<TokPiece> = []
+    if text.len() == 0 { return pieces }
+    let word = word_matcher()?
+    let at: u64 = 0
+    let held: u64 = 0
+    while at < text.len() {
+        let found = find_added(text, at, added, normalized)
+        if found is .None { break }
+        let .Some(hit) = found else { break }
+        let token = added_at(added, hit.index)
+        if token.single_word && !whole_word(word, text, hit.start, hit.stop)? {
+            at = hit.stop
+            continue
+        }
+        let start = strip_left(text, hit.start, held, token.lstrip)
+        let stop = strip_right(text, hit.stop, token.rstrip)
+        if held < start { pieces.push(.Raw { text: text[held..start].clone() }) }
+        pieces.push(.Hit { id: token.id })
+        held = stop
+        at = stop
+    }
+    if held < text.len() { pieces.push(.Raw { text: text[held..text.len()].clone() }) }
+    pieces
+}
+
+priv fn find_added(text: str, from: u64, added: Vec<AddedToken>, normalized: bool) -> Option<AddedHit> {
+    let pos = from
+    while pos < text.len() {
+        let best: Option<AddedHit> = .None
+        for i in 0..added.len() {
+            let token = added_at(added, i)
+            if token.normalized != normalized { continue }
+            if !starts_at(text, pos, token.content) { continue }
+            let stop = pos + token.content.len()
+            if best is .Some(hit) {
+                if stop > hit.stop { best = .Some(AddedHit { start: pos, stop, index: i }) }
+            } else {
+                best = .Some(AddedHit { start: pos, stop, index: i })
+            }
+        }
+        if best is .Some(hit) { return .Some(hit) }
+        pos = next_char_end(text, pos)
+    }
+    .None
+}
+
+priv fn added_at(added: Vec<AddedToken>, i: u64) -> AddedToken {
+    added.get_cloned(i) ?? AddedToken {
+        id: 0, content: "", special: false, lstrip: false, rstrip: false,
+        single_word: false, normalized: false
+    }
+}
+
+priv fn starts_at(text: str, at: u64, content: str) -> bool {
+    if at + content.len() > text.len() { return false }
+    for i in 0..content.len() {
+        if text.byte(at + i) != content.byte(i) { return false }
+    }
+    true
+}
+
+priv fn whole_word(word: regex.PcreMatcher, text: str, start: u64, stop: u64) -> bool fails { TokenizeError } {
+    let left_ok = start == 0 || !char_is_word(word, prev_char(text, start))?
+    let right_ok = stop == text.len() || !char_is_word(word, next_char(text, stop))?
+    left_ok && right_ok
+}
+
+priv fn strip_left(text: str, start: u64, held: u64, lstrip: bool) -> u64 {
+    if !lstrip { return start }
+    let at = start
+    while at > held {
+        let prev = prev_boundary(text, at)
+        if prev < held { break }
+        if !std.text.is_whitespace(prev_char(text, at)) { break }
+        at = prev
+    }
+    at
+}
+
+priv fn strip_right(text: str, stop: u64, rstrip: bool) -> u64 {
+    if !rstrip { return stop }
+    let at = stop
+    while at < text.len() {
+        if !std.text.is_whitespace(next_char(text, at)) { break }
+        at = next_char_end(text, at)
+    }
+    at
+}
+
+priv fn word_matcher() -> regex.PcreMatcher fails { TokenizeError } {
+    regex.compile_pcre(WORD_PATTERN) catch {
+        e => fail .PatternBudget { at: 0 }
+    }
+}
+
+priv fn char_is_word(word: regex.PcreMatcher, c: std.text.Char) -> bool fails { TokenizeError } {
+    let text = std.text.from_scalar(c)
+    let hay = std.bytes.of_str(text)
+    let found = word.try_find(hay.view_of()) catch {
+        regex.MatchLimitExceeded { .. } => fail .PatternBudget { at: 0 }
+    }
+    if found is .Some(span) { return span.lo == 0 && span.hi == hay.len() }
+    false
+}
+
+priv fn next_char_end(text: str, at: u64) -> u64 {
+    let decoded = std.text.decode_char(text, at)
+    at + decoded.len
+}
+
+priv fn next_char(text: str, at: u64) -> std.text.Char {
+    std.text.decode_char(text, at).c
+}
+
+priv fn prev_boundary(text: str, at: u64) -> u64 {
+    if at == 0 { return 0 }
+    let i = at - 1
+    while i > 0 && !std.text.is_char_boundary(text, i) { i -= 1 }
+    i
+}
+
+priv fn prev_char(text: str, at: u64) -> std.text.Char {
+    next_char(text, prev_boundary(text, at))
+}
+
+priv fn read_normalizer(root: std.json.Cursor) -> bool fails { LoadError } {
+    let field = root.get_field("normalizer") catch {
+        e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+    }
+    if field is .None { return false }
+    let .Some(cursor) = field else { return false }
+    if tok_kind(cursor)? == .Null { return false }
+    if tok_kind(cursor)? != .Object {
+        fail .BadTokenizer { detail: "normalizer is not an object" }
+    }
+    let kind: Option<str> = .None
+    let fields = cursor
+    while (tok_field(mut fields)?) is .Some(item) {
+        if item.key_eq("type") { set_tok_str(mut kind, "type", item.value)? }
+    }
+    let name = need_tok_str(kind, "normalizer.type")?
+    if name != "NFC" { fail .UnsupportedTokenizer { component: "normalizer", value: name } }
+    true
+}
+
+priv fn read_added_tokens(root: std.json.Cursor) -> Vec<AddedToken> fails { LoadError } {
+    let out: Vec<AddedToken> = []
+    let field = root.get_field("added_tokens") catch {
+        e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+    }
+    if field is .None { return out }
+    let .Some(cursor) = field else { return out }
+    if tok_kind(cursor)? != .Array {
+        fail .BadTokenizer { detail: "added_tokens is not an array" }
+    }
+    let elems = cursor
+    while (tok_elem(mut elems)?) is .Some(elem) {
+        out.push(read_added_token(elem)?)
+    }
+    out
+}
+
+priv fn read_added_token(cursor: std.json.Cursor) -> AddedToken fails { LoadError } {
+    if tok_kind(cursor)? != .Object {
+        fail .BadTokenizer { detail: "added token is not an object" }
+    }
+    let id: Option<u32> = .None
+    let content: Option<str> = .None
+    let special: Option<bool> = .None
+    let lstrip: Option<bool> = .None
+    let rstrip: Option<bool> = .None
+    let single_word: Option<bool> = .None
+    let normalized: Option<bool> = .None
+    let fields = cursor
+    while (tok_field(mut fields)?) is .Some(item) {
+        if item.key_eq("id") { set_tok_id(mut id, item.value)? }
+        else if item.key_eq("content") { set_tok_str(mut content, "content", item.value)? }
+        else if item.key_eq("special") { set_tok_bool(mut special, "special", item.value)? }
+        else if item.key_eq("lstrip") { set_tok_bool(mut lstrip, "lstrip", item.value)? }
+        else if item.key_eq("rstrip") { set_tok_bool(mut rstrip, "rstrip", item.value)? }
+        else if item.key_eq("single_word") { set_tok_bool(mut single_word, "single_word", item.value)? }
+        else if item.key_eq("normalized") { set_tok_bool(mut normalized, "normalized", item.value)? }
+    }
+    let .Some(token_id) = id else { fail .BadTokenizer { detail: "missing added token id" } }
+    let text = need_tok_str(content, "content")?
+    if text.len() == 0 { fail .BadTokenizer { detail: "added token content is empty" } }
+    AddedToken {
+        id: token_id,
+        content: text,
+        special: special ?? false,
+        lstrip: lstrip ?? false,
+        rstrip: rstrip ?? false,
+        single_word: single_word ?? false,
+        normalized: normalized ?? true
+    }
+}
+
+priv fn check_added_tokens(model: BpeModel, added: Vec<AddedToken>) -> () fails { LoadError } {
+    let seen_id: std.SecureMap<u32, bool> = std.SecureMap.with_key(tok_map_key())
+    let seen_text: std.SecureMap<str, bool> = std.SecureMap.with_key(tok_map_key())
+    for token in added {
+        if token.id.to_u64() >= TOK_ID_LIMIT {
+            fail .BadTokenizer { detail: "vocabulary id is too large" }
+        }
+        if seen_id.contains(token.id) { fail .BadTokenizer { detail: "vocabulary ids are not unique" } }
+        if seen_text.contains(token.content.clone()) {
+            fail .BadTokenizer { detail: "duplicate added token" }
+        }
+        seen_id.insert(token.id, true)
+        seen_text.insert(token.content.clone(), true)
+        check_added_against_vocab(model, token)?
+    }
+}
+
+priv fn check_added_against_vocab(model: BpeModel, token: AddedToken) -> () fails { LoadError } {
+    if model.vocab.get_cloned_str(token.content.clone()) is .Some(id) {
+        if id != token.id { fail .BadTokenizer { detail: "added token id does not match the vocabulary" } }
+        return
+    }
+    for name in model.vocab.keys() {
+        let id = model.vocab.get_cloned_str(name.clone()) ?? 0
+        if id == token.id {
+            fail .BadTokenizer { detail: "added token id collides with the vocabulary" }
+        }
+    }
+}
+
+priv fn check_root_components(root: std.json.Cursor) -> () fails { LoadError } {
+    check_null_component(root, "truncation")?
+    check_null_component(root, "padding")?
+    check_decoder(root)?
+    check_post_processor(root)?
+    let fields = root
+    while (tok_field(mut fields)?) is .Some(item) {
+        if !known_root_key(item) {
+            let key = item.key_str() catch {
+                e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+            }
+            fail .UnsupportedTokenizer { component: key, value: "present" }
+        }
+    }
+}
+
+priv fn known_root_key(item: std.json.Field) -> bool {
+    item.key_eq("version") || item.key_eq("truncation") || item.key_eq("padding")
+        || item.key_eq("added_tokens") || item.key_eq("normalizer")
+        || item.key_eq("pre_tokenizer") || item.key_eq("post_processor")
+        || item.key_eq("decoder") || item.key_eq("model")
+}
+
+priv fn check_null_component(root: std.json.Cursor, name: str) -> () fails { LoadError } {
+    let field = root.get_field(name) catch {
+        e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+    }
+    if field is .None { return }
+    let .Some(cursor) = field else { return }
+    if tok_kind(cursor)? == .Null { return }
+    fail .UnsupportedTokenizer { component: name.clone(), value: "set" }
+}
+
+priv fn check_decoder(root: std.json.Cursor) -> () fails { LoadError } {
+    let field = root.get_field("decoder") catch {
+        e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+    }
+    let .Some(cursor) = field else { fail .BadTokenizer { detail: "missing decoder" } }
+    check_byte_level_component(cursor, "decoder", false)?
+}
+
+priv fn check_post_processor(root: std.json.Cursor) -> () fails { LoadError } {
+    let field = root.get_field("post_processor") catch {
+        e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+    }
+    if field is .None { return }
+    let .Some(cursor) = field else { return }
+    if tok_kind(cursor)? == .Null { return }
+    check_byte_level_component(cursor, "post_processor", true)?
+}
+
+priv fn check_byte_level_component(cursor: std.json.Cursor, component: str, forbid_prefix: bool) -> () fails { LoadError } {
+    if tok_kind(cursor)? != .Object {
+        fail .BadTokenizer { detail: "$component is not an object" }
+    }
+    let kind: Option<str> = .None
+    let prefix: Option<bool> = .None
+    let fields = cursor
+    while (tok_field(mut fields)?) is .Some(item) {
+        if item.key_eq("type") { set_tok_str(mut kind, "type", item.value)? }
+        else if item.key_eq("add_prefix_space") { set_tok_bool(mut prefix, "add_prefix_space", item.value)? }
+    }
+    let name = need_tok_str(kind, "type")?
+    if name != "ByteLevel" { fail .UnsupportedTokenizer { component: component.clone(), value: name } }
+    if forbid_prefix {
+        let .Some(flag) = prefix else { fail .BadTokenizer { detail: "missing add_prefix_space" } }
+        if flag { fail .UnsupportedTokenizer { component: "add_prefix_space", value: "true" } }
+    }
+}
+
+priv fn check_model_flags(root: std.json.Cursor) -> () fails { LoadError } {
+    let model = root.get_field("model") catch {
+        e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" }
+    }
+    let .Some(cursor) = model else { fail .BadTokenizer { detail: "missing model" } }
+    let fields = cursor
+    while (tok_field(mut fields)?) is .Some(item) {
+        if item.key_eq("unk_token") { check_null_or_empty(item.value, "unk_token")? }
+        else if item.key_eq("continuing_subword_prefix") {
+            check_null_or_empty(item.value, "continuing_subword_prefix")?
+        } else if item.key_eq("end_of_word_suffix") {
+            check_null_or_empty(item.value, "end_of_word_suffix")?
+        } else if item.key_eq("fuse_unk") { check_false_flag(item.value, "fuse_unk")? }
+        else if item.key_eq("ignore_merges") { check_false_flag(item.value, "ignore_merges")? }
+    }
+}
+
+priv fn check_null_or_empty(cursor: std.json.Cursor, component: str) -> () fails { LoadError } {
+    let kind = tok_kind(cursor)?
+    if kind == .Null { return }
+    if kind != .Str { fail .BadTokenizer { detail: "$component is not a string" } }
+    let value = tok_str(cursor)?
+    if value.len() == 0 { return }
+    fail .UnsupportedTokenizer { component: component.clone(), value }
+}
+
+priv fn check_false_flag(cursor: std.json.Cursor, component: str) -> () fails { LoadError } {
+    if tok_kind(cursor)? == .Null { return }
+    let flag = tok_bool(cursor)?
+    if flag { fail .UnsupportedTokenizer { component: component.clone(), value: "true" } }
+}
+
+priv fn tok_map_key() -> std.crypto.SipKey {
+    std.crypto.SipKey.from_bytes([
+        0x42, 0x54, 0x54, 0x4f, 0x4b, 0x4d, 0x41, 0x50,
+        0x53, 0x45, 0x43, 0x55, 0x52, 0x45, 0x4b, 0x59
+    ])
+}
+
+priv fn tok_kind(cursor: std.json.Cursor) -> std.json.Kind fails { LoadError } {
+    cursor.kind() catch { e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" } }
+}
+
+priv fn tok_field(mut cursor: std.json.Cursor) -> Option<std.json.Field> fails { LoadError } {
+    cursor.next_field() catch { e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" } }
+}
+
+priv fn tok_elem(mut cursor: std.json.Cursor) -> Option<std.json.Cursor> fails { LoadError } {
+    cursor.next_elem() catch { e => fail .BadTokenizer { detail: "tokenizer is not valid JSON" } }
+}
+
+priv fn tok_str(cursor: std.json.Cursor) -> str fails { LoadError } {
+    cursor.as_str() catch { e => fail .BadTokenizer { detail: "expected a string" } }
+}
+
+priv fn tok_bool(cursor: std.json.Cursor) -> bool fails { LoadError } {
+    cursor.as_bool() catch { e => fail .BadTokenizer { detail: "expected a boolean" } }
+}
+
+priv fn set_tok_str(mut slot: Option<str>, field: str, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadTokenizer { detail: "duplicate field $field" } }
+    if tok_kind(value)? != .Str { fail .BadTokenizer { detail: "$field is not a string" } }
+    slot = .Some(tok_str(value)?)
+}
+
+priv fn set_tok_bool(mut slot: Option<bool>, field: str, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadTokenizer { detail: "duplicate field $field" } }
+    slot = .Some(tok_bool(value)?)
+}
+
+priv fn set_tok_id(mut slot: Option<u32>, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadTokenizer { detail: "duplicate field id" } }
+    let n = value.as_u64() catch {
+        e => fail .BadTokenizer { detail: "added token id is not a non-negative integer" }
+    }
+    if n > std.u32.MAX.to_u64() { fail .BadTokenizer { detail: "vocabulary id does not fit in u32" } }
+    slot = .Some(n.to_u32())
+}
+
+priv fn need_tok_str(slot: Option<str>, field: str) -> str fails { LoadError } {
+    let .Some(value) = slot else { fail .BadTokenizer { detail: "missing $field" } }
+    value.clone()
+}
