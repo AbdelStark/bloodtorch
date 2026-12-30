@@ -1,0 +1,73 @@
+namespace bt.hub
+
+priv fn hex_digit(b: u8) -> u32 {
+    if b >= '0' && b <= '9' { return (b - '0').to_u32() }
+    if b >= 'A' && b <= 'F' { return (b - 'A').to_u32() + 10 }
+    assert false
+    0
+}
+
+priv fn parse_hex_u32(text: str) -> u32 {
+    let n: u32 = 0
+    for i in 0..text.len() {
+        n = n * 16 + hex_digit(text.byte(i))
+    }
+    n
+}
+
+priv fn text_from_hex_list(hex: str) -> str {
+    let out = ""
+    if hex.len() == 0 { return out }
+    for part in hex.split(" ") {
+        if part.len() == 0 { continue }
+        out.push(std.text.from_scalar(parse_hex_u32(part)))
+    }
+    out
+}
+
+test "Hangul jamo compose to a syllable" {
+    assert nfc("\u{1100}\u{1161}") == "\u{AC00}"
+    assert nfc("\u{AC00}\u{11A8}") == "\u{AC01}"
+    assert nfc("\u{1100}\u{1161}\u{11A8}") == "\u{AC01}"
+}
+
+test "combining marks compose and reorder" {
+    assert nfc("e\u{0301}") == "\u{00E9}"
+    assert nfc("D\u{0307}\u{0323}") == "\u{1E0C}\u{0307}"
+    assert nfc("D\u{0323}\u{0307}") == "\u{1E0C}\u{0307}"
+}
+
+test "already normalized text is unchanged" {
+    assert nfc("") == ""
+    assert nfc("caf\u{00E9}") == "caf\u{00E9}"
+    assert nfc("\u{AC00}") == "\u{AC00}"
+}
+
+@budget(max_heap_allocs: 0) priv fn nfc_without_heap(move text: str) -> str {
+    nfc(move text)
+}
+
+test "ASCII input does not allocate" {
+    let text = "the quick brown fox jumps over the lazy dog 0123456789"
+    let before = std.perf.heap_allocs()
+    let out = nfc_without_heap(move text)
+    assert std.perf.heap_allocs() == before
+    assert out == "the quick brown fox jumps over the lazy dog 0123456789"
+}
+
+test "Unicode normalization conformance NFC columns" {
+    let rows: u64 = 0
+    for line in NFC_CONFORMANCE.lines() {
+        if line.len() == 0 { continue }
+        let cols = line.split("|")
+        assert cols.len() == 3
+        let source = text_from_hex_list(cols[0])
+        let want = text_from_hex_list(cols[1])
+        let nfd = text_from_hex_list(cols[2])
+        assert nfc(source) == want
+        assert nfc(want.clone()) == want
+        assert nfc(nfd) == want
+        rows += 1
+    }
+    assert rows == 20171
+}

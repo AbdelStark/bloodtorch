@@ -41,6 +41,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bt.host.HubDir` and `bt.host.resolve_model` for local directories and the Hugging Face cache.
 - `bt.hub.BpeModel` for byte-level BPE vocabulary, both merge formats, and heap merging.
 - `bt.hub.PreTokenizer` for Digits, Isolated Split, and the GPT-2 byte-level pattern.
+- `bt.hub.nfc` for Unicode NFC normalization.
 
 ### Numerics
 

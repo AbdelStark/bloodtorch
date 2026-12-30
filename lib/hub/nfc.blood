@@ -1,0 +1,96 @@
+// Unicode NFC for tokenizer normalization. See RFC-0010.
+namespace bt.hub
+
+/// Returns `text` in Unicode Normalization Form C.
+pub fn nfc(move text: str) -> str {
+    if is_ascii(text) { return text }
+    let composed = compose_chars(nfd_chars(text))
+    if same_chars(text, composed) { return text }
+    chars_to_str(composed)
+}
+
+priv fn is_ascii(text: str) -> bool {
+    for i in 0..text.len() {
+        if std.text.byte(text, i) >= 128 { return false }
+    }
+    true
+}
+
+priv fn nfd_chars(text: str) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    for c in text.chars() {
+        decompose_into(c, mut out)
+    }
+    canonical_order(mut out)
+    out
+}
+
+priv fn decompose_into(c: std.text.Char, mut out: Vec<std.text.Char>) -> () {
+    if std.text.decompose(c) is .Some(part) {
+        match part {
+            .Single(d) => decompose_into(d, mut out)
+            .Pair(a, b) => {
+                decompose_into(a, mut out)
+                decompose_into(b, mut out)
+            }
+        }
+        return
+    }
+    out.push(c)
+}
+
+priv fn canonical_order(mut chars: Vec<std.text.Char>) -> () {
+    if chars.len() < 2 { return }
+    for i in 1..chars.len() {
+        let cc = std.text.combining_class(chars[i])
+        if cc == 0 { continue }
+        let j = i
+        while j > 0 {
+            let prev = std.text.combining_class(chars[j - 1])
+            if prev <= cc { break }
+            let tmp = chars[j]
+            chars[j] = chars[j - 1]
+            chars[j - 1] = tmp
+            j -= 1
+        }
+    }
+}
+
+priv fn compose_chars(chars: Vec<std.text.Char>) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    let starter: Option<u64> = .None
+    let last_class: u8 = 0
+    for c in chars {
+        let cc = std.text.combining_class(c)
+        if starter is .Some(si) {
+            let unblocked = last_class == 0 || last_class < cc
+            if unblocked {
+                if std.text.compose(out[si], c) is .Some(p) {
+                    out[si] = p
+                    last_class = std.text.combining_class(out[out.len() - 1])
+                    continue
+                }
+            }
+        }
+        out.push(c)
+        last_class = cc
+        if cc == 0 { starter = .Some(out.len() - 1) }
+    }
+    out
+}
+
+priv fn same_chars(text: str, chars: Vec<std.text.Char>) -> bool {
+    let i: u64 = 0
+    for c in text.chars() {
+        if i >= chars.len() { return false }
+        if chars[i] != c { return false }
+        i += 1
+    }
+    i == chars.len()
+}
+
+priv fn chars_to_str(chars: Vec<std.text.Char>) -> str {
+    let out = ""
+    for c in chars { out.push_char(c) }
+    out
+}
