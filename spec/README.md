@@ -17,6 +17,8 @@ cd spec && lake build
 | `in_bounds` | If `offset + span axes < len`, every valid index reads inside a buffer of `len` elements. This is invariant TEN-1 |
 | `span_perm` | Permuting axes preserves `span`, so `transpose` and `permute` preserve TEN-1 |
 | `span_contiguous` | With positive dimensions, a contiguous layout reaches exactly the last element, so `reshape` satisfies TEN-1 |
+| `narrow_in_bounds` | `narrow` with `start + len <= dim` and `0 < len` preserves TEN-1 |
+| `broadcast_position_in_bounds` | An index into a broadcast layout, whose expanded axes have stride 0, reads inside the original buffer |
 | `not_valid_of_zero_dim` | A layout with a zero-size dimension has no valid index, so nothing is read |
 
 `span_contiguous` needs positive dimensions, and `in_bounds` holds vacuously without them. `not_valid_of_zero_dim` covers the remaining case.
