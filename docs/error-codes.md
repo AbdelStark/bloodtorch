@@ -126,15 +126,15 @@ Remedy: pass a checkpoint whose tensor names are unique.
 
 ## load.missing_tensor
 
-A tensor named by the shard index is missing from its named shard.
+A required tensor is missing from the checkpoint.
 
-Remedy: pass a checkpoint whose index matches the shard files.
+Remedy: pass a checkpoint that contains every required tensor.
 
 ## load.unexpected_tensor
 
-A shard holds a tensor that the index does not map to that shard.
+The checkpoint holds a tensor that the module or the shard index does not expect.
 
-Remedy: pass a checkpoint whose index lists every shard tensor.
+Remedy: pass a checkpoint whose tensors match the module and the shard index.
 
 ## load.bad_index
 
@@ -147,3 +147,9 @@ Remedy: pass a `model.safetensors.index.json` whose `weight_map` names bare shar
 A shard name is not a bare file name.
 
 Remedy: use a file name with no directory separators.
+
+## load.shape_mismatch
+
+A checkpoint tensor does not have the shape the module expects.
+
+Remedy: pass a checkpoint whose tensor shapes match the module.

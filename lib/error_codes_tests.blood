@@ -40,7 +40,8 @@ priv fn load_cases() -> Vec<bt.hub.LoadError> {
         .MissingTensor { tensor: "weight" },
         .UnexpectedTensor { tensor: "bias" },
         .BadIndex { detail: "index needs weight_map" },
-        .UnsafePath { path: "../x" }
+        .UnsafePath { path: "../x" },
+        .ShapeMismatch { tensor: "weight", want: [2, 3], got: [3, 2] }
     ]
 }
 
@@ -94,7 +95,8 @@ priv fn documented_codes() -> Vec<str> {
         "load.missing_tensor",
         "load.unexpected_tensor",
         "load.bad_index",
-        "load.unsafe_path"
+        "load.unsafe_path",
+        "load.shape_mismatch"
     ]
 }
 
@@ -115,7 +117,7 @@ test "each error type added later extends the test" {
     assert tensor_codes().len() == 7
     assert autograd_codes().len() == 3
     assert param_codes().len() == 2
-    assert load_codes().len() == 12
+    assert load_codes().len() == 13
     assert all_codes().len() == documented_codes().len()
 }
 
@@ -206,6 +208,12 @@ test "ERR-2: messages contain operation, shape, or name data, and never file con
     let unsafe_path = bt.hub.LoadError.UnsafePath { path: "../x" }
     assert unsafe_path.message().contains("../x")
     assert !unsafe_path.message().contains(contents)
+
+    let shape = bt.hub.LoadError.ShapeMismatch { tensor: "weight", want: [2, 3], got: [3, 2] }
+    assert shape.message().contains("weight")
+    assert shape.message().contains("[2, 3]")
+    assert shape.message().contains("[3, 2]")
+    assert !shape.message().contains(contents)
 }
 
 test "every current error message includes a remedy" {
