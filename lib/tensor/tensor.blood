@@ -1,2 +1,10 @@
-// Tensor, layout, storage, and decode state. See RFC-0003, RFC-0005, and RFC-0008.
+// Tensor and its borrowing form. See RFC-0003.
 namespace bt
+
+/// A tensor that owns its elements.
+pub struct Tensor {
+    priv storage: Storage
+    priv layout: Layout
+    // Position on the tape, when an operation recorded this tensor.
+    priv node: Option<bt.autograd.NodeId>
+}

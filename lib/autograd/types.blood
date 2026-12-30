@@ -1,0 +1,72 @@
+// Data of the reverse-mode tape, without logic. `bt.Tensor` and the `Autograd` service name these
+// types, so nothing here may use another module except `bt.Tensor`. See RFC-0006.
+namespace bt.autograd
+
+/// Position of an entry on the tape. The inputs of an operation have smaller positions (AG-1).
+@derive(Copy, Eq, Hash, Show) pub struct NodeId { priv ix: u32 }
+
+/// Form of the GELU activation that was computed.
+@derive(Copy, Eq, Show) pub enum Gelu { Erf, Tanh }
+
+/// A recorded operation with exactly the values that its backward rule reads. An input that was not
+/// recorded has no node and receives no gradient.
+pub enum TapeOp {
+    /// A tensor whose gradient the caller asked for.
+    Leaf
+    /// `a + b` with broadcasting.
+    Add { a: Option<NodeId>, b: Option<NodeId>, a_shape: Vec<u64>, b_shape: Vec<u64> }
+    /// `a - b` with broadcasting.
+    Sub { a: Option<NodeId>, b: Option<NodeId>, a_shape: Vec<u64>, b_shape: Vec<u64> }
+    /// Elementwise `a * b` with broadcasting.
+    Mul { a: Option<NodeId>, b: Option<NodeId>, a_val: bt.Tensor, b_val: bt.Tensor }
+    /// Matrix product over the last two dimensions, with broadcast batch dimensions.
+    MatMul { a: Option<NodeId>, b: Option<NodeId>, a_val: bt.Tensor, b_val: bt.Tensor }
+    /// Sum over one dimension, or over all without `dim`.
+    Sum { a: Option<NodeId>, a_shape: Vec<u64>, dim: Option<u64> }
+    /// Mean over one dimension, or over all without `dim`.
+    Mean { a: Option<NodeId>, a_shape: Vec<u64>, dim: Option<u64> }
+    /// Same elements in the same order under another shape.
+    Reshape { a: Option<NodeId>, a_shape: Vec<u64> }
+    /// Dimension `i` of the output is dimension `dims[i]` of the input.
+    Permute { a: Option<NodeId>, dims: Vec<u64> }
+    /// Softmax along the last dimension. Its rule needs the output only.
+    Softmax { a: Option<NodeId>, out: bt.Tensor }
+    /// `a * sigmoid(a)`.
+    Silu { a: Option<NodeId>, a_val: bt.Tensor }
+    /// GELU in the form `kind`.
+    Gelu { a: Option<NodeId>, a_val: bt.Tensor, kind: Gelu }
+    /// Root-mean-square normalization over the last dimension, scaled by `w`.
+    RmsNorm { a: Option<NodeId>, w: Option<NodeId>, a_val: bt.Tensor, w_val: bt.Tensor, eps: f32 }
+    /// Normalization to zero mean and unit variance over the last dimension, scaled by `w`, plus `b`.
+    LayerNorm { a: Option<NodeId>, w: Option<NodeId>, b: Option<NodeId>, a_val: bt.Tensor, w_val: bt.Tensor, eps: f32 }
+    /// The rows of `w` that `ids` names, in that order.
+    Embedding { w: Option<NodeId>, ids: Vec<u32>, w_shape: Vec<u64> }
+    /// Rotary position embedding, split-half convention.
+    Rope { a: Option<NodeId>, cos: bt.Tensor, sin: bt.Tensor }
+}
+
+/// An operation and the shape of its output.
+pub struct TapeEntry { pub op: TapeOp, pub shape: Vec<u64> }
+
+/// Recorded operations in the order in which they ran.
+pub struct Tape { pub entries: Vec<TapeEntry> }
+
+/// Gradients of one loss, by tape position.
+pub struct Grads { priv by_node: Map<NodeId, bt.Tensor> }
+
+/// Why `backward` could not run.
+@derive(Show, Eq) pub enum AutogradError {
+    /// The loss has more than one element.
+    NotScalar { shape: Vec<u64> }
+    /// The loss is not on the current tape: it was computed under `NoGrad`, or the tape was consumed.
+    NotRecorded
+    /// The loss belongs to another tape, which was longer than this one.
+    NodeOutOfRange { ix: u32, len: u64 }
+}
+
+/// Gradient of the loss with respect to `t`, in the shape of `t`. `.None` if `t` was not recorded or
+/// the loss does not depend on it. PyTorch: `t.grad`.
+pub fn Grads.wrt(g: Grads, t: bt.Tensor) -> Option<view bt.Tensor> from { g } {
+    let .Some(node) = t.node else { return .None }
+    g.by_node.get_view(node)
+}

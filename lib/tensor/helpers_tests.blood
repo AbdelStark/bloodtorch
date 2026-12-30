@@ -1,0 +1,10 @@
+// Constructors for tests in other namespaces, which cannot reach the private fields of a tensor.
+namespace bt
+
+/// A scalar at a given tape position.
+pub fn test_scalar(value: f32, node: Option<bt.autograd.NodeId>) -> Tensor fails { TensorError } {
+    Tensor { storage: .F32([value]), layout: Layout.contiguous([])?, node }
+}
+
+/// The only element of a scalar.
+pub fn test_item(t: Tensor) -> f32 { storage_at(t.storage, t.layout.position([])) }
