@@ -1,0 +1,73 @@
+namespace bt.ops.reference
+
+// Agreement with Lean and PyTorch is tested in bench/activation_tests.blood, which can read fixtures.
+
+priv const EXTREMES: [f32; 6] = [-3.0e38, -100.0, -1.0e-40, 0.0, 100.0, 3.0e38]
+
+test "activations of large inputs are finite" {
+    let out: Vec<f32> = Vec.filled(6, 1.0)
+    silu(EXTREMES, mut out)
+    for v in out { assert std.f32.is_finite(v) }
+    assert out[0] == 0.0 && std.f32.abs(out[1]) < 1.0e-40 && out[4] == 100.0 && out[5] == 3.0e38
+    for tanh_approx in [false, true] {
+        gelu(EXTREMES, tanh_approx, mut out)
+        for v in out { assert std.f32.is_finite(v) }
+        assert out[0] == 0.0 && out[4] == 100.0 && out[5] == 3.0e38
+    }
+}
+
+// cos and sin of one angle per pair, repeated as RFC-0011 says.
+priv fn angles(half: u64) -> (Vec<f32>, Vec<f32>) {
+    let cos: Vec<f32> = []
+    let sin: Vec<f32> = []
+    for _copy in 0..2 {
+        for j in 0..half {
+            cos.push(std.f32.cos(0.7f32 * (j + 1).to_f32()))
+            sin.push(std.f32.sin(0.7f32 * (j + 1).to_f32()))
+        }
+    }
+    (cos, sin)
+}
+
+test "rope with angle 0 is the identity" {
+    let x = uneven(12)
+    let want = x.clone()
+    rope(mut x, [1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 0.0], 4)
+    assert x == want
+}
+
+test "rope pairs the halves of each head" {
+    // A quarter turn maps (a, b) to (-b, a).
+    let x: Vec<f32> = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+    rope(mut x, [0.0, 0.0, 0.0, 0.0], [1.0, 1.0, 1.0, 1.0], 4)
+    assert x == [-3.0, -4.0, 1.0, 2.0, -7.0, -8.0, 5.0, 6.0]
+}
+
+test "the inverse rotation restores the input within 1e-6" {
+    let r = std.rand.seeded(3)
+    let x: Vec<f32> = []
+    for _i in 0..48 { x.push(r.range_f32(-1.0, 1.0)) }
+    let want = x.clone()
+    let (cos, sin) = angles(8)
+    rope(mut x, cos, sin, 16)
+    assert x != want
+    for i in 0..16u64 { sin[i] = -sin[i] }
+    rope(mut x, cos, sin, 16)
+    for i in 0..48u64 { assert std.f32.abs(x[i] - want[i]) <= 1.0e-6 }
+}
+
+@budget(max_heap_allocs: 0) priv fn activations_without_heap(mut x: [f32], mut out: [f32], cos: [f32], sin: [f32]) {
+    silu(x, mut out)
+    gelu(x, false, mut out)
+    gelu(x, true, mut out)
+    rope(mut x, cos, sin, cos.len())
+}
+
+test "activation and rotary kernels do not allocate" {
+    let x = uneven(32)
+    let before = x.clone()
+    let out: Vec<f32> = Vec.filled(32, 0.0)
+    let (cos, sin) = angles(8)
+    activations_without_heap(mut x, mut out, cos, sin)
+    assert x != before && out != Vec.filled(32, 0.0)
+}
