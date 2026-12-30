@@ -7,7 +7,12 @@ namespace bt
 /// receives the sum of its contributions, added from the latest consumer to the earliest (AG-4).
 /// Gradients are `f32`. A second call without new recording fails with `NotRecorded` (AG-2).
 ///
-/// Rules for softmax, activations, norms, embedding, and rotary embedding are not applied yet.
+/// Softmax with output `p` has gradient `p * (g - sum(g * p))` along the last axis. Silu has
+/// `g * s * (1 + x * (1 - s))` with `s = sigmoid(x)`. GELU uses the derivative of the recorded form.
+/// RMSNorm with `r = 1/sqrt(mean(x*x) + eps)` has input gradient `w*g*r - x * r^3 * mean(w*g*x)` and
+/// weight gradient `g*x*r` summed over the leading axes. LayerNorm uses the normalized input, plus
+/// `w` and `b` when those were recorded. Embedding adds each row of `g` into the weight row named by
+/// `ids`; repeats accumulate. Rope applies the inverse rotation `g * cos - rotate_half(g) * sin`.
 ///
 /// `let g = bt.backward(loss)?; g.wrt(w)`
 pub fn backward(loss: Tensor) -> bt.autograd.Grads
@@ -97,9 +102,31 @@ priv fn apply(
         .Cat { parts, sizes, dim } => {
             cat_grads(g, g_shape, parts, sizes, dim, tape, mut slots)?
         }
-        .Softmax { .. } | .Silu { .. } | .Gelu { .. } | .RmsNorm { .. } | .LayerNorm { .. }
-        | .Embedding { .. } | .Rope { .. } => {
-            assert false
+        .Softmax { a, out } => {
+            contribute(a, move softmax_grad(g, to_vec(out), g_shape), tape, mut slots)?
+        }
+        .Silu { a, a_val } => {
+            contribute(a, move silu_grad(g, to_vec(a_val)), tape, mut slots)?
+        }
+        .Gelu { a, a_val, kind } => {
+            contribute(a, move gelu_grad(g, to_vec(a_val), kind), tape, mut slots)?
+        }
+        .RmsNorm { a, w, a_val, w_val, eps } => {
+            let (dx, dw) = rms_grads(g, a_val, w_val, eps)
+            contribute(a, move dx, tape, mut slots)?
+            contribute(w, move dw, tape, mut slots)?
+        }
+        .LayerNorm { a, w, b, a_val, w_val, eps } => {
+            let (dx, dw, db) = layer_grads(g, a_val, w_val, eps)
+            contribute(a, move dx, tape, mut slots)?
+            contribute(w, move dw, tape, mut slots)?
+            contribute(b, move db, tape, mut slots)?
+        }
+        .Embedding { w, ids, w_shape } => {
+            contribute(w, move embedding_grad(g, ids, w_shape), tape, mut slots)?
+        }
+        .Rope { a, cos, sin } => {
+            contribute(a, move rope_grad(g, to_vec(cos), to_vec(sin)), tape, mut slots)?
         }
     }
 }
@@ -301,6 +328,135 @@ priv fn transpose_matrix(x: [f32], rows: u64, cols: u64) -> Vec<f32> {
     let out: Vec<f32> = Vec.filled(rows * cols, 0.0)
     for i in 0..rows {
         for j in 0..cols { out[j * rows + i] = x[i * cols + j] }
+    }
+    out
+}
+
+priv fn softmax_grad(g: [f32], p: [f32], shape: [u64]) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(g.len(), 0.0)
+    if g.is_empty() { return out }
+    let d = shape[shape.len() - 1]
+    for r in 0..g.len() / d {
+        let dot: f32 = 0.0
+        for i in 0..d { dot = dot + g[r * d + i] * p[r * d + i] }
+        for i in 0..d { out[r * d + i] = p[r * d + i] * (g[r * d + i] - dot) }
+    }
+    out
+}
+
+priv fn silu_grad(g: [f32], x: [f32]) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..g.len() {
+        let s = 1.0 / (1.0 + std.f32.exp(-x[i]))
+        out.push(g[i] * s * (1.0 + x[i] * (1.0 - s)))
+    }
+    out
+}
+
+priv fn gelu_grad(g: [f32], x: [f32], kind: bt.autograd.Gelu) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let scale: f32 = 13386282.0 / 16777216.0
+    for i in 0..g.len() {
+        let v = x[i]
+        let d = if kind == .Tanh {
+            let inner = std.f32.tanh(scale * (v + 0.044715 * v * v * v))
+            let slope = scale * (1.0 + 0.134145 * v * v)
+            0.5 * (1.0 + inner) + 0.5 * v * (1.0 - inner * inner) * slope
+        } else {
+            let cdf = 0.5 * (1.0 + std.f32.erf(v / std.f32.sqrt(2.0)))
+            let pdf = std.f32.exp(-0.5 * v * v) / std.f32.sqrt(2.0 * std.f32.PI)
+            cdf + v * pdf
+        }
+        out.push(g[i] * d)
+    }
+    out
+}
+
+priv fn rms_grads(g: [f32], a_val: Tensor, w_val: Tensor, eps: f32) -> (Vec<f32>, Vec<f32>) {
+    let x = to_vec(a_val)
+    let w = to_vec(w_val)
+    let a_shape = shape(a_val)
+    let d = a_shape[a_shape.len() - 1]
+    let dx: Vec<f32> = Vec.filled(x.len(), 0.0)
+    let dw: Vec<f32> = Vec.filled(w.len(), 0.0)
+    if d == 0 || x.is_empty() { return (dx, dw) }
+    for r in 0..x.len() / d {
+        let squares: f32 = 0.0
+        for i in 0..d { squares = squares + x[r * d + i] * x[r * d + i] }
+        let scale = 1.0 / std.f32.sqrt(squares / d.to_f32() + eps)
+        let weighted: f32 = 0.0
+        for i in 0..d { weighted = weighted + w[i] * g[r * d + i] * x[r * d + i] }
+        let mean = weighted / d.to_f32()
+        for i in 0..d {
+            dx[r * d + i] = w[i] * g[r * d + i] * scale - x[r * d + i] * scale * scale * scale * mean
+            dw[i] = dw[i] + g[r * d + i] * x[r * d + i] * scale
+        }
+    }
+    (dx, dw)
+}
+
+priv fn layer_grads(g: [f32], a_val: Tensor, w_val: Tensor, eps: f32) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+    let x = to_vec(a_val)
+    let w = to_vec(w_val)
+    let a_shape = shape(a_val)
+    let d = a_shape[a_shape.len() - 1]
+    let dx: Vec<f32> = Vec.filled(x.len(), 0.0)
+    let dw: Vec<f32> = Vec.filled(w.len(), 0.0)
+    let db: Vec<f32> = Vec.filled(w.len(), 0.0)
+    if d == 0 || x.is_empty() { return (dx, dw, db) }
+    for r in 0..x.len() / d {
+        let total: f32 = 0.0
+        for i in 0..d { total = total + x[r * d + i] }
+        let mean = total / d.to_f32()
+        let squares: f32 = 0.0
+        for i in 0..d {
+            let centered = x[r * d + i] - mean
+            squares = squares + centered * centered
+        }
+        let inv = 1.0 / std.f32.sqrt(squares / d.to_f32() + eps)
+        let hat: Vec<f32> = []
+        let scaled: Vec<f32> = []
+        let sum_scaled: f32 = 0.0
+        let sum_scaled_hat: f32 = 0.0
+        for i in 0..d {
+            let h = (x[r * d + i] - mean) * inv
+            let s = g[r * d + i] * w[i]
+            hat.push(h)
+            scaled.push(s)
+            sum_scaled = sum_scaled + s
+            sum_scaled_hat = sum_scaled_hat + s * h
+            dw[i] = dw[i] + g[r * d + i] * h
+            db[i] = db[i] + g[r * d + i]
+        }
+        for i in 0..d {
+            dx[r * d + i] = inv / d.to_f32() * (d.to_f32() * scaled[i] - sum_scaled - hat[i] * sum_scaled_hat)
+        }
+    }
+    (dx, dw, db)
+}
+
+priv fn embedding_grad(g: [f32], ids: Vec<u32>, w_shape: Vec<u64>) -> Vec<f32> {
+    let dw: Vec<f32> = Vec.filled(product(w_shape), 0.0)
+    if w_shape.len() != 2 || g.is_empty() { return dw }
+    let d = w_shape[1]
+    for i in 0..ids.len() {
+        let start = ids[i].to_u64() * d
+        for j in 0..d { dw[start + j] = dw[start + j] + g[i * d + j] }
+    }
+    dw
+}
+
+priv fn rope_grad(g: [f32], cos: [f32], sin: [f32]) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(g.len(), 0.0)
+    let head_dim = cos.len()
+    if head_dim == 0 || g.is_empty() { return out }
+    let half = head_dim / 2
+    for head in 0..g.len() / head_dim {
+        for i in 0..half {
+            let (at, pair) = (head * head_dim + i, head * head_dim + i + half)
+            out[at] = g[at] * cos[i] - (-g[pair]) * sin[i]
+            out[pair] = g[pair] * cos[i + half] - g[at] * sin[i + half]
+        }
     }
     out
 }
