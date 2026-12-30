@@ -1,36 +1,168 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="branding/logo/lockup-dark.svg">
-    <img src="branding/logo/lockup-light.svg" alt="bloodtorch" height="64">
-  </picture>
-</h1>
+<p align="center">
+  <a href="https://abdelstark.github.io/bloodtorch/">
+    <img src="branding/social/card.png" alt="bloodtorch. Open weights, held to the light. Pre-alpha." width="840">
+  </a>
+</p>
 
-A tensor and neural-network inference library written in Blood, with an API that follows PyTorch.
+<h1 align="center">bloodtorch</h1>
+
+<p align="center">
+  <strong>Tensors, autograd and language-model inference in pure Blood, with an API you already know from PyTorch.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/AbdelStark/bloodtorch/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/AbdelStark/bloodtorch/ci.yml?branch=main&label=CI&style=for-the-badge&labelColor=090909" alt="CI status of main"></a>
+  <a href="#status"><img src="https://img.shields.io/badge/status-pre--alpha-C20F25?style=for-the-badge&labelColor=090909" alt="Status: pre-alpha"></a>
+  <a href="https://github.com/anomalyco/blood/releases"><img src="https://img.shields.io/badge/Blood-0.0.28-8A6100?style=for-the-badge&labelColor=090909" alt="Blood 0.0.28"></a>
+  <a href="spec/"><img src="https://img.shields.io/badge/Lean-4.37.0-8A6100?style=for-the-badge&labelColor=090909" alt="Lean 4.37.0"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT_or_Apache--2.0-8A6100?style=for-the-badge&labelColor=090909" alt="License: MIT or Apache-2.0"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> &middot;
+  <a href="#the-api"><strong>Example</strong></a> &middot;
+  <a href="#checkpoints"><strong>Checkpoints</strong></a> &middot;
+  <a href="#status"><strong>Status</strong></a> &middot;
+  <a href="SPEC.md"><strong>Spec</strong></a> &middot;
+  <a href="https://abdelstark.github.io/bloodtorch/"><strong>Website</strong></a> &middot;
+  <a href="CONTRIBUTING.md"><strong>Contributing</strong></a>
+</p>
+
+An open model is a file of numbers and a modest amount of arithmetic. bloodtorch writes that arithmetic so that you can read all of it: no C++ underneath, no Python on top, no unsafe code in the library. PyTorch is the reference it is tested against, and a Lean 4 model settles what the indices should do.
+
+> [!IMPORTANT]
+> bloodtorch is pre-alpha. **It cannot turn a prompt into text yet**, because the tokenizer and the command line are not built. There is no release, and no interface is stable. [Limits](#limits) has the rest.
+
+## Quick start
+
+You need [Blood](https://github.com/anomalyco/blood) and a C compiler (Clang 16 or later on Linux), on Linux or an Apple Silicon Mac.
+
+```sh
+git clone https://github.com/AbdelStark/bloodtorch && cd bloodtorch
+blood toolchain install 0.0.28
+blood run --release bt.bench.parity.main -- llm --case tiny
+```
+
+```text
+llm: 12 passed, 0 failed, 0 pending
+```
+
+That loads small Llama and Qwen2 models (two layers, random weights, made with PyTorch), runs them, and compares the results with what PyTorch computed. `ops` and `grads` in place of `llm --case tiny` do the same for single operations and for gradients.
+
+## The API
+
+```blood
+namespace hello
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        provide { bt.Device.CpuHost, bt.Autograd.Record } {
+            let x = bt.requires_grad(bt.tensor([1.0, 2.0, 3.0], [3])?)
+            let loss = bt.sum(bt.mul(x, x)?, .None, false)?   // loss = (x * x).sum()
+            let grads = bt.backward(loss)?                    // loss.backward()
+            let dx = grads.wrt(x) ?? fail std.NotFound {}     // x.grad
+            std.sys.Stdio.write_out("${bt.to_vec(dx)}\n")?
+        }
+        0
+    } catch { _ => 1 }
+}
+```
+
+```text
+[2.0, 4.0, 6.0]
+```
+
+Two things differ from PyTorch on purpose. A wrong shape is a value that you handle with `?`, not an exception. And gradients are recorded only where you `provide` recording, so inference code cannot build a graph by accident. [From PyTorch](site/docs/from-pytorch.md) maps the names you know.
+
+There is no release to depend on yet. To run the example, make a `hello/` directory with that file as `main.blood`, add `"hello"` to the members in `workspace.blood`, and give it this `package.blood`:
+
+```blood
+Package {
+    name: "hello"
+    entry: "hello.main"
+    deps: [Dep { name: "bloodtorch" }]
+    caps: [.Stdio]
+}
+```
+
+Then `blood run hello`.
+
+## Checkpoints
+
+Version 0.1 targets two unmodified checkpoints from Hugging Face:
+
+| Model | Architecture |
+|---|---|
+| SmolLM2-135M-Instruct | Llama |
+| Qwen2.5-0.5B-Instruct | Qwen2 |
+
+The headers of both are pinned in [fixtures](fixtures) and checked by the tests. [Loading](docs/guides/loading.md) shows how to load a safetensors checkpoint, in one file or in shards, and [Generation](docs/guides/generation.md) how to get token ids out of it.
 
 ## Status
 
-[Website and documentation](https://abdelstark.github.io/bloodtorch/)
+| Works | Not built yet |
+|---|---|
+| Tensors, views, broadcasting, `f32`, `f16` and `bf16` storage | Tokenizer and chat templates |
+| Matrix product, attention, norms, activations, rotary positions | The `bloodtorch` command |
+| Backward pass, checked against PyTorch gradients | Text from a prompt |
+| Loading and validation of safetensors checkpoints | Playground in the browser |
+| Llama and Qwen2 forward pass, with a KV cache | Published benchmarks |
+| Greedy and top-p sampling over token ids | A release |
 
-Pre-alpha and under construction. Version 0.1 is meant to load an unmodified Llama- or Qwen2-family checkpoint from Hugging Face and generate text from a prompt, on a native CPU and in a browser. It cannot generate text yet. [docs/roadmap/IMPLEMENTATION.md](docs/roadmap/IMPLEMENTATION.md) lists every unit of work, and [CHANGELOG.md](CHANGELOG.md) what exists.
+[docs/roadmap/IMPLEMENTATION.md](docs/roadmap/IMPLEMENTATION.md) lists every unit of work, and the [issues](https://github.com/AbdelStark/bloodtorch/issues) are newer than this table.
 
-## Build and test
+## Limits
 
-The workspace pins Blood 0.0.28.
+- One thread, on the CPU. No speed is claimed until it is measured.
+- No optimizer, no data loader, no GPU. Training at scale is not a goal of 0.1.
+- The parity cases that do not pass yet are listed in [fixtures/pending.json](fixtures/pending.json), not hidden.
 
-```sh
-blood toolchain install 0.0.28
-blood check
-blood test
+## How it is checked
+
+```mermaid
+flowchart LR
+    P[PyTorch goldens] --> C{within tolerance?}
+    L[Lean model] --> C
+    B[Blood kernels] --> C
+    B --> W[same kernels in WebAssembly] --> C
 ```
 
-[docs/development.md](docs/development.md) has the full setup.
+A kernel may not edit its own judge: the goldens, the Lean model and the reference kernels change in separate pull requests, and a gate refuses anything else.
 
-## Documents
+The [theorems](spec/README.md#what-is-proved) say that views and broadcasts stay inside their buffer, that broadcasting is associative and commutative, and that a position in causal attention depends only on itself and what came before. **They are about the Lean model, not about the Blood code**, and nothing in them bounds floating-point error.
 
-- [SPEC.md](SPEC.md): the specification and its design decisions
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to build, test and propose a change
-- [SECURITY.md](SECURITY.md): how to report a vulnerability
+## Repository layout
+
+| Directory | Contents |
+|---|---|
+| `lib/` | The library `bloodtorch`, namespace `bt`: no host access, no foreign functions |
+| `host/` | Files, network, clock and randomness |
+| `wasm/` | WebAssembly build and its interface |
+| `cli/` | The future `bloodtorch` command |
+| `bench/` | Benchmarks and the parity runner |
+| `spec/` | Lean 4 model and proofs |
+| `fixtures/` | Goldens, tolerances and pinned checkpoint headers |
+| `tools/` | Python scripts that make fixtures, and the CI gates |
+| `docs/` | Guides, specification, RFCs and roadmap |
+| `site/` | Website |
+
+## Development
+
+```sh
+blood check && blood lint && blood test --release
+python3 tools/ci/policy.py
+```
+
+[docs/development.md](docs/development.md) has the full setup, [CONTRIBUTING.md](CONTRIBUTING.md) the rules for changing a kernel, and [AGENTS.md](AGENTS.md) the short version for coding agents. [CHANGELOG.md](CHANGELOG.md) says what changed. Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
+
+## Citation
+
+To cite bloodtorch, use the "Cite this repository" button on GitHub, or [CITATION.cff](CITATION.cff). There is no release yet, so name the commit that you used.
 
 ## License
 
 [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+
+## The other four
+
+bloodtorch is one of five experiments in the same language, each with a Lean model beside the code: [sanguine](https://github.com/AbdelStark/sanguine) (post-quantum cryptography), [bloodline](https://github.com/AbdelStark/bloodline) (simulation testing for distributed protocols), [hemoterm](https://github.com/AbdelStark/hemoterm) (a terminal coding agent), [hematome](https://github.com/AbdelStark/hematome) (a WebAssembly sandbox). Their [shared site](https://abdelstark.github.io/blood-arc/) shows them side by side.
