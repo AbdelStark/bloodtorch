@@ -36,7 +36,11 @@ function buildEnv() {
   const homebrewClang = "/opt/homebrew/opt/llvm/bin/clang";
   const homebrewLd = "/opt/homebrew/bin/wasm-ld";
   if (!env.BLOOD_CC && fs.existsSync(homebrewClang)) env.BLOOD_CC = homebrewClang;
-  if (!env.BLOOD_WASM_LD && fs.existsSync(homebrewLd)) env.BLOOD_WASM_LD = homebrewLd;
+  if (!env.BLOOD_WASM_LD_REAL && env.BLOOD_WASM_LD && !env.BLOOD_WASM_LD.endsWith(`${path.sep}wasm-ld`) && fs.existsSync(env.BLOOD_WASM_LD)) {
+    env.BLOOD_WASM_LD_REAL = env.BLOOD_WASM_LD;
+  }
+  if (!env.BLOOD_WASM_LD_REAL && fs.existsSync(homebrewLd)) env.BLOOD_WASM_LD_REAL = homebrewLd;
+  env.BLOOD_WASM_LD = path.join(WASM_DIR, "wasm-ld");
   const extras = [];
   if (env.BLOOD_CC) extras.push(path.dirname(env.BLOOD_CC));
   extras.push(path.join(os.homedir(), ".blood", "bin"));
@@ -335,7 +339,13 @@ function main() {
   checkAbi(bytes, expected);
   checkExtraImport(expected);
 
-  const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {});
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+    env: {
+      bt_host_file_size: () => -1n,
+      bt_host_file_read: () => -1,
+      bt_host_now_ms: () => 0,
+    },
+  });
   if (instance.exports.__wasm_call_ctors) instance.exports.__wasm_call_ctors();
 
   const cases = loadOpsCases();

@@ -1,0 +1,107 @@
+namespace bt.wasm
+
+priv struct LastError {
+    code: str
+    message: str
+}
+
+@derive(Copy) priv struct ProbeBox {
+    n: u64
+}
+
+@derive(std.Json) priv struct ErrorJson {
+    code: str
+    message: str
+}
+
+priv fn record_error(code: str, message: str) -> () {
+    let handle = errors_handle()
+    if handle == 0 { return }
+    let taken = std.hot.try_box_take<LastError>(handle)
+    if taken is .Some(prev) {
+        let next = LastError { code: code.clone(), message: message.clone() }
+        let leftover = std.hot.try_box_put(handle, move next)
+        if leftover is .Some(lost) {
+            let LastError { code: _, message: _ } = lost
+        }
+        let LastError { code: _, message: _ } = prev
+    }
+}
+
+priv fn last_error_json() -> str {
+    let handle = errors_handle()
+    if handle == 0 { return std.json.encode(ErrorJson { code: "", message: "" }) }
+    let got = std.hot.try_with_box(handle) { err: LastError =>
+        std.json.encode(ErrorJson { code: err.code.clone(), message: err.message.clone() })
+    }
+    got ?? std.json.encode(ErrorJson { code: "", message: "" })
+}
+
+priv fn errors_handle() -> u64 {
+    let found = find_errors()
+    if found != 0 { return found }
+    match std.hot.try_box_new(LastError { code: "", message: "" }) {
+        .Ok(handle) => handle
+        .Err(lost) => {
+            let LastError { code: _, message: _ } = lost
+            0
+        }
+    }
+}
+
+priv fn find_errors() -> u64 {
+    let probe = match std.hot.try_box_new(ProbeBox { n: 0 }) {
+        .Ok(handle) => handle
+        .Err(lost) => {
+            let ProbeBox { n: _ } = lost
+            return 0
+        }
+    }
+    let found = scan_errors(probe)
+    let _ = std.hot.try_box_drop<ProbeBox>(probe)
+    found
+}
+
+priv fn scan_errors(probe: u64) -> u64 {
+    let hi = probe >> 32
+    for gen in 1..257 {
+        for slot in 0..257 {
+            let handle = (hi << 32) | (gen << 16) | slot
+            if error_live(handle) { return handle }
+        }
+    }
+    0
+}
+
+priv fn error_live(handle: u64) -> bool {
+    let got = std.hot.try_with_box(handle) { err: LastError => err.code.len() }
+    got is .Some(_)
+}
+
+priv fn record_load(e: bt.hub.LoadError) -> () {
+    record_error(e.code(), e.message())
+}
+
+priv fn record_tensor(e: bt.TensorError) -> () {
+    record_error(e.code(), e.message())
+}
+
+priv fn record_generate(e: bt.models.GenerateError) -> () {
+    record_error(e.code(), e.message())
+}
+
+priv fn record_model(e: bt.models.llama.ModelError) -> () {
+    record_error(e.code(), e.message())
+}
+
+priv fn record_cache(e: bt.CacheError) -> () {
+    record_error(e.code(), e.message())
+}
+
+priv fn record_tokenize(e: bt.hub.TokenizeError) -> () {
+    record_error(e.code(), e.message())
+}
+
+priv fn record_text(code: str, message: str) -> () {
+    record_error(code, message)
+}

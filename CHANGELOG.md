@@ -52,6 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Checkpoint hidden states, logits, and greedy ids compared by `bloodtorch-parity llm`.
 - `model` CI gate: SmolLM2 checkpoint parity on every pull request, and Qwen2.5 on `main` and nightly.
 - `bloodtorch run` loads a local checkpoint, encodes a prompt, and streams generated text.
+- WebAssembly model ABI of RFC-0015: load through host imports, pull generated text, and read `timings.v1`.
 
 ### Numerics
 

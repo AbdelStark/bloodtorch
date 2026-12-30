@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodtorch.timings.v1",
+  "description": "Prefill, decode, and per-span timings from the wasm module. Readers ignore unknown fields. See RFC-0015.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema", "prefill", "decode", "layers"],
+  "properties": {
+    "schema": { "const": "bloodtorch.timings.v1" },
+    "prefill": { "$ref": "#/$defs/phase" },
+    "decode": { "$ref": "#/$defs/phase" },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["name", "calls", "ms"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "calls": { "type": "integer", "minimum": 0 },
+          "ms": { "type": "number", "minimum": 0 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "phase": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["tokens", "ms"],
+      "properties": {
+        "tokens": { "type": "integer", "minimum": 0 },
+        "ms": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}

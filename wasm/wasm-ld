@@ -1,0 +1,10 @@
+#!/bin/sh
+real=${BLOOD_WASM_LD_REAL:-}
+if [ -z "$real" ]; then
+  if [ -x /opt/homebrew/bin/wasm-ld ]; then
+    real=/opt/homebrew/bin/wasm-ld
+  else
+    real=$(command -v wasm-ld)
+  fi
+fi
+exec "$real" --allow-undefined "$@"

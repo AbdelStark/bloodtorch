@@ -132,6 +132,12 @@ VALID = {
             for i in range(400)
         ],
     },
+    "timings": {
+        "schema": "bloodtorch.timings.v1",
+        "prefill": {"tokens": 32, "ms": 0.0},
+        "decode": {"tokens": 16, "ms": 0.0},
+        "layers": [{"name": "layers.0.self_attn", "calls": 48, "ms": 0.0}],
+    },
 }
 
 

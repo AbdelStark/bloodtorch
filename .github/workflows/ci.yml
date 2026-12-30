@@ -142,9 +142,11 @@ jobs:
           mkdir -p runs
           node wasm/test/parity.mjs | tee runs/wasm.txt
           grep '^fingerprint ' runs/wasm.txt > runs/fingerprint.txt
+          node wasm/test/abi.mjs
         env:
           BLOOD_CC: clang
-          BLOOD_WASM_LD: wasm-ld
+          BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld
+          BLOOD_WASM_LD_REAL: wasm-ld
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

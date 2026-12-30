@@ -1,0 +1,33 @@
+namespace bt.wasm
+
+/// Synchronous file access and clock supplied by the browser worker.
+pub extern service HostIo {
+    fn file_size(file: [u8]) -> i64 = "bt_host_file_size"
+    fn file_read(file: [u8], at: u64, mut dst: [u8]) -> i32 = "bt_host_file_read"
+    fn now_ms() -> f64 = "bt_host_now_ms"
+}
+
+/// `HubIO` over the browser host imports. Names are bare repository files.
+pub layer HubBrowser: bt.HubIO needs { HostIo } {
+    fn size(file: str) -> u64 fails { bt.hub.LoadError } {
+        if !bare_name(file) { fail .UnsafePath { path: file.clone() } }
+        let n = HostIo.file_size(std.bytes.of_str(file).view_of())
+        if n < 0 { fail .NotFound { file: file.clone() } }
+        n.to_u64()
+    }
+
+    fn read_at(file: str, at: u64, mut into: [u8]) -> () fails { bt.hub.LoadError } {
+        if !bare_name(file) { fail .UnsafePath { path: file.clone() } }
+        let want = into.len()
+        if want == 0 { return }
+        let got = HostIo.file_read(std.bytes.of_str(file).view_of(), at, mut into)
+        if got < 0 { fail .Io { file: file.clone(), detail: "host read failed" } }
+        if got.to_u64() != want { fail .ShortRead { file: file.clone(), at, want } }
+    }
+}
+
+priv fn bare_name(file: str) -> bool {
+    if file.is_empty() || file == "." || file == ".." { return false }
+    if file.contains("/") || file.contains("\\") { return false }
+    true
+}
