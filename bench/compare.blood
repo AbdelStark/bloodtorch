@@ -14,17 +14,34 @@ pub fn refusal(base: Snapshot, head: Snapshot) -> Option<str> {
 
 /// A change counts when the medians differ by more than 10 percent of the better one and the
 /// interquartile ranges do not overlap.
-pub fn verdict(base: BenchResult, head: BenchResult) -> Verdict requires base.unit == head.unit {
+pub fn verdict(base: BenchResult, head: BenchResult) -> Verdict requires unit_of(base) == unit_of(head) {
     if worse(base, head) { return .Regression }
     if worse(head, base) { return .Improvement }
     .Unchanged
 }
 
+pub fn unit_of(result: BenchResult) -> str {
+    if result.unit is .Some(unit) { return unit.clone() }
+    ""
+}
+
+pub fn median_of(result: BenchResult) -> f64 {
+    result.median ?? 0.0
+}
+
+priv fn q1_of(result: BenchResult) -> f64 {
+    result.q1 ?? 0.0
+}
+
+priv fn q3_of(result: BenchResult) -> f64 {
+    result.q3 ?? 0.0
+}
+
 // Whether `b` is worse than `a`. A rate is better when it is larger, a duration or a size when smaller.
 priv fn worse(a: BenchResult, b: BenchResult) -> bool {
-    if a.unit.ends_with("/s") {
-        a.median > 1.1 * b.median && b.q3 < a.q1
+    if unit_of(a).ends_with("/s") {
+        median_of(a) > 1.1 * median_of(b) && q3_of(b) < q1_of(a)
     } else {
-        b.median > 1.1 * a.median && b.q1 > a.q3
+        median_of(b) > 1.1 * median_of(a) && q1_of(b) > q3_of(a)
     }
 }

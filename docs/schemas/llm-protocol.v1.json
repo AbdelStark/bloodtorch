@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodtorch.llm-protocol.v1",
+  "description": "Fixed token-id lists and decode goldens for RFC-0016 protocol v0.1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "model", "max_seq", "prefill", "decode"],
+  "properties": {
+    "schema": { "const": "bloodtorch.llm-protocol.v1" },
+    "model": { "const": "smollm2-135m-instruct" },
+    "max_seq": { "const": 1024 },
+    "prefill": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["length", "input_ids"],
+        "properties": {
+          "length": { "enum": [32, 128, 512] },
+          "input_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "decode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompt_tokens", "new_tokens", "input_ids", "output_ids"],
+      "properties": {
+        "prompt_tokens": { "const": 128 },
+        "new_tokens": { "const": 64 },
+        "input_ids": {
+          "type": "array",
+          "minItems": 128,
+          "maxItems": 128,
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "output_ids": {
+          "type": "array",
+          "minItems": 64,
+          "maxItems": 64,
+          "items": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

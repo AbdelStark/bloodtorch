@@ -247,6 +247,13 @@
       "command": "uv run --directory tools python generate.py llm"
     },
     {
+      "path": "llm/protocol.json",
+      "bytes": 12766,
+      "sha256": "3edcfc81cf2b2a09e03a29eec17c9b54237fb3088ad816d0d0ccddea3e0cf465",
+      "producer": "transformers 5.27.1",
+      "command": "uv run --directory tools python generate.py llm"
+    },
+    {
       "path": "llm/smollm2-135m-instruct.safetensors",
       "bytes": 11952816,
       "sha256": "cd3e06566fbc1d6adb19420b983352dcddc2f16279f99af2bef64cdf4dbaa075",

@@ -1,0 +1,343 @@
+namespace bt.bench
+
+priv const MODEL_DIR: str = ".cache/models/smollm2-135m-instruct"
+priv const PROTOCOL_PATH: str = "fixtures/llm/protocol.json"
+priv const MODELS_PATH: str = "fixtures/models.json"
+priv const SMOL_REPO: str = "HuggingFaceTB/SmolLM2-135M-Instruct"
+priv const PREFILL_WARMUP: u64 = 1
+priv const PREFILL_ITERATIONS: u64 = 5
+priv const DECODE_WARMUP: u64 = 1
+priv const DECODE_ITERATIONS: u64 = 5
+priv const PREFILL_MIN_NS: u64 = 1_000_000
+
+@derive(Copy, Show, Eq) pub enum BenchFail { Refused }
+
+@derive(std.Json) priv struct PrefillPrompt { length: u64, input_ids: Vec<u32> }
+@derive(std.Json) priv struct DecodePrompt {
+    prompt_tokens: u64
+    new_tokens: u64
+    input_ids: Vec<u32>
+    output_ids: Vec<u32>
+}
+@derive(std.Json) priv struct Protocol {
+    schema: str
+    model: str
+    max_seq: u64
+    prefill: Vec<PrefillPrompt>
+    decode: DecodePrompt
+}
+@derive(std.Json) priv struct PinnedFile { path: str, bytes: u64, sha256: str }
+@derive(std.Json) priv struct PinnedModel { repo: str, revision: str, license: str, files: Vec<PinnedFile> }
+@derive(std.Json) priv struct PinnedModels { schema: str, models: Vec<PinnedModel> }
+
+pub struct ModelRun {
+    pub results: Vec<BenchResult>
+    pub model: ModelInfo
+}
+
+pub fn needs_model(only: Option<str>) -> bool {
+    if only is .Some(name) { return name == "prefill" || name == "decode" || name == "memory" }
+    true
+}
+
+pub fn bench_model(only: Option<str>) -> ModelRun
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, bt.Device, bt.Probe, bt.Rng }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, BenchFail }
+{
+    let protocol = load_protocol()?
+    let info = load_model_info()?
+    if !std.sys.Fs.exists("$MODEL_DIR/config.json")? {
+        refuse("the pinned SmolLM2 checkpoint is missing; run python3 tools/fetch_models.py")?
+    }
+    let model = load_llama()?
+    let results: Vec<BenchResult> = []
+    let want_prefill = (only ?? "prefill") == "prefill"
+    let want_decode = (only ?? "decode") == "decode"
+    let want_memory = (only ?? "memory") == "memory"
+    if want_memory { results.push(peak_result("load")) }
+    if want_prefill {
+        for prompt in protocol.prefill {
+            results.push(bench_prefill(model, prompt, protocol.max_seq)?)
+        }
+    }
+    if want_decode || want_memory {
+        let decoded = bench_decode(model, protocol.decode, protocol.max_seq)?
+        if want_decode { results.append_move(decoded) }
+    }
+    if want_memory {
+        results.push(peak_result("decode"))
+        results.push(kv_result(model, protocol.max_seq))
+    }
+    ModelRun { results, model: info }
+}
+
+priv fn refuse(message: str) -> () needs { std.sys.Stdio } fails { BenchFail } {
+    std.sys.Stdio.eprintln(message)
+    fail .Refused
+}
+
+priv fn load_protocol() -> Protocol
+    needs { std.sys.Env, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad }
+{
+    let path = std.sys.Env.var_non_empty("BLOODTORCH_BENCH_PROTOCOL") ?? PROTOCOL_PATH
+    let protocol = std.json.decode<Protocol>(std.sys.Fs.read_text(path)?)?
+    if protocol.schema != "bloodtorch.llm-protocol.v1" { fail std.Malformed { at: 0 } }
+    if protocol.model != "smollm2-135m-instruct" { fail std.Malformed { at: 0 } }
+    if protocol.max_seq != 1024 { fail std.Malformed { at: 0 } }
+    if protocol.prefill.len() != 3 { fail std.Malformed { at: 0 } }
+    for prompt in protocol.prefill {
+        if prompt.input_ids.len() != prompt.length { fail std.Malformed { at: 0 } }
+    }
+    if protocol.decode.input_ids.len() != protocol.decode.prompt_tokens { fail std.Malformed { at: 0 } }
+    if protocol.decode.output_ids.len() != protocol.decode.new_tokens { fail std.Malformed { at: 0 } }
+    protocol
+}
+
+priv fn load_model_info() -> ModelInfo
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, BenchFail }
+{
+    let pinned = std.json.decode<PinnedModels>(std.sys.Fs.read_text(MODELS_PATH)?)?
+    for model in pinned.models {
+        if model.repo == SMOL_REPO {
+            return ModelInfo { repo: model.repo.clone(), revision: model.revision.clone(), dtype: "bf16" }
+        }
+    }
+    refuse("fixtures/models.json does not pin HuggingFaceTB/SmolLM2-135M-Instruct")?
+    fail .Refused
+}
+
+priv fn load_llama() -> bt.models.llama.Llama
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { BenchFail }
+{
+    provide { bt.host.HubDir(bt.host.ModelRoot.at(MODEL_DIR)) } {
+        try { bt.models.llama.Llama.load()? } catch {
+            bt.hub.LoadError.NotFound { .. } | bt.hub.LoadError.Io { .. } | bt.hub.LoadError.ShortRead { .. }
+            | bt.hub.LoadError.HeaderTooLarge { .. } | bt.hub.LoadError.BadHeader { .. }
+            | bt.hub.LoadError.BadOffsets { .. } | bt.hub.LoadError.UnsupportedDType { .. }
+            | bt.hub.LoadError.DuplicateTensor { .. } | bt.hub.LoadError.MissingTensor { .. }
+            | bt.hub.LoadError.UnexpectedTensor { .. } | bt.hub.LoadError.BadIndex { .. }
+            | bt.hub.LoadError.UnsafePath { .. } | bt.hub.LoadError.ShapeMismatch { .. }
+            | bt.hub.LoadError.BadConfig { .. } | bt.hub.LoadError.UnsupportedConfig { .. }
+            | bt.hub.LoadError.BadTokenizer { .. } | bt.hub.LoadError.UnsupportedTokenizer { .. } => {
+                std.sys.Stdio.eprintln("the pinned SmolLM2 checkpoint could not be loaded")
+                fail .Refused
+            }
+            bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+            | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.SizeOverflow { .. } => {
+                std.sys.Stdio.eprintln("a checkpoint weight does not match the model")
+                fail .Refused
+            }
+        }
+    }
+}
+
+priv fn bench_prefill(model: bt.models.llama.Llama, prompt: PrefillPrompt, max_seq: u64) -> BenchResult
+    needs { std.sys.Clock, std.sys.Stdio, bt.Device, bt.Probe }
+    fails { BenchFail }
+{
+    for _i in 0..PREFILL_WARMUP { prefill_once(model, prompt.input_ids.view_of(), max_seq)? }
+    let batch: u64 = 1
+    let nanoseconds: Vec<u64> = []
+    while nanoseconds.len() < PREFILL_ITERATIONS {
+        let start = std.sys.Clock.now()
+        for _i in 0..batch { prefill_once(model, prompt.input_ids.view_of(), max_seq)? }
+        let elapsed = std.sys.Clock.now() - start
+        if elapsed < PREFILL_MIN_NS {
+            batch = batch * 2
+            nanoseconds.clear()
+        } else {
+            nanoseconds.push(elapsed)
+        }
+    }
+    let rates: Vec<f64> = []
+    for ns in nanoseconds {
+        if ns == 0 { refuse("a prefill sample took no measurable time")? }
+        rates.push((prompt.length * batch).to_f64() * 1.0e9 / ns.to_f64())
+    }
+    result(
+        "prefill",
+        Params { prompt_tokens: .Some(prompt.length) },
+        "tokens/s",
+        PREFILL_WARMUP,
+        batch,
+        move rates,
+    )
+}
+
+priv fn prefill_once(model: bt.models.llama.Llama, ids: [u32], max_seq: u64) -> ()
+    needs { std.sys.Stdio, bt.Device, bt.Probe }
+    fails { BenchFail }
+{
+    let session = open_session(model, ids, 1, max_seq)?
+    session.close()
+}
+
+priv fn bench_decode(model: bt.models.llama.Llama, prompt: DecodePrompt, max_seq: u64) -> Vec<BenchResult>
+    needs { std.sys.Clock, std.sys.Stdio, bt.Device, bt.Probe, bt.Rng }
+    fails { BenchFail }
+{
+    for _i in 0..DECODE_WARMUP {
+        check_golden(decode_ids(model, prompt.input_ids.view_of(), prompt.new_tokens, max_seq)?, prompt.output_ids)?
+    }
+    let times: Vec<f64> = []
+    for _i in 0..DECODE_ITERATIONS {
+        let run = decode_timed(model, prompt.input_ids.view_of(), prompt.new_tokens, max_seq)?
+        check_golden(run.ids, prompt.output_ids)?
+        for t in run.times { times.push(t) }
+    }
+    let samples = times.len()
+    let ranked = times.clone()
+    ranked.sort_by({ a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } })
+    let measured = result(
+        "decode",
+        Params { prompt_tokens: .Some(prompt.prompt_tokens), new_tokens: .Some(prompt.new_tokens) },
+        "ms/token",
+        DECODE_WARMUP,
+        1,
+        move times,
+    )
+    measured.iterations = .Some(DECODE_ITERATIONS)
+    measured.samples = .Some(samples)
+    measured.p95 = .Some(percentile(ranked, 0.95))
+    [measured]
+}
+
+priv struct DecodeRun { ids: Vec<u32>, times: Vec<f64> }
+
+priv fn decode_ids(model: bt.models.llama.Llama, ids: [u32], new_tokens: u64, max_seq: u64) -> Vec<u32>
+    needs { std.sys.Clock, std.sys.Stdio, bt.Device, bt.Probe, bt.Rng }
+    fails { BenchFail }
+{
+    let run = decode_run(model, ids, new_tokens, max_seq, false)?
+    run.ids
+}
+
+priv fn decode_timed(model: bt.models.llama.Llama, ids: [u32], new_tokens: u64, max_seq: u64) -> DecodeRun
+    needs { std.sys.Clock, std.sys.Stdio, bt.Device, bt.Probe, bt.Rng }
+    fails { BenchFail }
+{
+    decode_run(model, ids, new_tokens, max_seq, true)?
+}
+
+priv fn decode_run(
+    model: bt.models.llama.Llama,
+    ids: [u32],
+    new_tokens: u64,
+    max_seq: u64,
+    timed: bool,
+) -> DecodeRun
+    needs { std.sys.Clock, std.sys.Stdio, bt.Device, bt.Probe, bt.Rng }
+    fails { BenchFail }
+{
+    let session = open_session(model, ids, new_tokens, max_seq)?
+    defer session.close()
+    let out: Vec<u32> = []
+    let times: Vec<f64> = []
+    let first = true
+    try {
+        loop {
+            let start = std.sys.Clock.now()
+            match session.next(model)? {
+                .Token(id) => {
+                    let elapsed = std.sys.Clock.now() - start
+                    out.push(id)
+                    if first {
+                        first = false
+                    } else if timed {
+                        if elapsed == 0 { refuse("a decode step took no measurable time")? }
+                        times.push(elapsed.to_f64() / 1.0e6)
+                    }
+                }
+                .Done(_) => break
+            }
+        }
+        ()
+    } catch {
+        bt.models.llama.ModelError.TokenOutOfRange { .. }
+        | bt.models.llama.ModelError.PositionOutOfRange { .. }
+        | bt.models.llama.ModelError.CacheMismatch
+        | bt.models.llama.ModelError.NonFiniteLogits { .. } => {
+            std.sys.Stdio.eprintln("the model rejected the tokens")
+            fail .Refused
+        }
+        bt.CacheError.Full { .. } | bt.CacheError.TooLarge => {
+            std.sys.Stdio.eprintln("the cache rejected the prompt")
+            fail .Refused
+        }
+        BenchFail.Refused => fail .Refused
+    }
+    DecodeRun { ids: out, times }
+}
+
+priv fn open_session(
+    model: bt.models.llama.Llama,
+    ids: [u32],
+    new_tokens: u64,
+    max_seq: u64,
+) -> bt.models.Session
+    needs { std.sys.Stdio, bt.Device, bt.Probe }
+    fails { BenchFail }
+{
+    try {
+        bt.models.Session.open(model, ids, bt.models.GenerateOptions {
+            max_new_tokens: new_tokens,
+            sampling: .Greedy
+        }, max_seq)?
+    } catch {
+        bt.models.GenerateError.EmptyPrompt | bt.models.GenerateError.ContextOverflow { .. }
+        | bt.models.GenerateError.BadSampling { .. } => {
+            std.sys.Stdio.eprintln("the session rejected the prompt")
+            fail .Refused
+        }
+        bt.models.llama.ModelError.TokenOutOfRange { .. }
+        | bt.models.llama.ModelError.PositionOutOfRange { .. }
+        | bt.models.llama.ModelError.CacheMismatch
+        | bt.models.llama.ModelError.NonFiniteLogits { .. } => {
+            std.sys.Stdio.eprintln("the model rejected the tokens")
+            fail .Refused
+        }
+        bt.CacheError.Full { .. } | bt.CacheError.TooLarge => {
+            std.sys.Stdio.eprintln("the cache rejected the prompt")
+            fail .Refused
+        }
+    }
+}
+
+pub fn same_ids(got: [u32], want: [u32]) -> bool {
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        if got[i] != want[i] { return false }
+    }
+    true
+}
+
+priv fn check_golden(got: [u32], want: [u32]) -> () needs { std.sys.Stdio } fails { BenchFail } {
+    if !same_ids(got, want) { refuse("decode ids differ from the golden")? }
+}
+
+priv fn peak_result(stage: str) -> BenchResult {
+    memory_from_peak(std.perf.peak_rss_bytes(), stage)
+}
+
+priv fn kv_result(model: bt.models.llama.Llama, max_seq: u64) -> BenchResult {
+    let params = Params { stage: .Some("kv") }
+    if bt.KvCache.bytes(model.kv_shape(max_seq)) is .Some(bytes) {
+        if bytes == 0 { return skipped("memory", move params, "KV-cache bytes are unavailable") }
+        return constant("memory", move params, "bytes", bytes.to_f64())
+    }
+    skipped("memory", move params, "KV-cache bytes are unavailable")
+}
+
+pub fn memory_from_peak(peak: Option<u64>, stage: str) -> BenchResult {
+    let params = Params { stage: .Some(stage.clone()) }
+    if peak is .Some(bytes) {
+        if bytes == 0 { return skipped("memory", move params, "peak resident memory is unavailable") }
+        return constant("memory", move params, "bytes", bytes.to_f64())
+    }
+    skipped("memory", move params, "peak resident memory is unavailable")
+}

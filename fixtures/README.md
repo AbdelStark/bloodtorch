@@ -39,4 +39,6 @@ Regenerate with `uv run --directory tools python generate.py tokenizer`. Check w
 
 Regenerate with `uv run --directory tools python generate.py llm`. Check with the same command and `--check`.
 
+[`llm/protocol.json`](llm/protocol.json) holds the RFC-0016 prompt lengths 32, 128, and 512, taken as prefixes of the SmolLM2 context prompt, and the 64 greedy ids of the 128-token decode prompt.
+
 Validate the tree with `uv run --directory tools python fixtures.py`.

@@ -2,8 +2,10 @@ namespace bt.bench
 
 priv fn measured(unit: str, q1: f64, median: f64, q3: f64) -> BenchResult {
     BenchResult {
-        name: "matmul", params: Params { input_rows: .Some(1), weight_dtype: .Some("f32") }, unit: unit.clone(),
-        iterations: 100, warmup: 20, batch: 1, samples: 100, median, q1, q3, min: q1, max: q3,
+        name: "matmul", params: Params { input_rows: .Some(1), weight_dtype: .Some("f32") },
+        skipped: .None, unit: .Some(unit.clone()),
+        iterations: .Some(100), warmup: .Some(20), batch: .Some(1), samples: .Some(100),
+        median: .Some(median), q1: .Some(q1), q3: .Some(q3), min: .Some(q1), max: .Some(q3), p95: .None,
     }
 }
 

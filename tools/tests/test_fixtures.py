@@ -138,6 +138,22 @@ VALID = {
         "decode": {"tokens": 16, "ms": 0.0},
         "layers": [{"name": "layers.0.self_attn", "calls": 48, "ms": 0.0}],
     },
+    "llm-protocol": {
+        "schema": "bloodtorch.llm-protocol.v1",
+        "model": "smollm2-135m-instruct",
+        "max_seq": 1024,
+        "prefill": [
+            {"length": 32, "input_ids": [1]},
+            {"length": 128, "input_ids": [1]},
+            {"length": 512, "input_ids": [1]},
+        ],
+        "decode": {
+            "prompt_tokens": 128,
+            "new_tokens": 64,
+            "input_ids": [1] * 128,
+            "output_ids": [2] * 64,
+        },
+    },
 }
 
 

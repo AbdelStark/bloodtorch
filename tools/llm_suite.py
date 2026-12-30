@@ -16,6 +16,7 @@ from fixtures import ROOT, check_document, load
 
 CACHE = ROOT / ".cache" / "models"
 SUITE = "suite.json"
+PROTOCOL = "protocol.json"
 MAX_NEW_TOKENS = 64
 MIN_GAP = 0.01
 CONTEXT_TOKENS = 512
@@ -282,7 +283,7 @@ def dump(document: dict) -> str:
 def write(directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     for old in directory.iterdir():
-        if old.is_file():
+        if old.is_file() and old.name != PROTOCOL:
             old.unlink()
     suite, tensors = document()
     text = dump(suite)
@@ -409,6 +410,30 @@ def recompute_from_committed(committed: dict) -> tuple[dict, dict[str, dict[str,
     }, tensors
 
 
+def protocol_problems(directory: Path, suite: dict) -> list[str]:
+    path = directory / PROTOCOL
+    if not path.is_file():
+        return ["llm/protocol.json: missing"]
+    document = load(path)
+    if problems := check_document(document):
+        return [f"llm/protocol.json: {problems[0]}"]
+    smol = next((entry for entry in suite["models"] if entry["model"] == "smollm2-135m-instruct"), None)
+    if smol is None:
+        return ["llm/protocol.json: suite has no SmolLM2 prompts"]
+    context = next((prompt["input_ids"] for prompt in smol["prompts"] if prompt["case"] == "context"), None)
+    if context is None:
+        return ["llm/protocol.json: suite has no context prompt"]
+    problems = []
+    for prompt in document["prefill"]:
+        if len(prompt["input_ids"]) != prompt["length"]:
+            problems.append(f"llm/protocol.json: prefill {prompt['length']} has {len(prompt['input_ids'])} ids")
+        elif prompt["input_ids"] != context[: prompt["length"]]:
+            problems.append(f"llm/protocol.json: prefill {prompt['length']} is not a prefix of the context prompt")
+    if document["decode"]["input_ids"] != context[: document["decode"]["prompt_tokens"]]:
+        problems.append("llm/protocol.json: decode prompt is not a prefix of the context prompt")
+    return problems
+
+
 def check(fixtures: Path) -> list[str]:
     directory = fixtures / "llm"
     path = directory / SUITE
@@ -416,10 +441,11 @@ def check(fixtures: Path) -> list[str]:
         return ["llm: the set of files differs"]
     committed = load(path)
     problems = problems_in(committed, directory)
-    expected = {SUITE, *(f"{name}.safetensors" for name, _repo in MODELS)}
+    expected = {SUITE, PROTOCOL, *(f"{name}.safetensors" for name, _repo in MODELS)}
     if {item.name for item in directory.iterdir() if item.is_file()} != expected:
         problems.append("llm: the set of files differs")
         return problems
+    problems += protocol_problems(directory, committed)
     if committed["producer"] == PRODUCER:
         fresh, tensors = document()
         if path.read_bytes() != dump(fresh).encode("utf-8"):
