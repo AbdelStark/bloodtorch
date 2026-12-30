@@ -28,7 +28,7 @@
 | `hub` | Safetensors, configuration, tokenizer, chat formats | `tensor`, `nn` (trait only), `regex` | 0009, 0010 |
 | `models` | Llama, generation, sampling | all of the above | 0011, 0012 |
 
-The rule is acyclic except for one declared pair: `bt.Tensor` holds an `Option<bt.autograd.NodeId>`, and the `Autograd` service names tape types. `NodeId`, `TapeOp`, and `Tape` are therefore plain data in `autograd/types.blood` with no logic. A policy check rejects any other upward reference.
+The rule is acyclic except for two declared pairs, in which `tensor` names plain data without logic. `bt.Tensor` holds an `Option<bt.autograd.NodeId>`, and the `Autograd` service names `TapeOp` and `Tape`, all in `autograd/types.blood`. The `HubIO` service fails with `bt.hub.LoadError`, in `hub/error.blood`. A policy check rejects any other upward reference.
 
 ## Data flow: load
 

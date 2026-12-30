@@ -1,0 +1,11 @@
+namespace bt.hub
+
+/// Why a checkpoint file could not be read.
+@derive(Show, Eq) pub enum LoadError {
+    /// The source has no such file.
+    NotFound { file: str }
+    /// The host failed to read the file.
+    Io { file: str, detail: str }
+    /// The file ends before byte `at + want`.
+    ShortRead { file: str, at: u64, want: u64 }
+}

@@ -1,0 +1,143 @@
+// The services through which the library reaches everything but arithmetic, and the layers that need no
+// host. The root of a program or test chooses the layers with `provide`. See RFC-0005.
+namespace bt
+
+/// The kind of host that runs the kernels.
+@derive(Copy, Eq, Show) pub enum DeviceKind { Cpu, Wasm }
+
+/// Kernel tuning for the host. It can change speed, never results (NUM-3).
+@derive(Copy, Eq, Show) pub struct KernelPlan {
+    /// Weight rows that `bt.ops.linear` widens at a time, at least 1.
+    pub weight_tile: u64
+}
+
+/// The host that runs the kernels. Kernels are pure functions outside of the service, so a layer cannot
+/// change what they compute.
+pub service Device {
+    /// The kind of host.
+    fn kind() -> DeviceKind
+    /// The tuning for this host.
+    fn plan() -> KernelPlan
+}
+
+/// Uniform random numbers for sampling.
+pub service Rng {
+    /// The next number, uniform in [0, 1) with 24 bits of precision.
+    fn uniform() -> f32
+}
+
+/// Recording of operations for the backward pass.
+pub service Autograd {
+    /// Whether operations are recorded. Callers build a `TapeOp` only if it is true.
+    fn enabled() -> bool
+    /// Adds a tensor whose gradient is wanted, and returns its node. `None` if nothing is recorded.
+    fn leaf(shape: [u64]) -> Option<bt.autograd.NodeId>
+    /// Adds an operation whose output has the given shape, and returns the node of the output. `None` if
+    /// nothing is recorded.
+    fn record(move op: bt.autograd.TapeOp, shape: [u64]) -> Option<bt.autograd.NodeId>
+    /// Returns the tape and leaves an empty one.
+    fn take() -> bt.autograd.Tape
+}
+
+/// The files of one checkpoint.
+pub service HubIO {
+    /// Size in bytes. Fails with `NotFound` if there is no such file.
+    fn size(file: str) -> u64 fails { bt.hub.LoadError }
+    /// Fills `into` completely with the bytes from `at` on. Fails with `ShortRead` if the file ends
+    /// before that. A caller must not use `into` after a failure.
+    fn read_at(file: str, at: u64, mut into: [u8]) -> () fails { bt.hub.LoadError }
+}
+
+/// Observation of a running model. A layer must not change any computed value (OBS-1).
+pub service Probe {
+    /// Whether the layer keeps tensors. Callers prepare one for `tensor` only if it is true.
+    fn enabled() -> bool
+    /// Reports a named tensor in row-major order.
+    fn tensor(name: str, shape: [u64], data: [f32]) -> ()
+    /// Marks the start of a span. Spans nest, and every one ends (OBS-3).
+    fn begin(name: str) -> ()
+    /// Marks the end of the span that began last.
+    fn end(name: str) -> ()
+}
+
+// Measured on arm64: 2 to 8 rows of 1,536 columns are equally fast, 16 are slower for one input row.
+priv const WEIGHT_TILE: u64 = 4
+
+/// A native processor.
+pub layer Device.CpuHost: Device {
+    fn kind() -> DeviceKind { .Cpu }
+    fn plan() -> KernelPlan { KernelPlan { weight_tile: WEIGHT_TILE } }
+}
+
+/// A WebAssembly engine with 128-bit vectors.
+pub layer Device.WasmHost: Device {
+    fn kind() -> DeviceKind { .Wasm }
+    fn plan() -> KernelPlan { KernelPlan { weight_tile: WEIGHT_TILE } }
+}
+
+/// Records nothing.
+pub layer Autograd.NoGrad: Autograd {
+    fn enabled() -> bool { false }
+    fn leaf(_shape: [u64]) -> Option<bt.autograd.NodeId> { .None }
+    fn record(move _op: bt.autograd.TapeOp, _shape: [u64]) -> Option<bt.autograd.NodeId> { .None }
+    fn take() -> bt.autograd.Tape { bt.autograd.Tape { entries: [] } }
+}
+
+/// The stream that `seed` determines, equal on every target.
+pub layer Rng.Replay(seed: u64): Rng {
+    let state: Shared<Mutex<std.rand.Rng>> = replay_state(seed)
+    fn uniform() -> f32 { Shared.with_mutex<std.rand.Rng, f32>(state, |mut r: std.rand.Rng| { r.unit_f32() }) }
+}
+
+priv fn replay_state(seed: u64) -> Shared<Mutex<std.rand.Rng>> { Shared.new_mutex<std.rand.Rng>(std.rand.seeded(seed)) }
+
+/// Files held in memory, by name.
+pub layer HubIO.Mem(move files: Map<str, Vec<u8>>): HubIO {
+    fn size(file: str) -> u64 fails { bt.hub.LoadError } { mem_file(files, file)?.len() }
+    fn read_at(file: str, at: u64, mut into: [u8]) -> () fails { bt.hub.LoadError } {
+        let bytes = mem_file(files, file)?
+        let want = into.len()
+        // Compared without `at + want`, which could overflow.
+        if at > bytes.len() || bytes.len() - at < want { fail .ShortRead { file: file.clone(), at, want } }
+        for i in 0..want { into[i] = bytes[at + i] }
+    }
+}
+
+priv fn mem_file(files: Map<str, Vec<u8>>, file: str) -> view Vec<u8> fails { bt.hub.LoadError } {
+    if files.get_view(file) is .Some(bytes) { return bytes }
+    fail .NotFound { file: file.clone() }
+}
+
+/// Observes nothing. Calls compile to nothing (OBS-2).
+pub layer Probe.Off: Probe {
+    fn enabled() -> bool { false }
+    fn tensor(_name: str, _shape: [u64], _data: [f32]) -> () {}
+    fn begin(_name: str) -> () {}
+    fn end(_name: str) -> () {}
+}
+
+/// A tensor that `Probe.Collect` kept.
+pub struct Probed { pub name: str, pub shape: Vec<u64>, pub data: Vec<f32> }
+
+/// Access to what `Probe.Collect` kept.
+pub service ProbeLog {
+    /// Returns the tensors in the order in which they were reported, and forgets them.
+    fn take() -> Vec<Probed>
+}
+
+/// Keeps every reported tensor until `ProbeLog.take`, for comparison with a reference. Spans are
+/// ignored.
+pub layer Probe.Collect: Probe, ProbeLog {
+    let log: Shared<Mutex<Vec<Probed>>> = Shared.new_mutex<Vec<Probed>>([])
+    fn enabled() -> bool { true }
+    fn tensor(name: str, shape: [u64], data: [f32]) -> () {
+        Shared.with_mutex<Vec<Probed>, ()>(log, |mut kept: Vec<Probed>| {
+            kept.push(Probed { name: name.clone(), shape: shape.to_vec(), data: data.to_vec() })
+        })
+    }
+    fn begin(_name: str) -> () {}
+    fn end(_name: str) -> () {}
+    fn take() -> Vec<Probed> {
+        Shared.with_mutex<Vec<Probed>, Vec<Probed>>(log, |mut kept: Vec<Probed>| { std.mem.replace(mut kept, []) })
+    }
+}

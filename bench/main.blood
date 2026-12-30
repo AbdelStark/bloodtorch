@@ -5,7 +5,7 @@ priv const USAGE: str = "usage: bloodtorch-bench run [--only matmul|kernels] [--
 
 /// Exits with 0 on success, 1 when a run fails or `compare` refuses, and 2 for wrong arguments.
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, bt.Device.CpuHost } {
         let args = std.os.args()
         try {
             if args.len() == 3 && args[0] == "compare" { return compare_files(args[1], args[2])? }
@@ -22,7 +22,7 @@ pub fn main() -> u8 {
 }
 
 priv fn run(options: [str]) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { bt.Device, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std.Overflow, std.NotFound, std.json.Bad }
 {
     let out: Option<str> = .None

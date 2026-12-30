@@ -1,0 +1,84 @@
+namespace bt
+
+priv fn eight_draws() -> Vec<u64> needs { Rng } {
+    let v: Vec<u64> = []
+    // Every value is a multiple of 2^-24.
+    for _i in 0..8 { v.push((Rng.uniform() * 16777216.0).to_u64()) }
+    v
+}
+
+test "Rng.Replay returns the pinned streams of seeds 0 and 1" {
+    // The upper 24 bits of the first eight outputs of SplitMix64, computed with another implementation.
+    provide { Rng.Replay(0) } {
+        assert eight_draws() == [14819496, 7239838, 443485, 16288696, 1784201, 5491615, 2917018, 12944403]
+    }
+    provide { Rng.Replay(1) } {
+        assert eight_draws() == [9505325, 12512141, 16290722, 7455110, 7453524, 12799243, 14719468, 8775611]
+    }
+}
+
+test "device layers name their host and give a usable plan" {
+    provide { Device.CpuHost } { assert Device.kind() == .Cpu && Device.plan().weight_tile > 0 }
+    provide { Device.WasmHost } { assert Device.kind() == .Wasm && Device.plan().weight_tile > 0 }
+}
+
+test "Autograd.NoGrad records nothing" {
+    provide { Autograd.NoGrad } {
+        assert !Autograd.enabled()
+        assert Autograd.leaf([2]) == .None && Autograd.record(.Leaf, [2]) == .None
+        assert Autograd.take().entries.is_empty()
+    }
+}
+
+test "HubIO.Mem reads up to the last byte and not past it" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("a", [10, 11, 12, 13])
+    provide { HubIO.Mem(move files) } {
+        assert HubIO.size("a")? == 4
+        let two: Vec<u8> = [0, 0]
+        HubIO.read_at("a", 2, mut two)?
+        assert two == [12, 13]
+        assert (try HubIO.read_at("a", 3, mut two)).err() == .Some(.ShortRead { file: "a", at: 3, want: 2 })
+        let far = std.u64.MAX
+        assert (try HubIO.read_at("a", far, mut two)).err() == .Some(.ShortRead { file: "a", at: far, want: 2 })
+        let none: Vec<u8> = []
+        HubIO.read_at("a", 4, mut none)?
+        assert (try HubIO.size("b")).err() == .Some(.NotFound { file: "b" })
+        assert (try HubIO.read_at("b", 0, mut none)).err() == .Some(.NotFound { file: "b" })
+    }
+}
+
+test "Probe.Collect keeps names, shapes, and bits in order" {
+    provide { Probe.Collect } {
+        assert Probe.enabled()
+        Probe.begin("layer")
+        Probe.tensor("x", [2, 1], [-0.0, std.f32.from_bits(0x7fc00001)])
+        Probe.tensor("y", [], [1.5])
+        Probe.end("layer")
+        let kept = ProbeLog.take()
+        assert kept.len() == 2 && kept[0].name == "x" && kept[1].name == "y"
+        assert kept[0].shape == [2, 1] && kept[1].shape.is_empty()
+        assert kept[0].data[0].to_bits() == 0x80000000 && kept[0].data[1].to_bits() == 0x7fc00001
+        assert kept[1].data == [1.5]
+        assert ProbeLog.take().is_empty()
+    }
+}
+
+@budget(max_heap_allocs: 0) priv fn probe_loop(data: [f32]) -> u64 needs { Probe } {
+    let calls: u64 = 0
+    for _i in 0..1000 {
+        Probe.begin("layer")
+        if Probe.enabled() { Probe.tensor("x", [2], data) }
+        Probe.tensor("x", [2], data)
+        Probe.end("layer")
+        calls += 1
+    }
+    calls
+}
+
+test "OBS-2: probe calls do not allocate with Probe.Off" {
+    provide { Probe.Off } {
+        assert !Probe.enabled()
+        assert probe_loop([1.0, 2.0]) == 1000
+    }
+}

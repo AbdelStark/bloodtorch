@@ -23,7 +23,7 @@ ALLOWED_USE = {
     "models": {"tensor", "ops", "autograd", "nn", "hub"},
 }
 # Upward references that the same document declares, and the only part of `nn` that `hub` may use.
-DECLARED = {"tensor": {"bt.autograd.NodeId", "bt.autograd.TapeOp", "bt.autograd.Tape"}}
+DECLARED = {"tensor": {"bt.autograd.NodeId", "bt.autograd.TapeOp", "bt.autograd.Tape", "bt.hub.LoadError"}}
 RESTRICTED = {("hub", "nn"): {"bt.nn.Module", "bt.nn.ParamSpec", "bt.nn.ParamError"}}
 
 ATTRIBUTES = r"^(?:@\w+(?:\([^)]*\))?\s+)*"

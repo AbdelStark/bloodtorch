@@ -34,7 +34,7 @@ namespace bt
 @derive(Copy, Eq, Show) pub enum DeviceKind { Cpu, Wasm }
 
 /// Kernel tuning for the host. It can change speed, never results (NUM-3).
-@derive(Copy, Eq, Show) pub struct KernelPlan { pub row_tile: u64, pub weight_tile: u64 }
+@derive(Copy, Eq, Show) pub struct KernelPlan { pub weight_tile: u64 }
 
 pub service Device {
     fn kind() -> DeviceKind
@@ -71,8 +71,8 @@ pub service Probe {
 
 | Layer | Package | Behavior |
 |---|---|---|
-| `bt.Device.CpuHost` | core | `kind` is `Cpu`; tile sizes for native caches |
-| `bt.Device.WasmHost` | core | `kind` is `Wasm`; tile sizes for a 128-bit engine |
+| `bt.Device.CpuHost` | core | `kind` is `Cpu`; tile size for native caches |
+| `bt.Device.WasmHost` | core | `kind` is `Wasm`; tile size for a 128-bit engine |
 | `bt.Autograd.NoGrad` | core | `enabled` is `false`; `record` and `leaf` return `.None`; `take` returns an empty tape |
 | `bt.Autograd.Record` | core | Appends to a tape held in the layer's state |
 | `bt.Rng.Replay(seed: u64)` | core | Deterministic stream from `std.rand.seeded(seed)` |
@@ -82,7 +82,7 @@ pub service Probe {
 | `bt_host.HubHttp(repo, revision)` | host | HTTPS range requests ([RFC-0009](RFC-0009-checkpoint-loading.md)) |
 | `bt_wasm.HubBrowser` | wasm | Synchronous host imports ([RFC-0015](RFC-0015-wasm-abi-and-playground.md)) |
 | `bt.Probe.Off` | core | `enabled` is `false`; other operations do nothing |
-| `bt.Probe.Collect` | core | Stores named tensors for parity tests |
+| `bt.Probe.Collect` | core | Stores named tensors for parity tests, which read them through a second service, `bt.ProbeLog` |
 | `bt_host.ProbeTime`, `bt_wasm.ProbeTime` | host, wasm | Accumulate span durations from the host clock |
 
 The PRD names `CpuHost`, `WasmHost`, `RngReplay`, and `RngLive` map to `Device.CpuHost`, `Device.WasmHost`, `Rng.Replay`, and `RngLive`.
