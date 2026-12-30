@@ -150,6 +150,30 @@ class Tree(unittest.TestCase):
     def test_committed_tree_is_valid(self):
         self.assertEqual(fixtures.check_tree(fixtures.ROOT / "fixtures"), [])
 
+    def test_models_document_validates(self):
+        document = fixtures.load(fixtures.ROOT / "fixtures" / "models.json")
+        self.assertEqual(fixtures.check_document(document), [])
+        self.assertEqual(len(document["models"]), 2)
+        for model in document["models"]:
+            self.assertEqual([file["path"] for file in model["files"]], [
+                "config.json",
+                "generation_config.json",
+                "tokenizer.json",
+                "model.safetensors",
+            ])
+
+    def test_header_fixtures_list_the_reference_tensors(self):
+        expected = {
+            "smollm2-135m-instruct.json": 272,
+            "qwen2.5-0.5b-instruct.json": 290,
+        }
+        headers = fixtures.ROOT / "fixtures" / "headers"
+        self.assertEqual({path.name for path in headers.glob("*.json")}, set(expected))
+        for name, count in expected.items():
+            document = json.loads((headers / name).read_text(encoding="utf-8"))
+            tensors = [key for key in document if key != "__metadata__"]
+            self.assertEqual(len(tensors), count)
+
     def test_valid_tree(self):
         self.assertEqual(fixtures.check_tree(self.root), [])
 
@@ -180,6 +204,16 @@ class Tree(unittest.TestCase):
     def test_nan_is_not_json(self):
         (self.root / "ops/softmax.json").write_bytes(self.trace.replace(b"-1", b"NaN"))
         self.assertEqual(fixtures.check_tree(self.root), ["ops/softmax.json: NaN is not JSON"])
+
+    def test_header_json_is_not_a_schema_document(self):
+        header = b'{"weight":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}'
+        (self.root / "headers").mkdir()
+        (self.root / "headers/tiny.json").write_bytes(header)
+        fixtures.record(self.root, "headers", "safetensors", "extract")
+        self.assertEqual(fixtures.check_tree(self.root), [])
+        (self.root / "headers/tiny.json").write_bytes(b"[]")
+        fixtures.record(self.root, "headers", "safetensors", "extract")
+        self.assertEqual(fixtures.check_tree(self.root), ["headers/tiny.json: header is not a JSON object"])
 
 
 class Encoding(unittest.TestCase):

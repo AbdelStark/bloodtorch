@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMAS = ROOT / "docs" / "schemas"
 # Edited by hand, so review and the isolation gate protect them instead of a digest.
-UNLISTED = {"manifest.json", "tolerances.json", "models.json", "pending.json"}
+UNLISTED = {"manifest.json", "tolerances.json", "models.json", "pending.json", "README.md"}
 
 
 def reject_constant(text: str):
@@ -42,12 +42,28 @@ def check_document(document) -> list[str]:
     return problems
 
 
+def is_header(path: Path, fixtures: Path) -> bool:
+    relative = path.relative_to(fixtures)
+    return relative.parts[:1] == ("headers",)
+
+
+def check_header(path: Path) -> list[str]:
+    """A safetensors header is a JSON object of tensors, not a bloodtorch schema document."""
+    try:
+        document = load(path)
+    except ValueError as error:
+        return [str(error)]
+    if not isinstance(document, dict):
+        return ["header is not a JSON object"]
+    return []
+
+
 def check_tree(fixtures: Path) -> list[str]:
     """Problems found in a fixture directory: documents, digests, and unlisted files."""
     problems = []
     for path in sorted(fixtures.rglob("*.json")):
         try:
-            found = check_document(load(path))
+            found = check_header(path) if is_header(path, fixtures) else check_document(load(path))
         except ValueError as error:
             found = [str(error)]
         problems += [f"{path.relative_to(fixtures)}: {problem}" for problem in found]
