@@ -52,7 +52,6 @@ jobs:
         run: BLOOD_OFFLINE=1 sandbox-exec -p '(version 1) (allow default) (deny network*)' blood test --release
 
   policy:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
