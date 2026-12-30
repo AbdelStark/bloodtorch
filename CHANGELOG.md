@@ -1,0 +1,14 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [docs/spec/09-release-and-versioning.md](docs/spec/09-release-and-versioning.md). Changes to the bits a kernel produces are listed under "Numerics".
+
+## [Unreleased]
+
+### Added
+
+- Blood workspace with packages `bloodtorch`, `bloodtorch_host`, `bloodtorch_wasm`, `bloodtorch_cli`, and `bloodtorch_bench`, pinned to Blood 0.0.28.
+- JSON schemas `trace.v1`, `fixtures.v1`, `tolerances.v1`, and `models.v1`.
+
+### Numerics
+
+- Nothing yet.
