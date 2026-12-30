@@ -1,7 +1,7 @@
 """Check the repository rules that neither the compiler nor the tests enforce.
 
 Rules: RFC-0002 (core manifest, unsafe code, visibility), docs/spec/01-architecture.md (allowed module use),
-ERR-4, API-5, SEC-11 (pinned actions), and relative Markdown links.
+TEN-4, ERR-4, API-5, SEC-11 (pinned actions), and relative Markdown links.
 """
 
 import argparse
@@ -85,6 +85,15 @@ def check_visibility(files: dict[str, str]):
     for path, line, code in blood_lines(files, PACKAGES):
         if not is_test(path) and (item := BARE_ITEM.match(code)):
             yield f"{path}:{line}: item {item[1]} is neither pub nor priv"
+
+
+def check_read_only_views(files: dict[str, str]):
+    for path, text in files.items():
+        if in_packages(path, PACKAGES):
+            code = code_only(text)
+            for item in re.finditer(r"\bpub\s+fn\s+([\w.]+)[^{]*?\bmut\s+\w+\s*:\s*(?:bt\.)?TensorView\b", code):
+                line = code.count("\n", 0, item.start()) + 1
+                yield f"{path}:{line}: TEN-4: {item[1]} takes a mutable view"
 
 
 def check_doc_comments(files: dict[str, str]):
@@ -180,6 +189,7 @@ CHECKS = (
     check_host_access,
     check_module_use,
     check_visibility,
+    check_read_only_views,
     check_doc_comments,
     check_actions,
     check_links,

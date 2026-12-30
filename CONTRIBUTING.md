@@ -31,6 +31,7 @@ Then check that:
 - Modules under `lib/` use only the modules that [the architecture](docs/spec/01-architecture.md#modules-of-the-core) allows. A deliberate exception changes that document and the table in the script together.
 - Library code does not print, exit, or call the host (`ERR-4`).
 - Every top-level item is `pub` or `priv`, and every `pub` item in `lib/` has a documentation comment (`API-5`).
+- No public function takes a mutable `TensorView` (`TEN-4`).
 - Workflow actions are pinned by commit digest.
 - Relative Markdown links and their anchors resolve.
 

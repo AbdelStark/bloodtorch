@@ -8,7 +8,7 @@ test "Grads.wrt finds a gradient by node and returns None for an unrecorded tens
     let g = Grads { by_node }
 
     let .Some(found) = g.wrt(bt.test_scalar(0.0, .Some(first))?) else { fail std.Malformed { at: 0 } }
-    assert bt.test_item(found) == 3.0
+    assert bt.item(found)? == 3.0
     assert g.wrt(bt.test_scalar(3.0, .None)?).is_none()
     // Recorded, but the loss does not depend on it.
     assert g.wrt(bt.test_scalar(3.0, .Some(second))?).is_none()

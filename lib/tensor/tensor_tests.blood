@@ -1,0 +1,89 @@
+namespace bt
+
+// The constructors that take only a shape, by name.
+priv fn filled(op: str, shape: [u64]) -> Tensor fails { TensorError } {
+    match op {
+        "zeros" => zeros(shape)?
+        "ones" => ones(shape)?
+        _ => full(shape, 2.5)?
+    }
+}
+
+test "zeros, ones, and full on ranks 0, 1, and 3 and on zero sizes" {
+    for (op, value) in [("zeros", 0.0f32), ("ones", 1.0f32), ("full", 2.5f32)] {
+        let shapes: Vec<Vec<u64>> = [[], [5], [2, 3, 4], [0], [2, 0, 3]]
+        let counts: [u64; 5] = [1, 5, 24, 0, 0]
+        for i in 0..shapes.len() {
+            let t = filled(op, shapes[i])?
+            assert shape(t) == shapes[i]
+            assert numel(t) == counts[i]
+            assert dtype(t) == .F32
+            assert is_contiguous(t)
+            assert to_vec(t) == Vec.filled(counts[i], value)
+        }
+    }
+}
+
+test "arange counts from 0" {
+    assert to_vec(arange(4)?) == [0.0, 1.0, 2.0, 3.0]
+    assert shape(arange(4)?) == [4]
+    assert shape(arange(0)?) == [0]
+}
+
+test "tensor and from_storage keep row-major order and the dtype" {
+    let t = tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [1, 2, 3])?
+    assert shape(t) == [1, 2, 3]
+    assert to_vec(t) == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    assert item(tensor([7.0], [])?)? == 7.0
+    assert numel(tensor([], [3, 0])?) == 0
+
+    let b = from_storage(.Bf16([0x3f80, 0xc000]), [2])?
+    assert dtype(b) == .Bf16
+    assert to_vec(b) == [1.0, -2.0]
+    let h = from_storage(.F16([std.f16.from_bits(0x3c00)]), [1, 1])?
+    assert dtype(h) == .F16
+    assert item(h)? == 1.0
+}
+
+test "API-2: constructors fail with a type on a wrong element count" {
+    let short = (try tensor([1.0, 2.0, 3.0], [2, 2])).err()
+    assert short == .Some(.NumelMismatch { op: "tensor", want: 4, got: 3 })
+    let long = (try from_storage(.Bf16([1, 2]), [])).err()
+    assert long == .Some(.NumelMismatch { op: "from_storage", want: 1, got: 2 })
+}
+
+test "API-2: constructors fail with a type on impossible shapes" {
+    for op in ["zeros", "ones", "full"] {
+        let rank = (try filled(op, [1, 1, 1, 1, 1, 1, 1])).err()
+        assert rank == .Some(.RankTooLarge { got: 7 })
+        // The first does not fit in a u64, and the second not in the address space.
+        for shape in [[1u64 << 40, 1u64 << 40], [1u64 << 31, 1u64 << 31]] {
+            let size = (try filled(op, shape)).err()
+            assert size == .Some(.SizeOverflow { op: op.clone() })
+        }
+    }
+    let size = (try arange(std.u64.MAX)).err()
+    assert size == .Some(.SizeOverflow { op: "arange" })
+    let size = (try tensor([], [1 << 40, 1 << 40])).err()
+    assert size == .Some(.SizeOverflow { op: "tensor" })
+    let rank = (try from_storage(.F32([1.0]), [1, 1, 1, 1, 1, 1, 1])).err()
+    assert rank == .Some(.RankTooLarge { got: 7 })
+}
+
+test "item needs exactly one element" {
+    for n in [0u64, 2] {
+        let z = zeros([n])?
+        let got = (try item(z)).err()
+        assert got == .Some(.NumelMismatch { op: "item", want: 1, got: n })
+    }
+}
+
+test "a view reads the same elements as its tensor without allocating" {
+    let t = arange(6)?
+    let allocs = std.perf.heap_allocs()
+    let v = t.as_view()
+    let w = v.as_view()
+    assert numel(w) == 6
+    assert std.perf.heap_allocs() == allocs
+    assert to_vec(w) == to_vec(t)
+}
