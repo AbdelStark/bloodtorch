@@ -1,0 +1,56 @@
+// Compiler behavior that the design relies on (RFC-0001, Testing Strategy). A failure here after a
+// change of the toolchain pin names the assumption that broke.
+namespace bt
+
+priv service ContractTape {
+    fn record(id: u64) -> u64
+}
+
+// The autograd tape is a layer that owns its entries (RFC-0006).
+priv layer ContractTape.Recording: ContractTape {
+    let entries: std.sync.Mutex<Vec<u64>> = std.sync.Mutex.new<Vec<u64>>([])
+    fn record(id: u64) -> u64 {
+        std.sync.Mutex.with(entries, { mut v => v.push(id); v.len() })
+    }
+}
+
+priv layer ContractTape.Off: ContractTape {
+    fn record(id: u64) -> u64 { 0 }
+}
+
+priv fn contract_record_two() -> u64 needs { ContractTape } {
+    let _ = ContractTape.record(7)
+    ContractTape.record(8)
+}
+
+test "contract: a stateful layer records across calls" {
+    provide { ContractTape.Recording } { assert contract_record_two() == 2 }
+}
+
+// Library code turns recording off for a block without asking its caller for a capability (RFC-0005).
+priv fn contract_without_tape() -> u64 {
+    provide { ContractTape.Off } { contract_record_two() }
+}
+
+test "contract: a pure layer is provided from a function that is not a root" {
+    assert contract_without_tape() == 0
+}
+
+priv fn contract_sum(xs: [f32]) -> f32 {
+    let total = 0.0f32
+    for x in xs { total = total + x }
+    total
+}
+
+test "contract: a slice of a Vec borrows without allocating" {
+    let v: Vec<f32> = Vec.filled(4096, 1.0f32)
+    let allocs = std.perf.heap_allocs()
+    let copies = std.perf.buffer_copies()
+    let sum = contract_sum(v[1024..2048])
+    let whole: [f32] = v
+    let count = whole.len()
+    assert std.perf.heap_allocs() == allocs
+    assert std.perf.buffer_copies() == copies
+    assert sum == 1024.0f32
+    assert count == 4096
+}
