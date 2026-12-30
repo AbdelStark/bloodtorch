@@ -13,7 +13,7 @@
                                     regex
 ```
 
-`lib` (package `bloodtorch`, namespace `bt`) contains all behavior. `host`, `wasm`, `cli`, and `bench` adapt it to an environment. Arrows point to dependencies. `lib` depends only on the first-party `regex` package, and neither has host capabilities. [RFC-0002](../rfcs/RFC-0002-repository-and-package-boundaries.md) defines the layout and its enforcement.
+`lib` (package and namespace `bt`) contains all behavior. `host`, `wasm`, `cli`, and `bench` adapt it to an environment. Arrows point to dependencies. `lib` depends only on the first-party `regex` package, and neither has host capabilities. [RFC-0002](../rfcs/RFC-0002-repository-and-package-boundaries.md) defines the layout and its enforcement.
 
 `spec/` (Lean), `tools/` (Python), and `site/` (web) are not Blood packages. `spec/` and `tools/` produce fixtures. `site/` consumes the wasm module and benchmark snapshots.
 

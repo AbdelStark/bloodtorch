@@ -52,7 +52,7 @@ Run from the repository root:
 
 | Directory | Package | Namespace | Host access |
 |---|---|---|---|
-| `lib` | `bloodtorch` | `bt` | None, and no `ffi` |
+| `lib` | `bt` | `bt` | None, and no `ffi` |
 | `host` | `bloodtorch_host` | `bt.host` | Files, network, clock, randomness, environment |
 | `wasm` | `bloodtorch_wasm` | `bt.wasm` | Exported and imported `bt_*` symbols only |
 | `cli` | `bloodtorch_cli` | `bt.cli` | As `host`, plus standard streams |

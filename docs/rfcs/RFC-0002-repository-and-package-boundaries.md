@@ -7,7 +7,7 @@
 
 ## Summary
 
-The repository is one Blood workspace. A single library package, `bloodtorch`, holds all tensor, model, tokenizer, and parser code and is granted no host capability and no `ffi`. Every operating-system or browser contact lives in separate packages. The compiler, not review, enforces the PRD's zero-unsafe requirement.
+The repository is one Blood workspace. A single library package, `bt`, holds all tensor, model, tokenizer, and parser code and is granted no host capability and no `ffi`. Every operating-system or browser contact lives in separate packages. The compiler, not review, enforces the PRD's zero-unsafe requirement.
 
 ## Motivation
 
@@ -32,7 +32,7 @@ In 0.0.28 a package whose manifest declares no `ffi` cannot name or provide `std
 
 ```text
 workspace.blood            toolchain pin, members, grants
-lib/                       package bloodtorch   caps: []   no ffi   namespace bt
+lib/                       package bt           caps: []   no ffi   namespace bt
   tensor/                  bt            Tensor, Layout, DType, KvCache, BufferPool
   ops/                     bt.ops        kernels
   autograd/                bt.autograd   tape, backward rules
@@ -66,7 +66,7 @@ The core manifest, in full:
 
 ```text
 Package {
-    name: "bloodtorch"
+    name: "bt"
     version: "0.1.0"
     caps: []
     deps: [
@@ -79,7 +79,7 @@ Package {
 
 ### Namespace
 
-Public names live under `bt`: `bt.Tensor`, `bt.zeros`, `bt.nn.Linear`, `bt.nn.functional.silu`. A package name and its namespace may differ. This mirrors `import torch as bt` closely enough that the migration guide can present a one-token substitution.
+Public names live under `bt`: `bt.Tensor`, `bt.zeros`, `bt.nn.Linear`, `bt.nn.functional.silu`. The package is called `bt` too, because Blood refuses a fetched package that declares anything outside its own name. The two may differ only inside one workspace. This mirrors `import torch as bt` closely enough that the migration guide can present a one-token substitution.
 
 ### Visibility
 
@@ -102,12 +102,13 @@ The current `.gitignore` excludes `site/`, which would hide the site sources. Im
 
 - **One package for everything.** Simplest manifest. Rejected: the CLI needs the file system and the wasm entry points need `ffi`, so the core would be granted both and FR 6 would rest on review.
 - **One package per PRD module.** Finer capability control. Rejected: no core module needs a capability another lacks, private helpers could not be shared, and private struct fields can be written only inside their namespace and package.
+- **Package `bloodtorch` with namespace `bt`.** The first choice. Rejected: it works in this workspace and fails for everyone who fetches the package.
 - **Namespace `bloodtorch`.** Self-explanatory. Rejected: with no imports, every call site pays for the name, against the PRD's familiarity goal.
 
 ## Drawbacks
 
 - The host/core split forces `HubIO` to be a service even where a direct file read would be shorter.
-- A two-letter namespace can collide with another package that chooses it. Names are global across packages in a build.
+- A two-letter namespace can collide with another package that chooses it. Names are global across packages in a build, and `bt` is now the package name as well.
 
 ## Migration / Rollout
 

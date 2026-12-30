@@ -6,7 +6,7 @@
 | Bit parity | Equality of IEEE 754 bit patterns, with all NaNs treated as equal |
 | BPE | Byte-pair encoding: repeated merging of adjacent symbol pairs by rank |
 | Causal mask | The rule that position `i` attends only to positions `j <= i` |
-| Core | The package `bloodtorch` in `lib/`, which has no host access |
+| Core | The package `bt` in `lib/`, which has no host access |
 | Decode | Generating one token at a time after prefill |
 | Fixture | A committed test input or expected output |
 | Gate | A named CI job whose failure blocks merging |
