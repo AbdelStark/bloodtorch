@@ -40,6 +40,29 @@ VALID = {
         "schema": "bloodtorch.pending.v1",
         "cases": [{"suite": "lean", "op": "softmax", "case": "2x16"}],
     },
+    "bench": {
+        "schema": "bloodtorch.bench.v1",
+        "protocol": "v0.1",
+        "created": "2026-12-30T00:00:00Z",
+        "source": {"commit": "0" * 40, "dirty": False},
+        "toolchain": {"blood": "0.0.28", "cpu_target": "default", "flags": ["--release"]},
+        "target": "aarch64-apple-darwin",
+        "host": {"cpu": "c", "cores": 1, "memory_bytes": 1, "os": "o", "runner": "local", "js_engine": None},
+        "model": {"repo": "org/name", "revision": "0" * 40, "dtype": "bf16"},
+        "results": [
+            {
+                "name": "decode",
+                "params": {"prompt_tokens": 128, "new_tokens": 64},
+                "unit": "ms/token",
+                "iterations": 5,
+                "warmup": 1,
+                "batch": 1,
+                "samples": 315,
+                **dict.fromkeys(["median", "q1", "q3", "min", "max", "p95"], 1.5),
+            },
+            {"name": "memory", "params": {}, "skipped": "no source for peak memory"},
+        ],
+    },
     "models": {
         "schema": "bloodtorch.models.v1",
         "models": [
@@ -86,6 +109,10 @@ class Schemas(unittest.TestCase):
             "branch as revision": changed("models", ["models", 0, "revision"], "main"),
             "unknown model field": changed("models", ["models", 0, "note"], "x"),
             "pending case without a suite": changed("pending", ["cases"], [{"op": "a", "case": "b"}]),
+            "abbreviated commit": changed("bench", ["source", "commit"], "0000000"),
+            "p95 outside decode": changed("bench", ["results", 0, "name"], "prefill"),
+            "zero in place of a measurement": changed("bench", ["results", 0, "median"], 0),
+            "skipped with a value": changed("bench", ["results", 1, "median"], 1.5),
             "not an object": [],
         }
         del (no_value := copy.deepcopy(VALID["tolerances"]))["tolerances"][0]["value"]

@@ -1,7 +1,7 @@
 Package {
     name: "bloodtorch_bench"
     version: "0.1.0"
-    caps: [.Fs, .Net, .Clock, .Random, .Env, .Stdio]
+    caps: [.Fs, .Net, .Clock, .Random, .Env, .Stdio, .Process]
     deps: [
         Dep { name: "bloodtorch", source: .Path { path: "../lib" } }
         Dep { name: "bloodtorch_host", source: .Path { path: "../host" }, caps: [.Clock, .Env, .Fs, .Net, .Random] }

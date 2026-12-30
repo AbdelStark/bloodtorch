@@ -1,0 +1,68 @@
+namespace bt.bench
+
+priv const USAGE: str = "usage: bloodtorch-bench run [--only matmul] [--out <file>]
+       bloodtorch-bench compare <base> <head>"
+
+/// Exits with 0 on success, 1 when a run fails or `compare` refuses, and 2 for wrong arguments.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        try {
+            if args.len() == 3 && args[0] == "compare" { return compare_files(args[1], args[2])? }
+            if !args.is_empty() && args[0] == "run" { return run(args[1..])? }
+            std.sys.Stdio.eprintln(USAGE)
+            2
+        } catch {
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1 }
+            std.sys.Nonzero { output } => { std.sys.Stdio.eprintln("a command failed: ${output.stderr}"); 1 }
+            std.json.Bad { .. } | std.Malformed { .. } => { std.sys.Stdio.eprintln("not a $SCHEMA document"); 1 }
+            std.NotFound { .. } | std.Overflow { .. } => { std.sys.Stdio.eprintln("this machine cannot be described"); 1 }
+        }
+    }
+}
+
+priv fn run(options: [str]) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed, std.Overflow, std.NotFound, std.json.Bad }
+{
+    let out: Option<str> = .None
+    for i in 0..options.len() {
+        if i % 2 == 1 { continue }
+        let known = options[i] == "--out" || (options[i] == "--only" && i + 1 < options.len() && options[i + 1] == "matmul")
+        if !known || i + 1 == options.len() {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2
+        }
+        if options[i] == "--out" { out = .Some(options[i + 1].clone()) }
+    }
+    let text = std.json.format_pretty(std.json.encode(snapshot(bench_matmul())?))?
+    text.push("\n")
+    if out is .Some(path) { std.sys.write_text(path, text)? } else { std.sys.Stdio.write_out(text)? }
+    0
+}
+
+priv fn compare_files(base_path: str, head_path: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad }
+{
+    let base = read_snapshot(base_path)?
+    let head = read_snapshot(head_path)?
+    if refusal(base, head) is .Some(what) {
+        std.sys.Stdio.eprintln("not comparable: the $what differs")
+        return 1
+    }
+    let compared = false
+    for h in head.results {
+        for b in base.results {
+            if b.name != h.name || b.params != h.params || b.unit != h.unit { continue }
+            let word = match verdict(b, h) { .Regression => "regression", .Improvement => "improvement", .Unchanged => "unchanged" }
+            std.sys.Stdio.write_out("$word: ${h.name} ${std.json.encode(h.params)} ${b.median} -> ${h.median} ${h.unit}\n")?
+            compared = true
+        }
+    }
+    if !compared {
+        std.sys.Stdio.eprintln("not comparable: no result in common")
+        return 1
+    }
+    0
+}

@@ -47,7 +47,7 @@ Run from the repository root:
 | `host` | `bloodtorch_host` | `bt.host` | Files, network, clock, randomness, environment |
 | `wasm` | `bloodtorch_wasm` | `bt.wasm` | Exported and imported `bt_*` symbols only |
 | `cli` | `bloodtorch_cli` | `bt.cli` | As `host`, plus standard streams |
-| `bench` | `bloodtorch_bench` | `bt.bench` | As `host`, plus standard streams |
+| `bench` | `bloodtorch_bench` | `bt.bench` | As `host`, plus standard streams and child processes, to describe the machine in [snapshots](../bench/README.md) |
 
 Code that needs unsafe access or a host service does not compile in `lib`: `blood check` reports `service_wiring`. Move the code to `host` or `wasm`, or ask for a service with `needs`. Do not add a capability to `lib/package.blood` ([RFC-0002](rfcs/RFC-0002-repository-and-package-boundaries.md)).
 

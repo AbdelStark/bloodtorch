@@ -1,0 +1,63 @@
+namespace bt.bench
+
+priv fn measured(unit: str, q1: f64, median: f64, q3: f64) -> BenchResult {
+    BenchResult {
+        name: "matmul", params: Params { input_rows: 1, weight_dtype: "f32" }, unit: unit.clone(),
+        iterations: 100, warmup: 20, batch: 1, samples: 100, median, q1, q3, min: q1, max: q3,
+    }
+}
+
+priv fn example() -> Snapshot {
+    Snapshot {
+        schema: SCHEMA.clone(), protocol: PROTOCOL.clone(), created: "2026-12-30T00:00:00Z",
+        source: Source { commit: "0", dirty: false },
+        toolchain: Toolchain { blood: "0.0.28", cpu_target: "default", flags: ["--release"] },
+        target: "aarch64-apple-darwin",
+        host: HostInfo { cpu: "A", cores: 1, memory_bytes: 1, os: "O", runner: "local", js_engine: .None },
+        model: .None,
+        results: [measured("ms", 9.0, 10.0, 11.0)],
+    }
+}
+
+test "a rate is worse when it falls and a duration when it rises" {
+    for case in [("GFLOP/s", Verdict.Improvement, Verdict.Regression), ("ms", .Regression, .Improvement)] {
+        let base = measured(case.0, 9.0, 10.0, 11.0)
+        assert verdict(base, measured(case.0, 19.0, 20.0, 21.0)) == case.1
+        assert verdict(base, measured(case.0, 4.0, 5.0, 6.0)) == case.2
+        assert verdict(base, base) == .Unchanged
+    }
+}
+
+test "a change needs 10 percent and separate interquartile ranges" {
+    let base = measured("ms", 9.9, 10.0, 10.1)
+    // Separate ranges, but 9 percent.
+    assert verdict(base, measured("ms", 10.8, 10.9, 11.0)) == .Unchanged
+    assert verdict(base, measured("ms", 11.0, 11.2, 11.3)) == .Regression
+    // 50 percent, but overlapping ranges.
+    assert verdict(base, measured("ms", 10.0, 15.0, 20.0)) == .Unchanged
+}
+
+test "compare refuses snapshots taken under different conditions" {
+    let base = example()
+    assert refusal(base, example()) == .None
+    let protocol = example()
+    protocol.protocol = "v0.2"
+    assert refusal(base, protocol) == .Some("protocol")
+    let target = example()
+    target.target = "x86_64-unknown-linux-gnu"
+    assert refusal(base, target) == .Some("target")
+    let cpu = example()
+    cpu.host.cpu = "B"
+    assert refusal(base, cpu) == .Some("CPU")
+    let cpu_target = example()
+    cpu_target.toolchain.cpu_target = "native"
+    assert refusal(base, cpu_target) == .Some("cpu_target")
+    let model = example()
+    model.model = .Some(ModelInfo { repo: "r", revision: "1", dtype: "bf16" })
+    assert refusal(base, model) == .Some("model")
+    // Another commit, or another compiler, is what a comparison is for.
+    let other = example()
+    other.source.commit = "1"
+    other.toolchain.blood = "0.0.29"
+    assert refusal(base, other) == .None
+}
