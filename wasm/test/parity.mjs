@@ -130,6 +130,98 @@ function pendingOps() {
   return list.cases.filter((item) => item.suite === "ops");
 }
 
+function pendingTokenizer() {
+  const list = readJson(path.join(FIXTURES, "pending.json"));
+  return list.cases.filter((item) => item.suite === "tokenizer");
+}
+
+function loadTokenizerSuite() {
+  const manifest = readJson(path.join(FIXTURES, "manifest.json"));
+  const file = manifest.files.find((item) => item.path === "tokenizer/suite.json");
+  if (!file) fail("fixtures/tokenizer/suite.json: not listed in manifest.json");
+  const bytes = fs.readFileSync(path.join(FIXTURES, file.path));
+  if (bytes.length !== file.bytes || digest(bytes) !== file.sha256) {
+    fail("fixtures/tokenizer/suite.json: differs from its digest in manifest.json");
+  }
+  const suite = JSON.parse(bytes.toString("utf8"));
+  if (suite.schema !== "bloodtorch.tokenizer.v1") fail("fixtures/tokenizer/suite.json: unexpected schema");
+  if (suite.cases.length < 400) fail("fixtures/tokenizer/suite.json: fewer than 400 cases");
+  return suite;
+}
+
+function loadTokenizerJson(directory, repo) {
+  const models = readJson(path.join(FIXTURES, "models.json"));
+  const model = models.models.find((item) => item.repo === repo);
+  if (!model) fail(`fixtures/models.json: missing ${repo}`);
+  const pinned = model.files.find((item) => item.path === "tokenizer.json");
+  if (!pinned) fail(`fixtures/models.json: no digest for ${repo} tokenizer.json`);
+  const file = path.join(ROOT, ".cache", "models", directory, "tokenizer.json");
+  if (!fs.existsSync(file)) fail(`${file}: download the pinned tokenizer.json`);
+  const bytes = fs.readFileSync(file);
+  if (bytes.length !== pinned.bytes || digest(bytes) !== pinned.sha256) {
+    fail(`${file}: differs from its digest in models.json`);
+  }
+  return bytes;
+}
+
+function openTokenizer(exports, json) {
+  const ptr = alloc(exports, json.length, 1);
+  new Uint8Array(exports.memory.buffer, ptr, json.length).set(json);
+  let handle;
+  try {
+    handle = exports.bt_tokenizer_open(ptr, json.length);
+  } catch (error) {
+    exports.blood_free(ptr, json.length);
+    fail(`tokenizer load trapped: ${error}`);
+  }
+  exports.blood_free(ptr, json.length);
+  if (handle === 0n || handle === 0) fail("tokenizer.json is not supported");
+  return handle;
+}
+
+function encodeIds(exports, handle, text) {
+  const bytes = Buffer.from(text, "utf8");
+  const textPtr = alloc(exports, Math.max(bytes.length, 1), 1);
+  if (bytes.length > 0) new Uint8Array(exports.memory.buffer, textPtr, bytes.length).set(bytes);
+  const cap = Math.max(bytes.length, 16);
+  const idsPtr = alloc(exports, cap * 4, 4);
+  let status;
+  try {
+    status = exports.bt_tokenizer_encode(handle, textPtr, bytes.length, idsPtr, cap);
+  } catch (error) {
+    exports.blood_free(textPtr, Math.max(bytes.length, 1));
+    exports.blood_free(idsPtr, cap * 4);
+    return { problem: `trapped: ${error}` };
+  }
+  const result = { status };
+  if (status >= 0) {
+    result.ids = Array.from(new Uint32Array(exports.memory.buffer, idsPtr, status));
+  }
+  exports.blood_free(textPtr, Math.max(bytes.length, 1));
+  exports.blood_free(idsPtr, cap * 4);
+  return result;
+}
+
+function compareTokenizerCase(exports, handles, c) {
+  if (c.ids.length !== 2) return "ids are not for both checkpoints";
+  for (const expected of c.ids) {
+    const handle = handles[expected.model];
+    if (handle === undefined) return `ids name ${expected.model}`;
+    const got = encodeIds(exports, handle, c.text);
+    if (got.problem) return `${expected.model} ${got.problem}`;
+    if (got.status < 0) return `${expected.model} status ${got.status}`;
+    if (got.ids.length !== expected.ids.length) {
+      return `${expected.model} has ${got.ids.length} ids instead of ${expected.ids.length}`;
+    }
+    for (let i = 0; i < got.ids.length; i++) {
+      if (got.ids[i] !== expected.ids[i]) {
+        return `${expected.model} differs at ${i}, got ${got.ids[i]}, want ${expected.ids[i]}`;
+      }
+    }
+  }
+  return null;
+}
+
 function f32FromBits(bits) {
   const buf = Buffer.alloc(4);
   buf.writeUInt32LE(bits >>> 0);
@@ -281,10 +373,54 @@ function main() {
     console.log("FAIL    pending.json names a case of ops that does not exist, or one case twice");
   }
   console.log(`ops: ${passed} passed, ${failed} failed, ${skipped} pending`);
+
+  const suite = loadTokenizerSuite();
+  const handles = {
+    "smollm2-135m-instruct": openTokenizer(
+      instance.exports,
+      loadTokenizerJson("smollm2-135m-instruct", "HuggingFaceTB/SmolLM2-135M-Instruct"),
+    ),
+    "qwen2.5-0.5b-instruct": openTokenizer(
+      instance.exports,
+      loadTokenizerJson("qwen2.5-0.5b-instruct", "Qwen/Qwen2.5-0.5B-Instruct"),
+    ),
+  };
+  const pendingTokens = pendingTokenizer();
+  const pendingTokenKeys = new Set(pendingTokens.map((item) => item.case));
+  let tokenPassed = 0;
+  let tokenFailed = 0;
+  let tokenSkipped = 0;
+  let tokenListed = 0;
+  for (const c of suite.cases) {
+    const problem = compareTokenizerCase(instance.exports, handles, c);
+    if (pendingTokenKeys.has(c.case)) {
+      tokenListed += 1;
+      if (problem) {
+        tokenSkipped += 1;
+        console.log(`pending ${c.case}: ${problem}`);
+      } else {
+        tokenFailed += 1;
+        console.log(`FAIL    ${c.case}: passes, so remove it from pending.json`);
+      }
+    } else if (problem) {
+      tokenFailed += 1;
+      console.log(`FAIL    ${c.case}: ${problem}`);
+    } else {
+      tokenPassed += 1;
+    }
+  }
+  if (tokenListed !== pendingTokens.length) {
+    tokenFailed += 1;
+    console.log("FAIL    pending.json names a case of tokenizer that does not exist, or one case twice");
+  }
+  for (const handle of Object.values(handles)) instance.exports.bt_tokenizer_close(handle);
+  console.log(`tokenizer: ${tokenPassed} passed, ${tokenFailed} failed, ${tokenSkipped} pending`);
+
   const fingerprint = instance.exports.bt_fingerprint();
   console.log(`fingerprint ${fingerprint}`);
   if (passed + failed === 0) fail("no case ran");
-  process.exit(failed > 0 ? 1 : 0);
+  if (tokenPassed + tokenFailed === 0) fail("no tokenizer case ran");
+  process.exit(failed + tokenFailed > 0 ? 1 : 0);
 }
 
 main();
