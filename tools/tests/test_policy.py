@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ci"))
 import policy
 
 MANIFEST = """Package {
-    name: "bloodtorch"
+    name: "bt"
     caps: []
     deps: [
         Dep { name: "regex", source: .Blood, caps: [] }
@@ -216,10 +216,17 @@ class Tree(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         return run.stdout + run.stderr
 
+    def test_the_library_can_be_fetched(self):
+        """Blood refuses a fetched package that declares anything outside its own name."""
+        name = re.search(r'name: "([^"]+)"', (policy.ROOT / "lib/package.blood").read_text())[1]
+        for path in sorted((policy.ROOT / "lib").rglob("*.blood")):
+            for namespace in re.findall(r"^namespace ([\w.]+)", path.read_text(), re.MULTILINE):
+                self.assertTrue(f"{namespace}.".startswith(f"{name}."), f"{path}: {namespace}")
+
     def test_compiler_refuses_unsafe_code_in_the_core(self):
         manifest = (policy.ROOT / "tools/ci/negative/unsafe_core/package.blood").read_text()
         core = (policy.ROOT / "lib/package.blood").read_text()
-        self.assertEqual(manifest.replace("unsafe_core", "bloodtorch"), core, "the fixture must use the core manifest")
+        self.assertEqual(manifest.replace("unsafe_core", "bt"), core, "the fixture must use the core manifest")
         self.assertIn("service_wiring", self.refusal("unsafe_core"))
 
     def test_compiler_refuses_a_layout_built_elsewhere(self):

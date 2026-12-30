@@ -2,5 +2,5 @@ Package {
     name: "bloodtorch_host"
     version: "0.1.0"
     caps: [.Fs, .Net, .Clock, .Random, .Env]
-    deps: [Dep { name: "bloodtorch", source: .Path { path: "../lib" } }]
+    deps: [Dep { name: "bt", source: .Path { path: "../lib" } }]
 }
