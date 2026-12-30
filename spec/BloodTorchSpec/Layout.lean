@@ -45,6 +45,29 @@ def contiguous : List Nat → Axes
   | [] => []
   | d :: ds => ⟨d, numel ds⟩ :: contiguous ds
 
+/-- Axes together with the position of the first element. -/
+structure Layout where
+  offset : Nat
+  axes : Axes
+  deriving Repr, DecidableEq
+
+/-- Keep `len` entries of axis `k`, starting at entry `start`. -/
+def Layout.narrow (l : Layout) (k start len : Nat) : Layout :=
+  match l.axes[k]? with
+  | none => l
+  | some a => ⟨l.offset + start * a.stride, l.axes.set k ⟨len, a.stride⟩⟩
+
+/-- Broadcast expansion with axes and sizes stored last dimension first: an axis of size 1 becomes
+one of the requested size with stride 0, and so does a missing leading axis. -/
+def expandRev : Axes → List Nat → Axes
+  | as, [] => as
+  | [], d :: ds => ⟨d, 0⟩ :: expandRev [] ds
+  | a :: as, d :: ds => (if a.dim = 1 then ⟨d, 0⟩ else a) :: expandRev as ds
+
+/-- Read a layout as if it had a larger shape, without copying. -/
+def Layout.expand (l : Layout) (shape : List Nat) : Layout :=
+  ⟨l.offset, (expandRev l.axes.reverse shape.reverse).reverse⟩
+
 /-- Every index of a shape, in row-major order. -/
 def indices : List Nat → List (List Nat)
   | [] => [[]]
@@ -61,5 +84,13 @@ def indices : List Nat → List (List Nat)
 #guard ¬ Valid (contiguous [2, 3]) [1]
 -- A scalar has one index, the empty one.
 #guard contiguous [] = [] ∧ Valid [] [] ∧ numel [] = 1
+
+-- Rows 1 and 2 of a 4 by 3 tensor.
+#guard Layout.narrow ⟨0, contiguous [4, 3]⟩ 0 1 2 = ⟨3, [⟨2, 3⟩, ⟨3, 1⟩]⟩
+-- Column 2 of the same tensor.
+#guard Layout.narrow ⟨0, contiguous [4, 3]⟩ 1 2 1 = ⟨2, [⟨4, 3⟩, ⟨1, 1⟩]⟩
+-- A 3 by 1 tensor read as 2 by 3 by 4.
+#guard Layout.expand ⟨5, contiguous [3, 1]⟩ [2, 3, 4] = ⟨5, [⟨2, 0⟩, ⟨3, 1⟩, ⟨4, 0⟩]⟩
+#guard (indices [3, 2]).map (position (Layout.expand ⟨0, contiguous [3, 1]⟩ [3, 2]).axes) = [0, 0, 1, 1, 2, 2]
 
 end BloodTorchSpec

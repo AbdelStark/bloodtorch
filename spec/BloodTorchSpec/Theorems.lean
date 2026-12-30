@@ -43,6 +43,51 @@ theorem span_contiguous : ∀ ds : List Nat, (∀ d ∈ ds, 0 < d) →
       simp only [span, contiguous, numel, Nat.add_sub_cancel, Nat.succ_mul]
       omega
 
+theorem span_set {as : Axes} {k : Nat} {a : Axis} {start len : Nat} (ha : as[k]? = some a)
+    (h : start + len ≤ a.dim) (h0 : 0 < len) :
+    start * a.stride + span (as.set k ⟨len, a.stride⟩) ≤ span as := by
+  induction as generalizing k with
+  | nil => simp at ha
+  | cons b bs ih =>
+    cases k with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at ha
+      subst ha
+      have := Nat.mul_le_mul_right b.stride (show start + (len - 1) ≤ b.dim - 1 by omega)
+      rw [Nat.add_mul] at this
+      simp only [List.set_cons_zero, span]; omega
+    | succ k =>
+      have := ih (by simpa using ha)
+      simp only [List.set_cons_succ, span]; omega
+
+/-- `narrow` preserves TEN-1. -/
+theorem narrow_in_bounds {l : Layout} {n k start len : Nat} {a : Axis}
+    (wf : l.offset + span l.axes < n) (ha : l.axes[k]? = some a)
+    (h : start + len ≤ a.dim) (h0 : 0 < len) :
+    (l.narrow k start len).offset + span (l.narrow k start len).axes < n := by
+  have := span_set ha h h0
+  simp only [Layout.narrow, ha]; omega
+
+theorem span_expandRev_le : ∀ (as : Axes) (ds : List Nat), span (expandRev as ds) ≤ span as
+  | as, [] => by simp [expandRev]
+  | [], d :: ds => by
+      have := span_expandRev_le [] ds
+      simp only [expandRev, span] at *; omega
+  | a :: as, d :: ds => by
+      have := span_expandRev_le as ds
+      simp only [expandRev, span]
+      split <;> simp_all <;> omega
+
+/-- Reading through a broadcast layout stays inside the original buffer. -/
+theorem broadcast_position_in_bounds {l : Layout} {n : Nat} (shape is : List Nat)
+    (wf : l.offset + span l.axes < n) (h : Valid (l.expand shape).axes is) :
+    (l.expand shape).offset + position (l.expand shape).axes is < n := by
+  refine in_bounds _ n _ is ?_ h
+  have h1 := span_expandRev_le l.axes.reverse shape.reverse
+  have h2 := span_perm (List.reverse_perm l.axes)
+  have h3 := span_perm (List.reverse_perm (expandRev l.axes.reverse shape.reverse))
+  simp only [Layout.expand]; omega
+
 /-- A layout with a zero-size dimension has no valid index, so `in_bounds` holds vacuously there. -/
 theorem not_valid_of_zero_dim {as : Axes} {a : Axis} (ha : a ∈ as) (hz : a.dim = 0) :
     ∀ is, ¬ Valid as is := by
