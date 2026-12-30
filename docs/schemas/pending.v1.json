@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodtorch.pending.v1",
+  "description": "Cases that a reference change left failing until the kernel change that follows it. See RFC-0017.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "cases"],
+  "properties": {
+    "schema": { "const": "bloodtorch.pending.v1" },
+    "cases": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["suite", "op", "case"],
+        "properties": {
+          "suite": { "enum": ["ops", "grads", "lean", "tokenizer", "llm"] },
+          "op": { "type": "string", "minLength": 1 },
+          "case": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

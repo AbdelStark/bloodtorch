@@ -8,8 +8,9 @@ Lean, Python, and Blood exchange data through these documents. Each has a `schem
 | [`fixtures.v1`](fixtures.v1.json) | Size, digest, producer, and command of each generated fixture | `fixtures/manifest.json` |
 | [`tolerances.v1`](tolerances.v1.json) | The comparison tolerances of [RFC-0014](../rfcs/RFC-0014-golden-traces-and-differential-testing.md#tolerances) | `fixtures/tolerances.json` |
 | [`models.v1`](models.v1.json) | Pinned reference checkpoints with the digest of each file | `fixtures/models.json` |
+| [`pending.v1`](pending.v1.json) | Cases left failing between the two steps of a [semantic change](../rfcs/RFC-0017-ci-gates-isolation-and-site.md#isolation-rules) | `fixtures/pending.json` |
 
-All four reject unknown fields, so every addition is a new version with a new file. Two rules hold beyond what JSON Schema can express: the number of `bits` in a trace tensor equals the product of its `shape`, and `NaN` and `Infinity` are not JSON.
+All reject unknown fields, so every addition is a new version with a new file. Two rules hold beyond what JSON Schema can express: the number of `bits` in a trace tensor equals the product of its `shape`, and `NaN` and `Infinity` are not JSON.
 
 ## Checking
 
@@ -17,4 +18,4 @@ All four reject unknown fields, so every addition is a new version with a new fi
 uv run --directory tools python fixtures.py
 ```
 
-This validates every document under `fixtures/` and compares each generated file with its digest. A file that the manifest does not list is an error. The manifest omits the files that are edited by hand: itself, `tolerances.json`, and `models.json`.
+This validates every document under `fixtures/` and compares each generated file with its digest. A file that the manifest does not list is an error. The manifest omits the files that are edited by hand: itself, `tolerances.json`, `models.json`, and `pending.json`.

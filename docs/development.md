@@ -48,6 +48,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 |---|---|---|
 | `core` | Linux x86-64, macOS arm64 | `blood check && blood lint && blood test --release` |
 | `spec` | Linux x86-64 | See [spec/README.md](../spec/README.md#checks) |
+| `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests` and `uv run python fixtures.py` |
 
 CI installs the toolchain through `.github/actions/setup-blood`, which accepts only the archives listed in its `SHA256SUMS`. A pin change updates that file. Tests run without a network connection. Nothing is retried: a flaky test is a defect.
