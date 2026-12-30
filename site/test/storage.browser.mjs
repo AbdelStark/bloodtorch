@@ -189,29 +189,57 @@ async function waitForResult(ws, sessionId) {
   throw new Error('browser test timed out')
 }
 
-async function runCase(port, name, quota) {
-  const userDir = mkdtempSync(join(tmpdir(), 'bt-chrome-'))
-  const debugPort = 9200 + Math.floor(Math.random() * 500)
-  const chrome = spawn(chromePath(), [
+function chromeArgs(userDir) {
+  const args = [
     '--headless=new',
     '--disable-gpu',
     '--no-first-run',
+    '--remote-debugging-address=127.0.0.1',
+    '--remote-debugging-port=0',
     `--user-data-dir=${userDir}`,
-    `--remote-debugging-port=${debugPort}`,
     'about:blank',
-  ], { stdio: 'ignore' })
+  ]
+  if (process.platform === 'linux') args.unshift('--disable-dev-shm-usage', '--no-sandbox')
+  return args
+}
+
+function collectOutput(stream) {
+  let text = ''
+  stream.setEncoding('utf8')
+  stream.on('data', (chunk) => { text += chunk })
+  return () => text
+}
+
+async function startChrome() {
+  const userDir = mkdtempSync(join(tmpdir(), 'bt-chrome-'))
+  const chrome = spawn(chromePath(), chromeArgs(userDir), { stdio: ['ignore', 'pipe', 'pipe'] })
+  const stdout = collectOutput(chrome.stdout)
+  const stderr = collectOutput(chrome.stderr)
+  const output = () => `${stdout()}${stderr()}`.trim()
+  let spawnError = null
+  chrome.on('error', (error) => { spawnError = error })
+  const deadline = Date.now() + 20000
   try {
-    let version
-    for (let i = 0; i < 50; i++) {
-      try {
-        version = await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json()
-        break
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 100))
+    while (Date.now() < deadline) {
+      if (spawnError) throw spawnError
+      if (chrome.exitCode !== null || chrome.signalCode !== null) {
+        throw new Error(`Chrome exited before DevTools started: ${output() || 'no output'}`)
       }
+      const match = /DevTools listening on (ws:\/\/\S+)/.exec(output())
+      if (match) return { chrome, url: match[1] }
+      await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    if (!version) throw new Error('Chrome did not start')
-    const ws = await openSocket(version.webSocketDebuggerUrl)
+    throw new Error(`Chrome did not start: ${output() || 'no DevTools URL'}`)
+  } catch (error) {
+    chrome.kill('SIGKILL')
+    throw error
+  }
+}
+
+async function runCase(port, name, quota) {
+  const { chrome, url } = await startChrome()
+  try {
+    const ws = await openSocket(url)
     const { targetId } = await cdp(ws, 'Target.createTarget', { url: 'about:blank' })
     const { sessionId } = await cdp(ws, 'Target.attachToTarget', { targetId, flatten: true })
     await cdp(ws, 'Runtime.enable', {}, sessionId)
