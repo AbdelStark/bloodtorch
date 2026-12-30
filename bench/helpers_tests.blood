@@ -43,3 +43,9 @@ pub fn number(c: TraceCase, name: str) -> f64 fails { std.NotFound } {
     if c.attrs.get_view(name) is .Some(v) && v.as_f64() is .Some(x) { return x }
     fail std.NotFound {}
 }
+
+/// A text attribute.
+pub fn text(c: TraceCase, name: str) -> str fails { std.NotFound } {
+    if c.attrs.get_view(name) is .Some(v) && v.as_str() is .Some(x) { return x }
+    fail std.NotFound {}
+}
