@@ -16,7 +16,7 @@ The native run uses SmolLM2-135M-Instruct at the revision pinned in [`fixtures/m
 
 The decode ids are compared with the golden in `protocol.json`. A mismatch discards the result, exits 1, and writes no snapshot. If the platform cannot report peak memory, that result is marked `skipped` and is never written as zero.
 
-WebAssembly bundle size is a later protocol step.
+WebAssembly uses the same protocol through the RFC-0015 ABI. `node bench/wasm/run.mjs` writes a snapshot with `js_engine` set and `target` `wasm32-unknown-unknown`. Resident memory is the size of linear memory. `bundle` records the raw and gzip -9 sizes of `bloodtorch.wasm` and prints the size of each wasm section. `--only bundle` does not load the checkpoint.
 
 ## Record
 
@@ -27,6 +27,12 @@ blood run --release bt.bench.main -- run --out runs/base.json
 ```
 
 `--only prefill`, `--only decode`, `--only matmul`, `--only kernels`, or `--only memory` runs one of them. Without `--out` the snapshot goes to standard output. Always pass `--release` and no other build flag: the program cannot see how it was compiled, and the snapshot states what the protocol prescribes. `BLOOD_CPU` is recorded as `cpu_target`.
+
+The WebAssembly runner takes the same `--out` flag. `--only` accepts `prefill`, `decode`, `memory`, or `bundle`:
+
+```sh
+node bench/wasm/run.mjs --out runs/wasm.json
+```
 
 `matmul` measures `bt.ops.linear`. The run stops without a snapshot if the result differs from the reference kernel in any bit. `kernels` times the other kernels of `bt.ops`, in ms for one row.
 
