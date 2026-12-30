@@ -143,6 +143,7 @@ jobs:
           node wasm/test/parity.mjs | tee runs/wasm.txt
           grep '^fingerprint ' runs/wasm.txt > runs/fingerprint.txt
           node wasm/test/abi.mjs
+          node --test site/test
         env:
           BLOOD_CC: clang
           BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld

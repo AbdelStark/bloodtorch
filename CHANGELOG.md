@@ -54,6 +54,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bloodtorch run` loads a local checkpoint, encodes a prompt, and streams generated text.
 - WebAssembly model ABI of RFC-0015: load through host imports, pull generated text, and read `timings.v1`.
 - Site build renders Markdown with the first-party `md` package. The landing page shows generated proof and benchmark claims, each with its commit.
+- Inference worker for the RFC-0015 protocol: load local files, generate, stop between tokens, and replace the instance after a trap.
 
 ### Numerics
 
