@@ -1,0 +1,172 @@
+// Load validated checkpoint tensors into a module. See RFC-0009.
+namespace bt.hub
+
+priv const CHUNK: u64 = 1048576
+
+priv struct Shard {
+    file: str
+    header: Header
+}
+
+/// Loads every checkpoint tensor into `m`. Tied names may be absent. Nothing is stored until ST-8 passes.
+pub fn load_into<M: bt.nn.Module>(mut m: M, tied: [str]) -> () needs { bt.HubIO } fails { LoadError } {
+    let files = resolve_shards()?
+    let shards = read_headers(files)?
+    check_st8(m, tied, shards)?
+    for shard in shards { load_shard(mut m, shard)? }
+}
+
+priv fn read_headers(files: Vec<str>) -> Vec<Shard> needs { bt.HubIO } fails { LoadError } {
+    let shards: Vec<Shard> = []
+    for file in files {
+        shards.push(Shard { file: file.clone(), header: read_shard_header(file)? })
+    }
+    shards
+}
+
+priv fn check_st8<M: bt.nn.Module>(m: M, tied: [str], shards: Vec<Shard>) -> () fails { LoadError } {
+    let specs: Vec<bt.nn.ParamSpec> = []
+    m.named_parameters("", mut specs)
+    for shard in shards {
+        for tensor in shard.header.tensors {
+            if !has_param(specs, tensor.name) { fail .UnexpectedTensor { tensor: tensor.name.clone() } }
+        }
+    }
+    for spec in specs {
+        if !has_tensor(shards, spec.name) && !has_tied(tied, spec.name) {
+            fail .MissingTensor { tensor: spec.name.clone() }
+        }
+    }
+    for shard in shards {
+        for tensor in shard.header.tensors {
+            let want = param_shape(specs, tensor.name)
+            if tensor.shape != want {
+                fail .ShapeMismatch { tensor: tensor.name.clone(), want, got: tensor.shape.clone() }
+            }
+        }
+    }
+}
+
+priv fn load_shard<M: bt.nn.Module>(mut m: M, shard: Shard) -> () needs { bt.HubIO } fails { LoadError } {
+    for tensor in shard.header.tensors {
+        let loaded = load_tensor(shard.file, shard.header.data_start, tensor)?
+        m.assign(tensor.name, move loaded) catch {
+            bt.nn.ParamError.ShapeMismatch { name, want, got } =>
+                fail .ShapeMismatch { tensor: name, want, got }
+            bt.nn.ParamError.UnknownName { name } => fail .UnexpectedTensor { tensor: name }
+        }
+    }
+}
+
+priv fn load_tensor(file: str, data_start: u64, info: TensorInfo) -> bt.Tensor needs { bt.HubIO } fails { LoadError } {
+    let start = data_start + info.begin
+    let nbytes = info.end - info.begin
+    let z: u8 = 0
+    let buf: Vec<u8> = Vec.filled(CHUNK, z)
+    let storage = match info.dtype {
+        .F32 => bt.Storage.F32(decode_f32(file, start, nbytes, mut buf)?)
+        .F16 => bt.Storage.F16(decode_f16(file, start, nbytes, mut buf)?)
+        .Bf16 => bt.Storage.Bf16(decode_bf16(file, start, nbytes, mut buf)?)
+    }
+    try { bt.from_storage(move storage, info.shape.view_of())? } catch {
+        e => fail .BadOffsets { tensor: info.name.clone(), begin: info.begin, end: info.end }
+    }
+}
+
+priv fn decode_f32(file: str, start: u64, nbytes: u64, mut buf: Vec<u8>) -> Vec<f32> needs { bt.HubIO } fails { LoadError } {
+    let out: Vec<f32> = Vec.with_capacity(nbytes / 4)
+    let at: u64 = 0
+    while at < nbytes {
+        let n = chunk_len(nbytes - at)
+        let piece = buf.slice_mut(0, n)
+        if n > 0 { bt.HubIO.read_at(file, start + at, mut piece)? }
+        push_f32(mut out, piece)
+        at += n
+    }
+    out
+}
+
+priv fn decode_f16(file: str, start: u64, nbytes: u64, mut buf: Vec<u8>) -> Vec<f16> needs { bt.HubIO } fails { LoadError } {
+    let out: Vec<f16> = Vec.with_capacity(nbytes / 2)
+    let at: u64 = 0
+    while at < nbytes {
+        let n = chunk_len(nbytes - at)
+        let piece = buf.slice_mut(0, n)
+        if n > 0 { bt.HubIO.read_at(file, start + at, mut piece)? }
+        push_f16(mut out, piece)
+        at += n
+    }
+    out
+}
+
+priv fn decode_bf16(file: str, start: u64, nbytes: u64, mut buf: Vec<u8>) -> Vec<u16> needs { bt.HubIO } fails { LoadError } {
+    let out: Vec<u16> = Vec.with_capacity(nbytes / 2)
+    let at: u64 = 0
+    while at < nbytes {
+        let n = chunk_len(nbytes - at)
+        let piece = buf.slice_mut(0, n)
+        if n > 0 { bt.HubIO.read_at(file, start + at, mut piece)? }
+        push_bf16(mut out, piece)
+        at += n
+    }
+    out
+}
+
+priv fn chunk_len(remain: u64) -> u64 {
+    if remain < CHUNK { remain } else { CHUNK }
+}
+
+priv fn push_f32(mut out: Vec<f32>, piece: [u8]) -> () {
+    let i: u64 = 0
+    while i < piece.len() {
+        let bits = le32(piece, i)
+        out.push(std.f32.from_bits(bits))
+        i += 4
+    }
+}
+
+priv fn push_f16(mut out: Vec<f16>, piece: [u8]) -> () {
+    let i: u64 = 0
+    while i < piece.len() {
+        out.push(std.f16.from_bits(le16(piece, i)))
+        i += 2
+    }
+}
+
+priv fn push_bf16(mut out: Vec<u16>, piece: [u8]) -> () {
+    let i: u64 = 0
+    while i < piece.len() {
+        out.push(le16(piece, i))
+        i += 2
+    }
+}
+
+priv fn le16(bytes: [u8], at: u64) -> u16 {
+    bytes[at].to_u16() | (bytes[at + 1].to_u16() << 8)
+}
+
+priv fn le32(bytes: [u8], at: u64) -> u32 {
+    bytes[at].to_u32() | (bytes[at + 1].to_u32() << 8) | (bytes[at + 2].to_u32() << 16) | (bytes[at + 3].to_u32() << 24)
+}
+
+priv fn has_tied(tied: [str], name: str) -> bool {
+    for item in tied { if item == name { return true } }
+    false
+}
+
+priv fn has_param(specs: Vec<bt.nn.ParamSpec>, name: str) -> bool {
+    for spec in specs { if spec.name == name { return true } }
+    false
+}
+
+priv fn has_tensor(shards: Vec<Shard>, name: str) -> bool {
+    for shard in shards {
+        for tensor in shard.header.tensors { if tensor.name == name { return true } }
+    }
+    false
+}
+
+priv fn param_shape(specs: Vec<bt.nn.ParamSpec>, name: str) -> Vec<u64> {
+    for spec in specs { if spec.name == name { return spec.shape.clone() } }
+    []
+}

@@ -1,0 +1,234 @@
+namespace bt.hub
+
+priv struct Hold {
+    weight: bt.Tensor
+    bias: Option<bt.Tensor>
+    extra: Option<bt.Tensor>
+    weight_shape: Vec<u64>
+    bias_shape: Vec<u64>
+    extra_shape: Vec<u64>
+}
+
+impl bt.nn.Module for Hold {
+    fn named_parameters(m: Hold, prefix: str, mut out: Vec<bt.nn.ParamSpec>) -> () {
+        out.push(bt.nn.ParamSpec { name: "${prefix}weight", shape: m.weight_shape.clone() })
+        if m.bias is .Some(_) {
+            out.push(bt.nn.ParamSpec { name: "${prefix}bias", shape: m.bias_shape.clone() })
+        }
+        if m.extra is .Some(_) {
+            out.push(bt.nn.ParamSpec { name: "${prefix}extra", shape: m.extra_shape.clone() })
+        }
+    }
+
+    fn assign(mut m: Hold, name: str, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
+        if name == "weight" {
+            if bt.shape(t) != m.weight_shape {
+                fail .ShapeMismatch { name: name.clone(), want: m.weight_shape.clone(), got: bt.shape(t) }
+            }
+            m.weight = t
+            return
+        }
+        if name == "bias" && m.bias is .Some(_) {
+            if bt.shape(t) != m.bias_shape {
+                fail .ShapeMismatch { name: name.clone(), want: m.bias_shape.clone(), got: bt.shape(t) }
+            }
+            m.bias = .Some(t)
+            return
+        }
+        if name == "extra" && m.extra is .Some(_) {
+            if bt.shape(t) != m.extra_shape {
+                fail .ShapeMismatch { name: name.clone(), want: m.extra_shape.clone(), got: bt.shape(t) }
+            }
+            m.extra = .Some(t)
+            return
+        }
+        fail .UnknownName { name: name.clone() }
+    }
+}
+
+priv fn hold(weight: [u64], bias: Option<[u64]>, extra: Option<[u64]>) -> Hold fails { bt.TensorError } {
+    let w = bt.zeros(weight)?
+    let b: Option<bt.Tensor> = if bias is .Some(shape) { .Some(bt.zeros(shape)?) } else { .None }
+    let e: Option<bt.Tensor> = if extra is .Some(shape) { .Some(bt.zeros(shape)?) } else { .None }
+    Hold {
+        weight: w,
+        bias: b,
+        extra: e,
+        weight_shape: weight.to_vec(),
+        bias_shape: if bias is .Some(shape) { shape.to_vec() } else { [] },
+        extra_shape: if extra is .Some(shape) { shape.to_vec() } else { [] }
+    }
+}
+
+priv fn f32_bytes(values: [f32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for x in values {
+        let bits = x.to_bits()
+        for i in 0..4 { out.push((bits >> (8 * i).to_u32()).to_u8()) }
+    }
+    out
+}
+
+priv fn pack_data(json: str, data: [u8]) -> Vec<u8> {
+    let header = std.bytes.of_str(json)
+    let out = u64_le(header.len())
+    for b in header.view_of() { out.push(b) }
+    for b in data { out.push(b) }
+    out
+}
+
+priv fn load_hold(mut m: Hold, move files: Map<str, Vec<u8>>, tied: [str]) -> () fails { LoadError } {
+    provide { bt.HubIO.Mem(move files) } { load_into(mut m, tied)? }
+}
+
+priv fn load_err(mut m: Hold, move files: Map<str, Vec<u8>>, tied: [str]) -> Option<LoadError> {
+    (try { load_hold(mut m, move files, tied)? }).err()
+}
+
+priv fn cut_file(files: Map<str, Vec<u8>>, file: str) -> view Vec<u8> fails { LoadError } {
+    if files.get_view(file) is .Some(bytes) { return bytes }
+    fail .NotFound { file: file.clone() }
+}
+
+priv layer HubIO.Cut(move files: Map<str, Vec<u8>>, cut: u64): bt.HubIO {
+    fn size(file: str) -> u64 fails { LoadError } { cut_file(files, file)?.len() }
+    fn read_at(file: str, at: u64, mut into: [u8]) -> () fails { LoadError } {
+        if at >= cut { fail .ShortRead { file: file.clone(), at, want: into.len() } }
+        let bytes = cut_file(files, file)?
+        let want = into.len()
+        if at > bytes.len() || bytes.len() - at < want { fail .ShortRead { file: file.clone(), at, want } }
+        for i in 0..want { into[i] = bytes[at + i] }
+    }
+}
+
+test "load_into stores a single-file checkpoint" {
+    let m = hold([2], .None, .None)?
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors", pack_data(r#"{"weight":{"dtype":"F32","shape":[2],"data_offsets":[0,8]}}"#, f32_bytes([1.0, 2.0]).view_of()))
+    load_hold(mut m, move files, [])?
+    assert bt.to_vec(m.weight) == [1.0, 2.0]
+}
+
+test "ST-8: a missing tensor is MissingTensor" {
+    let m = hold([2], .Some([2]), .None)?
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors", pack_data(r#"{"weight":{"dtype":"F32","shape":[2],"data_offsets":[0,8]}}"#, f32_bytes([1.0, 2.0]).view_of()))
+    assert load_err(mut m, move files, []) == .Some(.MissingTensor { tensor: "bias" })
+}
+
+test "ST-8: an unexpected tensor is UnexpectedTensor" {
+    let m = hold([2], .None, .None)?
+    let json = r#"{"weight":{"dtype":"F32","shape":[2],"data_offsets":[0,8]},"extra":{"dtype":"F32","shape":[1],"data_offsets":[8,12]}}"#
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors", pack_data(json, f32_bytes([1.0, 2.0, 3.0]).view_of()))
+    assert load_err(mut m, move files, []) == .Some(.UnexpectedTensor { tensor: "extra" })
+}
+
+test "ST-8: a misshapen tensor is ShapeMismatch" {
+    let m = hold([2], .None, .None)?
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors", pack_data(r#"{"weight":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#, f32_bytes([1.0]).view_of()))
+    let err = load_err(mut m, move files, [])
+    assert err is .Some(.ShapeMismatch { tensor, want, got }) && tensor == "weight" && want == [2] && got == [1]
+}
+
+test "a tied name may be absent" {
+    let m = hold([2], .Some([2]), .None)?
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors", pack_data(r#"{"weight":{"dtype":"F32","shape":[2],"data_offsets":[0,8]}}"#, f32_bytes([1.0, 2.0]).view_of()))
+    load_hold(mut m, move files, ["bias"])?
+    assert bt.to_vec(m.weight) == [1.0, 2.0]
+}
+
+test "a three-shard model equals its single-file form in bits" {
+    let json = r#"{"weight":{"dtype":"BF16","shape":[2],"data_offsets":[0,4]},"bias":{"dtype":"F16","shape":[2],"data_offsets":[4,8]},"extra":{"dtype":"F32","shape":[1],"data_offsets":[8,12]}}"#
+    let data: Vec<u8> = [0x80, 0x3f, 0x00, 0x40, 0x00, 0x3c, 0x00, 0x40, 0x00, 0x00, 0x80, 0x3f]
+    let single: Map<str, Vec<u8>> = Map.new()
+    single.insert("model.safetensors", pack_data(json, data.view_of()))
+    let a = hold([2], .Some([2]), .Some([1]))?
+    load_hold(mut a, move single, [])?
+
+    let sharded: Map<str, Vec<u8>> = Map.new()
+    sharded.insert("model.safetensors.index.json", std.bytes.of_str(r#"{"weight_map":{"weight":"a.safetensors","bias":"b.safetensors","extra":"c.safetensors"}}"#))
+    sharded.insert("a.safetensors", pack_data(r#"{"weight":{"dtype":"BF16","shape":[2],"data_offsets":[0,4]}}"#, [0x80, 0x3f, 0x00, 0x40]))
+    sharded.insert("b.safetensors", pack_data(r#"{"bias":{"dtype":"F16","shape":[2],"data_offsets":[0,4]}}"#, [0x00, 0x3c, 0x00, 0x40]))
+    sharded.insert("c.safetensors", pack_data(r#"{"extra":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#, [0x00, 0x00, 0x80, 0x3f]))
+    let b = hold([2], .Some([2]), .Some([1]))?
+    load_hold(mut b, move sharded, [])?
+    assert bt.dtype(a.weight) == .Bf16 && bt.dtype(b.weight) == .Bf16
+    assert bt.to_vec(a.weight) == bt.to_vec(b.weight)
+    let .Some(ab) = a.bias else { assert false; return }
+    let .Some(bb) = b.bias else { assert false; return }
+    assert bt.dtype(ab) == .F16 && bt.to_vec(ab) == bt.to_vec(bb)
+    let .Some(ae) = a.extra else { assert false; return }
+    let .Some(be) = b.extra else { assert false; return }
+    assert bt.to_vec(ae) == bt.to_vec(be)
+}
+
+test "ERR-3: a failed load leaves the module usable" {
+    let m = hold([2], .None, .None)?
+    let before = bt.to_vec(m.weight)
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors", pack_data(r#"{"weight":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#, f32_bytes([9.0]).view_of()))
+    assert load_err(mut m, move files, []) is .Some(.ShapeMismatch { .. })
+    assert bt.to_vec(m.weight) == before
+    m.assign("weight", bt.tensor([3.0, 4.0], [2])?)?
+    assert bt.to_vec(m.weight) == [3.0, 4.0]
+}
+
+test "a file that shrinks after validation gives ShortRead" {
+    let m = hold([2], .None, .None)?
+    let bytes = pack_data(r#"{"weight":{"dtype":"F32","shape":[2],"data_offsets":[0,8]}}"#, f32_bytes([1.0, 2.0]).view_of())
+    let cut = bytes.len() - 8
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors", bytes)
+    let err = (try {
+        provide { HubIO.Cut(move files, cut) } { load_into(mut m, [])? }
+    }).err()
+    assert err is .Some(.ShortRead { .. })
+}
+
+priv fn prefix_of(json: str) -> Vec<u8> {
+    let header = std.bytes.of_str(json)
+    let out = u64_le(header.len())
+    for b in header.view_of() { out.push(b) }
+    out
+}
+
+priv layer HubIO.Zeros(move prefix: Vec<u8>, size: u64): bt.HubIO {
+    fn size(file: str) -> u64 fails { LoadError } {
+        if file != "model.safetensors" { fail .NotFound { file: file.clone() } }
+        size
+    }
+    fn read_at(file: str, at: u64, mut into: [u8]) -> () fails { LoadError } {
+        if file != "model.safetensors" { fail .NotFound { file: file.clone() } }
+        let want = into.len()
+        if at > size || size - at < want { fail .ShortRead { file: file.clone(), at, want } }
+        let z: u8 = 0
+        for i in 0..want {
+            let pos = at + i
+            into[i] = if pos < prefix.len() { prefix[pos] } else { z }
+        }
+    }
+}
+
+test "loading a 64 MB model peaks below model size plus 8 MB" {
+    let n: u64 = 32 * 1024 * 1024
+    let json = "{\"weight\":{\"dtype\":\"BF16\",\"shape\":[$n],\"data_offsets\":[0,${n * 2}]}}"
+    let prefix = prefix_of(json)
+    let size = prefix.len() + n * 2
+    let m = Hold {
+        weight: bt.zeros([1])?,
+        bias: .None,
+        extra: .None,
+        weight_shape: [n],
+        bias_shape: [],
+        extra_shape: []
+    }
+    let before = std.perf.heap_bytes()
+    provide { HubIO.Zeros(move prefix, size) } { load_into(mut m, [])? }
+    let after = std.perf.heap_bytes()
+    assert bt.numel(m.weight) == n
+    assert bt.dtype(m.weight) == .Bf16
+    assert after < before + n * 2 + 8 * 1024 * 1024
+}
