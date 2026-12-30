@@ -1,0 +1,72 @@
+namespace bt.hub
+
+priv fn filled(n: u64, value: u8) -> Vec<u8> {
+    Vec.filled(n, value)
+}
+
+priv fn digest_of(move data: Vec<u8>) -> [u8; 32] fails { LoadError } {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("blob", move data)
+    provide { bt.HubIO.Mem(move files) } { sha256("blob")? }
+}
+
+priv fn hex_of(digest: [u8; 32]) -> str {
+    std.enc.hex_str(digest)
+}
+
+priv layer HubIO.Fill(size: u64, value: u8): bt.HubIO {
+    fn size(file: str) -> u64 fails { LoadError } {
+        if file != "blob" { fail .NotFound { file: file.clone() } }
+        size
+    }
+    fn read_at(file: str, at: u64, mut into: [u8]) -> () fails { LoadError } {
+        if file != "blob" { fail .NotFound { file: file.clone() } }
+        let want = into.len()
+        if want > 1048576 { fail .Io { file: file.clone(), detail: "read larger than 1 MiB" } }
+        if at > size || size - at < want { fail .ShortRead { file: file.clone(), at, want } }
+        for i in 0..want { into[i] = value }
+    }
+}
+
+test "published SHA-256 test vectors" {
+    assert hex_of(digest_of(std.bytes.of_str(""))?) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    assert hex_of(digest_of(std.bytes.of_str("abc"))?) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    assert hex_of(digest_of(std.bytes.of_str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))?)
+        == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    let million = filled(1000000, 97)
+    assert hex_of(digest_of(move million)?) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+}
+
+test "sizes around the block and buffer boundaries" {
+    let sizes: [u64] = [0, 1, 55, 56, 63, 64, 65, 1048575, 1048576, 1048577]
+    for n in sizes {
+        let data = filled(n, 7)
+        let want = std.crypto.sha256(data.view_of())
+        let got = digest_of(move data)?
+        assert hex_of(got) == hex_of(want)
+    }
+}
+
+test "memory use is independent of file size" {
+    let before = std.perf.heap_bytes()
+    provide { HubIO.Fill(8 * 1048576, 1) } { sha256("blob")? }
+    let after = std.perf.heap_bytes()
+    assert after < before + 2 * 1048576
+}
+
+test "a missing file gives NotFound" {
+    let files: Map<str, Vec<u8>> = Map.new()
+    let missing = false
+    provide { bt.HubIO.Mem(move files) } {
+        try { sha256("blob")?; () } catch {
+            LoadError.NotFound { file } => { missing = file == "blob" }
+            LoadError.Io { .. } | LoadError.ShortRead { .. } | LoadError.HeaderTooLarge { .. }
+            | LoadError.BadHeader { .. } | LoadError.BadOffsets { .. } | LoadError.UnsupportedDType { .. }
+            | LoadError.DuplicateTensor { .. } | LoadError.MissingTensor { .. }
+            | LoadError.UnexpectedTensor { .. } | LoadError.BadIndex { .. } | LoadError.UnsafePath { .. }
+            | LoadError.ShapeMismatch { .. } | LoadError.BadConfig { .. }
+            | LoadError.UnsupportedConfig { .. } => { missing = false }
+        }
+    }
+    assert missing
+}
