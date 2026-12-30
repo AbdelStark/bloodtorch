@@ -88,6 +88,30 @@ The KV cache byte size overflows `u64`, or does not fit the address space.
 
 Remedy: use a smaller `max_seq`, or fewer layers, heads, or head dimensions.
 
+## model.token_out_of_range
+
+A token id is at or above `vocab_size`.
+
+Remedy: pass ids below `vocab_size`.
+
+## model.position_out_of_range
+
+A position is at or above `max_position_embeddings`.
+
+Remedy: pass a position below `max_position_embeddings`.
+
+## model.cache_mismatch
+
+The KV cache shape does not match the model.
+
+Remedy: open the cache with `Llama.kv_shape` for this model.
+
+## model.non_finite_logits
+
+A logit is NaN or infinite.
+
+Remedy: stop generation and check the loaded weights.
+
 ## load.not_found
 
 The source has no file of that name.

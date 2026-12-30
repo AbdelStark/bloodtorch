@@ -1,0 +1,301 @@
+// Llama and Qwen2 parameter structure. See RFC-0011 and RFC-0007.
+namespace bt.models.llama
+
+priv const CONFIG_LIMIT: u64 = 1000000
+
+/// Query, key, value, and output projections of one layer.
+pub struct Attention {
+    pub q_proj: bt.nn.Linear
+    pub k_proj: bt.nn.Linear
+    pub v_proj: bt.nn.Linear
+    pub o_proj: bt.nn.Linear
+}
+
+/// SwiGLU projections of one layer.
+pub struct Mlp {
+    pub gate_proj: bt.nn.Linear
+    pub up_proj: bt.nn.Linear
+    pub down_proj: bt.nn.Linear
+}
+
+/// One decoder block: attention, MLP, and the two RMS norms.
+pub struct DecoderLayer {
+    pub self_attn: Attention
+    pub mlp: Mlp
+    pub input_layernorm: bt.nn.RMSNorm
+    pub post_attention_layernorm: bt.nn.RMSNorm
+}
+
+/// Token embedding, decoder layers, and the final RMS norm.
+pub struct Model {
+    pub embed_tokens: bt.nn.Embedding
+    pub layers: Vec<DecoderLayer>
+    pub norm: bt.nn.RMSNorm
+}
+
+/// `Tied` reuses `model.embed_tokens.weight` as the output projection.
+pub enum LmHead {
+    Tied
+    Own(bt.nn.Linear)
+}
+
+/// A Llama or Qwen2 decoder. Parameter names equal the checkpoint keys.
+pub struct Llama {
+    pub config: bt.hub.ModelConfig
+    pub model: Model
+    pub lm_head: LmHead
+    rope: bt.nn.RotaryEmbedding
+}
+
+/// Why a model step or forward failed.
+@derive(Show, Eq) pub enum ModelError {
+    /// Token id is at or above `vocab_size`.
+    TokenOutOfRange { id: u32, vocab: u64 }
+    /// Position is at or above `max_positions`.
+    PositionOutOfRange { position: u64, max: u64 }
+    /// The cache shape does not match the model.
+    CacheMismatch
+    /// A logit is NaN or infinite.
+    NonFiniteLogits { position: u64 }
+}
+
+/// Stable code of `e`, of the form `model.<variant>`.
+pub fn ModelError.code(e: ModelError) -> str {
+    match e {
+        .TokenOutOfRange { .. } => "model.token_out_of_range"
+        .PositionOutOfRange { .. } => "model.position_out_of_range"
+        .CacheMismatch => "model.cache_mismatch"
+        .NonFiniteLogits { .. } => "model.non_finite_logits"
+    }
+}
+
+/// One sentence that states what is wrong, then a remedy.
+pub fn ModelError.message(e: ModelError) -> str {
+    match e {
+        .TokenOutOfRange { id, vocab } =>
+            "Token id ${id} is outside the vocabulary of ${vocab}.\n  Pass ids below vocab_size."
+        .PositionOutOfRange { position, max } =>
+            "Position ${position} is outside the context of ${max}.\n  Pass a position below max_position_embeddings."
+        .CacheMismatch =>
+            "The KV cache shape does not match the model.\n  Open the cache with Llama.kv_shape for this model."
+        .NonFiniteLogits { position } =>
+            "Logits at position ${position} are not finite.\n  Stop generation and check the loaded weights."
+    }
+}
+
+/// A model of zeros. Every shape comes from `config`.
+pub fn Llama.new(move config: bt.hub.ModelConfig) -> Llama fails { bt.TensorError } {
+    let hidden = config.hidden_size
+    let q_out = checked_product("llama", config.num_heads, config.head_dim)?
+    let kv_out = checked_product("llama", config.num_kv_heads, config.head_dim)?
+    let eps = config.rms_norm_eps.to_f32()
+    let layers: Vec<DecoderLayer> = []
+    for _ in 0..config.num_layers {
+        layers.push(DecoderLayer {
+            self_attn: Attention {
+                q_proj: bt.nn.Linear.new(hidden, q_out, config.qkv_bias)?,
+                k_proj: bt.nn.Linear.new(hidden, kv_out, config.qkv_bias)?,
+                v_proj: bt.nn.Linear.new(hidden, kv_out, config.qkv_bias)?,
+                o_proj: bt.nn.Linear.new(q_out, hidden, config.o_bias)?
+            },
+            mlp: Mlp {
+                gate_proj: bt.nn.Linear.new(hidden, config.intermediate_size, config.mlp_bias)?,
+                up_proj: bt.nn.Linear.new(hidden, config.intermediate_size, config.mlp_bias)?,
+                down_proj: bt.nn.Linear.new(config.intermediate_size, hidden, config.mlp_bias)?
+            },
+            input_layernorm: bt.nn.RMSNorm.new(hidden, eps)?,
+            post_attention_layernorm: bt.nn.RMSNorm.new(hidden, eps)?
+        })
+    }
+    let lm_head = if config.tie_word_embeddings {
+        LmHead.Tied
+    } else {
+        LmHead.Own(bt.nn.Linear.new(hidden, config.vocab_size, false)?)
+    }
+    Llama {
+        rope: bt.nn.RotaryEmbedding.new(config.head_dim, config.rope_theta),
+        model: Model {
+            embed_tokens: bt.nn.Embedding.new(config.vocab_size, hidden)?,
+            layers,
+            norm: bt.nn.RMSNorm.new(hidden, eps)?
+        },
+        lm_head,
+        config
+    }
+}
+
+/// Builds the skeleton from `config.json`, then loads the checkpoint into it.
+pub fn Llama.load() -> Llama needs { bt.HubIO } fails { bt.hub.LoadError, bt.TensorError } {
+    let config_text = read_text("config.json")?
+    let generation = read_optional("generation_config.json")?
+    let config = bt.hub.parse_config(config_text, generation)?
+    let tied = config.tie_word_embeddings
+    let m = Llama.new(move config)?
+    if tied { bt.hub.load_into(mut m, ["lm_head.weight"])? }
+    else { bt.hub.load_into(mut m, [])? }
+    m
+}
+
+/// Cache shape for this model and a maximum sequence length.
+pub fn Llama.kv_shape(m: Llama, max_seq: u64) -> bt.KvShape {
+    bt.KvShape {
+        layers: m.config.num_layers,
+        kv_heads: m.config.num_kv_heads,
+        head_dim: m.config.head_dim,
+        max_seq
+    }
+}
+
+/// Scratch lengths for one decode step: hidden, query, key, value, attended, gate, up, mixed, cos, sin, logits.
+pub fn Llama.scratch_sizes(m: Llama) -> Vec<u64> {
+    let hidden = m.config.hidden_size
+    let q = m.config.num_heads * m.config.head_dim
+    let kv = m.config.num_kv_heads * m.config.head_dim
+    let intermediate = m.config.intermediate_size
+    [
+        hidden, q, kv, kv, q, intermediate, intermediate, intermediate,
+        m.config.head_dim, m.config.head_dim, m.config.vocab_size
+    ]
+}
+
+impl bt.nn.Module for Attention {
+    fn named_parameters(m: Attention, prefix: str, mut out: Vec<bt.nn.ParamSpec>) -> () {
+        bt.nn.child_parameters(m.q_proj, prefix, "q_proj", mut out)
+        bt.nn.child_parameters(m.k_proj, prefix, "k_proj", mut out)
+        bt.nn.child_parameters(m.v_proj, prefix, "v_proj", mut out)
+        bt.nn.child_parameters(m.o_proj, prefix, "o_proj", mut out)
+    }
+
+    fn assign(mut m: Attention, name: str, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
+        if bt.nn.strip_field(name, "q_proj") is .Some(rest) { m.q_proj.assign(rest, move t)?; return }
+        if bt.nn.strip_field(name, "k_proj") is .Some(rest) { m.k_proj.assign(rest, move t)?; return }
+        if bt.nn.strip_field(name, "v_proj") is .Some(rest) { m.v_proj.assign(rest, move t)?; return }
+        if bt.nn.strip_field(name, "o_proj") is .Some(rest) { m.o_proj.assign(rest, move t)?; return }
+        fail .UnknownName { name: name.clone() }
+    }
+}
+
+impl bt.nn.Module for Mlp {
+    fn named_parameters(m: Mlp, prefix: str, mut out: Vec<bt.nn.ParamSpec>) -> () {
+        bt.nn.child_parameters(m.gate_proj, prefix, "gate_proj", mut out)
+        bt.nn.child_parameters(m.up_proj, prefix, "up_proj", mut out)
+        bt.nn.child_parameters(m.down_proj, prefix, "down_proj", mut out)
+    }
+
+    fn assign(mut m: Mlp, name: str, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
+        if bt.nn.strip_field(name, "gate_proj") is .Some(rest) { m.gate_proj.assign(rest, move t)?; return }
+        if bt.nn.strip_field(name, "up_proj") is .Some(rest) { m.up_proj.assign(rest, move t)?; return }
+        if bt.nn.strip_field(name, "down_proj") is .Some(rest) { m.down_proj.assign(rest, move t)?; return }
+        fail .UnknownName { name: name.clone() }
+    }
+}
+
+impl bt.nn.Module for DecoderLayer {
+    fn named_parameters(m: DecoderLayer, prefix: str, mut out: Vec<bt.nn.ParamSpec>) -> () {
+        bt.nn.child_parameters(m.self_attn, prefix, "self_attn", mut out)
+        bt.nn.child_parameters(m.mlp, prefix, "mlp", mut out)
+        bt.nn.child_parameters(m.input_layernorm, prefix, "input_layernorm", mut out)
+        bt.nn.child_parameters(m.post_attention_layernorm, prefix, "post_attention_layernorm", mut out)
+    }
+
+    fn assign(mut m: DecoderLayer, name: str, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
+        if bt.nn.strip_field(name, "self_attn") is .Some(rest) { m.self_attn.assign(rest, move t)?; return }
+        if bt.nn.strip_field(name, "mlp") is .Some(rest) { m.mlp.assign(rest, move t)?; return }
+        if bt.nn.strip_field(name, "input_layernorm") is .Some(rest) {
+            m.input_layernorm.assign(rest, move t)?
+            return
+        }
+        if bt.nn.strip_field(name, "post_attention_layernorm") is .Some(rest) {
+            m.post_attention_layernorm.assign(rest, move t)?
+            return
+        }
+        fail .UnknownName { name: name.clone() }
+    }
+}
+
+impl bt.nn.Module for Model {
+    fn named_parameters(m: Model, prefix: str, mut out: Vec<bt.nn.ParamSpec>) -> () {
+        bt.nn.child_parameters(m.embed_tokens, prefix, "embed_tokens", mut out)
+        for i in 0..m.layers.len() {
+            bt.nn.child_parameters(m.layers[i], prefix, "layers.$i", mut out)
+        }
+        bt.nn.child_parameters(m.norm, prefix, "norm", mut out)
+    }
+
+    fn assign(mut m: Model, name: str, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
+        if bt.nn.strip_field(name, "embed_tokens") is .Some(rest) {
+            m.embed_tokens.assign(rest, move t)?
+            return
+        }
+        if bt.nn.strip_field(name, "norm") is .Some(rest) { m.norm.assign(rest, move t)?; return }
+        if bt.nn.strip_field(name, "layers") is .Some(rest) {
+            let parts = rest.split_once(".") catch {
+                NotFound => fail .UnknownName { name: name.clone() }
+            }
+            let i = std.num.parse_u64(parts.before) catch {
+                std.Malformed | std.Overflow => fail .UnknownName { name: name.clone() }
+            }
+            if i >= m.layers.len() { fail .UnknownName { name: name.clone() } }
+            m.layers[i].assign(parts.after, move t)?
+            return
+        }
+        fail .UnknownName { name: name.clone() }
+    }
+}
+
+impl bt.nn.Module for LmHead {
+    fn named_parameters(m: LmHead, prefix: str, mut out: Vec<bt.nn.ParamSpec>) -> () {
+        if m is .Own(linear) { linear.named_parameters(prefix, mut out) }
+    }
+
+    fn assign(mut m: LmHead, name: str, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
+        let head = std.mem.replace(mut m, LmHead.Tied)
+        match move head {
+            .Own(linear) => {
+                linear.assign(name, move t) catch {
+                    e => { m = .Own(linear); fail e }
+                }
+                m = .Own(linear)
+            }
+            .Tied => fail .UnknownName { name: name.clone() }
+        }
+    }
+}
+
+impl bt.nn.Module for Llama {
+    fn named_parameters(m: Llama, prefix: str, mut out: Vec<bt.nn.ParamSpec>) -> () {
+        bt.nn.child_parameters(m.model, prefix, "model", mut out)
+        bt.nn.child_parameters(m.lm_head, prefix, "lm_head", mut out)
+    }
+
+    fn assign(mut m: Llama, name: str, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
+        if bt.nn.strip_field(name, "model") is .Some(rest) { m.model.assign(rest, move t)?; return }
+        if bt.nn.strip_field(name, "lm_head") is .Some(rest) { m.lm_head.assign(rest, move t)?; return }
+        fail .UnknownName { name: name.clone() }
+    }
+}
+
+priv fn checked_product(op: str, a: u64, b: u64) -> u64 fails { bt.TensorError } {
+    if a != 0 && b > std.u64.MAX / a { fail .SizeOverflow { op: op.clone() } }
+    a * b
+}
+
+priv fn read_text(file: str) -> str needs { bt.HubIO } fails { bt.hub.LoadError } {
+    let size = bt.HubIO.size(file)?
+    if size > CONFIG_LIMIT {
+        fail .BadConfig { field: file.clone(), detail: "configuration file exceeds 1 MB" }
+    }
+    let z: u8 = 0
+    let bytes = Vec.filled(size, z)
+    if size > 0 { bt.HubIO.read_at(file, 0, mut bytes)? }
+    try { std.text.from_utf8(bytes)? } catch {
+        std.Malformed { .. } => fail .BadConfig { field: file.clone(), detail: "configuration file is not UTF-8" }
+    }
+}
+
+priv fn read_optional(file: str) -> Option<str> needs { bt.HubIO } fails { bt.hub.LoadError } {
+    try { .Some(read_text(file)?) } catch {
+        bt.hub.LoadError.NotFound { .. } => .None
+        e => fail e
+    }
+}

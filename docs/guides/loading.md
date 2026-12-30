@@ -2,6 +2,8 @@
 
 `bt.hub.load_into` fills a module from a checkpoint directory. The source is a `bt.HubIO` layer. Every file is untrusted: headers, the shard index, and tensor bytes are checked before a tensor is stored.
 
+`bt.models.llama.Llama.load` reads `config.json` and, when present, `generation_config.json`, builds the skeleton with `Llama.new`, and loads the checkpoint. A tied model omits `lm_head.weight` and keeps one copy of the embedding.
+
 ## Files
 
 If `model.safetensors` exists, that file is the checkpoint. Otherwise `model.safetensors.index.json` names the shards. Each `weight_map` value must be a bare file name.

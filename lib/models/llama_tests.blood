@@ -1,0 +1,211 @@
+namespace bt.models.llama
+
+priv fn listed<M: bt.nn.Module>(m: M) -> Vec<bt.nn.ParamSpec> {
+    let specs: Vec<bt.nn.ParamSpec> = []
+    m.named_parameters("", mut specs)
+    specs
+}
+
+priv fn names(specs: Vec<bt.nn.ParamSpec>) -> Vec<str> {
+    [spec.name.clone() for spec in specs]
+}
+
+priv fn has_name(specs: Vec<bt.nn.ParamSpec>, name: str) -> bool {
+    for spec in specs {
+        if spec.name == name { return true }
+    }
+    false
+}
+
+priv fn shape_of(specs: Vec<bt.nn.ParamSpec>, name: str) -> Vec<u64> {
+    for spec in specs {
+        if spec.name == name { return spec.shape.clone() }
+    }
+    []
+}
+
+priv fn mod1<M: bt.nn.Module>(mut m: M) -> () fails { bt.nn.ParamError, bt.TensorError } {
+    let specs = listed(m)
+    for spec in specs {
+        m.assign(spec.name, bt.zeros(spec.shape.view_of())?)?
+    }
+    let bad = try m.assign("not_a_parameter", bt.zeros([1])?)
+    assert bad.err() == .Some(.UnknownName { name: "not_a_parameter" })
+}
+
+priv fn tiny_config(tie: bool, qwen: bool) -> bt.hub.ModelConfig fails { bt.hub.LoadError } {
+    let kind = if qwen { "qwen2" } else { "llama" }
+    let tied = if tie { "true" } else { "false" }
+    let text = "{\"model_type\":\"$kind\",\"vocab_size\":32,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":4,\"num_key_value_heads\":2,\"max_position_embeddings\":32,\"rms_norm_eps\":1e-5,\"hidden_act\":\"silu\",\"tie_word_embeddings\":$tied,\"eos_token_id\":2}"
+    bt.hub.parse_config(text, .None)?
+}
+
+priv fn smol_config() -> str {
+    r#"{"model_type":"llama","vocab_size":49152,"hidden_size":576,"intermediate_size":1536,"num_hidden_layers":30,"num_attention_heads":9,"num_key_value_heads":3,"max_position_embeddings":8192,"rms_norm_eps":1e-05,"hidden_act":"silu","rope_theta":100000,"tie_word_embeddings":true,"attention_bias":false,"mlp_bias":false,"eos_token_id":2}"#
+}
+
+priv fn qwen_ref_config() -> str {
+    r#"{"model_type":"qwen2","vocab_size":151936,"hidden_size":896,"intermediate_size":4864,"num_hidden_layers":24,"num_attention_heads":14,"num_key_value_heads":2,"max_position_embeddings":32768,"rms_norm_eps":1e-06,"hidden_act":"silu","rope_theta":1000000.0,"tie_word_embeddings":true,"eos_token_id":151645}"#
+}
+
+priv fn header_matches(m: Llama, file: str, json: str, data_len: u64) -> () fails { bt.hub.LoadError } {
+    let header = bt.hub.parse_header(file, std.bytes.of_str(json).view_of(), 8 + json.len(), data_len)?
+    let specs = listed(m)
+    assert specs.len() == header.tensors.len()
+    for tensor in header.tensors {
+        assert has_name(specs, tensor.name)
+        assert shape_of(specs, tensor.name) == tensor.shape
+    }
+    for spec in specs {
+        let found = header.tensors.filter { t => t.name == spec.name }
+        assert found.len() == 1
+        assert found[0].shape == spec.shape
+    }
+}
+
+priv fn u64_le(n: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..8 { out.push((n >> (8 * i).to_u32()).to_u8()) }
+    out
+}
+
+priv fn f32_bytes(values: [f32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for x in values {
+        let bits = x.to_bits()
+        for i in 0..4 { out.push((bits >> (8 * i).to_u32()).to_u8()) }
+    }
+    out
+}
+
+priv fn pack_checkpoint(m: Llama) -> Vec<u8> {
+    let specs = listed(m)
+    let json = "{"
+    let data: Vec<u8> = []
+    let offset: u64 = 0
+    for i in 0..specs.len() {
+        if i > 0 { json.push(",") }
+        let count = numel(specs[i].shape)
+        let end = offset + count * 4
+        json.push("\"${specs[i].name}\":{\"dtype\":\"F32\",\"shape\":${specs[i].shape},\"data_offsets\":[${offset},${end}]}")
+        let fill = (i + 1).to_f32()
+        let values = Vec.filled(count, fill)
+        for b in f32_bytes(values.view_of()).view_of() { data.push(b) }
+        offset = end
+    }
+    json.push("}")
+    let header = std.bytes.of_str(json)
+    let out = u64_le(header.len())
+    for b in header.view_of() { out.push(b) }
+    for b in data.view_of() { out.push(b) }
+    out
+}
+
+priv fn numel(shape: Vec<u64>) -> u64 {
+    let n: u64 = 1
+    for d in shape { n = n * d }
+    n
+}
+
+priv fn load_files(config: str, move weights: Vec<u8>) -> Map<str, Vec<u8>> {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("config.json", std.bytes.of_str(config))
+    let name = "model"
+    name.push(".safetensors")
+    files.insert(name, move weights)
+    files
+}
+
+test "MOD-1 holds for Attention, Mlp, DecoderLayer, Model, and Llama" {
+    let attn = Attention {
+        q_proj: bt.nn.Linear.new(4, 4, false)?,
+        k_proj: bt.nn.Linear.new(4, 2, false)?,
+        v_proj: bt.nn.Linear.new(4, 2, false)?,
+        o_proj: bt.nn.Linear.new(4, 4, false)?
+    }
+    mod1(mut attn)?
+    let mlp = Mlp {
+        gate_proj: bt.nn.Linear.new(4, 8, false)?,
+        up_proj: bt.nn.Linear.new(4, 8, false)?,
+        down_proj: bt.nn.Linear.new(8, 4, false)?
+    }
+    mod1(mut mlp)?
+    let layer = DecoderLayer {
+        self_attn: attn,
+        mlp,
+        input_layernorm: bt.nn.RMSNorm.new(4, 1.0e-5)?,
+        post_attention_layernorm: bt.nn.RMSNorm.new(4, 1.0e-5)?
+    }
+    mod1(mut layer)?
+    let model = Model {
+        embed_tokens: bt.nn.Embedding.new(8, 4)?,
+        layers: [layer],
+        norm: bt.nn.RMSNorm.new(4, 1.0e-5)?
+    }
+    mod1(mut model)?
+    let llama = Llama.new(tiny_config(true, false)?)?
+    mod1(mut llama)?
+}
+
+test "MOD-2: a wrong shape leaves Llama unchanged" {
+    let m = Llama.new(tiny_config(true, false)?)?
+    let before = bt.to_vec(m.model.embed_tokens.weight)
+    let wrong = (try m.assign("model.embed_tokens.weight", bt.ones([1])?)).err()
+    assert wrong == .Some(.ShapeMismatch { name: "weight", want: [32, 16], got: [1] })
+    assert bt.to_vec(m.model.embed_tokens.weight) == before
+}
+
+test "parameter names and shapes equal both committed headers" {
+    let smol = Llama.new(bt.hub.parse_config(smol_config(), .None)?)?
+    header_matches(smol, "smollm2", smollm2_header(), 269030016)?
+    assert !has_name(listed(smol), "lm_head.weight")
+    let qwen = Llama.new(bt.hub.parse_config(qwen_ref_config(), .None)?)?
+    header_matches(qwen, "qwen", qwen_header(), 988065536)?
+    assert !has_name(listed(qwen), "lm_head.weight")
+    assert has_name(listed(qwen), "model.layers.0.self_attn.q_proj.bias")
+    assert !has_name(listed(smol), "model.layers.0.self_attn.q_proj.bias")
+}
+
+test "a tied model loads without lm_head.weight and stores one copy" {
+    let config = tiny_config(true, false)?
+    let built = Llama.new(config)?
+    let weights = pack_checkpoint(built)
+    let text = "{\"model_type\":\"llama\",\"vocab_size\":32,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":4,\"num_key_value_heads\":2,\"max_position_embeddings\":32,\"rms_norm_eps\":1e-5,\"hidden_act\":\"silu\",\"tie_word_embeddings\":true,\"eos_token_id\":2}"
+    let files = load_files(text, weights)
+    let loaded = provide { bt.HubIO.Mem(move files) } { Llama.load()? }
+    assert loaded.lm_head is .Tied
+    let specs = listed(loaded)
+    assert !has_name(specs, "lm_head.weight")
+    assert bt.to_vec(loaded.model.embed_tokens.weight)[0] == 1.0
+    assert bt.to_vec(loaded.model.norm.weight)[0] == specs.len().to_f32()
+}
+
+test "an untied model lists and loads lm_head.weight" {
+    let config = tiny_config(false, false)?
+    let built = Llama.new(config)?
+    assert has_name(listed(built), "lm_head.weight")
+    let weights = pack_checkpoint(built)
+    let text = "{\"model_type\":\"llama\",\"vocab_size\":32,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":4,\"num_key_value_heads\":2,\"max_position_embeddings\":32,\"rms_norm_eps\":1e-5,\"hidden_act\":\"silu\",\"tie_word_embeddings\":false,\"eos_token_id\":2}"
+    let files = load_files(text, weights)
+    let loaded = provide { bt.HubIO.Mem(move files) } { Llama.load()? }
+    assert loaded.lm_head is .Own(_)
+    let specs = listed(loaded)
+    assert has_name(specs, "lm_head.weight")
+    if loaded.lm_head is .Own(head) {
+        assert bt.to_vec(head.weight)[0] == specs.len().to_f32()
+    }
+}
+
+test "kv_shape and scratch_sizes follow the configuration" {
+    let m = Llama.new(tiny_config(true, true)?)?
+    let shape = m.kv_shape(16)
+    assert shape.layers == 2 && shape.kv_heads == 2 && shape.head_dim == 4 && shape.max_seq == 16
+    assert m.scratch_sizes() == [16, 16, 8, 8, 16, 32, 32, 32, 4, 4, 32]
+}
+
+test "ModelError codes are stable" {
+    assert ModelError.TokenOutOfRange { id: 9, vocab: 8 }.code() == "model.token_out_of_range"
+    assert ModelError.PositionOutOfRange { position: 4, max: 4 }.code() == "model.position_out_of_range"
+    assert ModelError.CacheMismatch.code() == "model.cache_mismatch"
+    assert ModelError.NonFiniteLogits { position: 1 }.code() == "model.non_finite_logits"
+}
