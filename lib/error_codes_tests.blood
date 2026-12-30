@@ -27,6 +27,15 @@ priv fn param_cases() -> Vec<bt.nn.ParamError> {
     ]
 }
 
+priv fn model_cases() -> Vec<bt.models.llama.ModelError> {
+    [
+        .TokenOutOfRange { id: 9, vocab: 8 },
+        .PositionOutOfRange { position: 4, max: 4 },
+        .CacheMismatch,
+        .NonFiniteLogits { position: 1 }
+    ]
+}
+
 priv fn cache_cases() -> Vec<CacheError> {
     [
         .Full { max_seq: 8 },
@@ -66,6 +75,10 @@ priv fn param_codes() -> Vec<str> {
     [e.code().clone() for e in param_cases()]
 }
 
+priv fn model_codes() -> Vec<str> {
+    [e.code().clone() for e in model_cases()]
+}
+
 priv fn cache_codes() -> Vec<str> {
     [e.code().clone() for e in cache_cases()]
 }
@@ -80,6 +93,7 @@ priv fn all_codes() -> Vec<str> {
     for code in autograd_codes() { codes.push(code.clone()) }
     for code in param_codes() { codes.push(code.clone()) }
     for code in cache_codes() { codes.push(code.clone()) }
+    for code in model_codes() { codes.push(code.clone()) }
     for code in load_codes() { codes.push(code.clone()) }
     codes
 }
@@ -100,6 +114,10 @@ priv fn documented_codes() -> Vec<str> {
         "param.shape_mismatch",
         "cache.full",
         "cache.too_large",
+        "model.token_out_of_range",
+        "model.position_out_of_range",
+        "model.cache_mismatch",
+        "model.non_finite_logits",
         "load.not_found",
         "load.io",
         "load.short_read",
@@ -136,6 +154,7 @@ test "each error type added later extends the test" {
     assert autograd_codes().len() == 3
     assert param_codes().len() == 2
     assert cache_codes().len() == 2
+    assert model_codes().len() == 4
     assert load_codes().len() == 15
     assert all_codes().len() == documented_codes().len()
 }
@@ -250,5 +269,6 @@ test "every current error message includes a remedy" {
     for e in autograd_cases() { assert e.message().contains("\n  ") }
     for e in param_cases() { assert e.message().contains("\n  ") }
     for e in cache_cases() { assert e.message().contains("\n  ") }
+    for e in model_cases() { assert e.message().contains("\n  ") }
     for e in load_cases() { assert e.message().contains("\n  ") }
 }

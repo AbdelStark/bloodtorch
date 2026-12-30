@@ -191,10 +191,14 @@ class Tree(unittest.TestCase):
         present = {path.relative_to(tree).as_posix() for path in tree.rglob("*") if path.is_file()}
         self.assertTrue({f"corrupt/{name}" for name in expected} <= present)
         self.assertEqual(fixtures.check_tree(tree), [])
-        embedded = (fixtures.ROOT / "lib" / "hub" / "reference_headers_tests.blood").read_text(encoding="utf-8")
+        copies = [
+            fixtures.ROOT / "lib" / "hub" / "reference_headers_tests.blood",
+            fixtures.ROOT / "lib" / "models" / "llama_header_tests.blood",
+        ]
         for name in ("smollm2-135m-instruct.json", "qwen2.5-0.5b-instruct.json"):
             header = (fixtures.ROOT / "fixtures" / "headers" / name).read_text(encoding="utf-8")
-            self.assertIn(header, embedded)
+            for path in copies:
+                self.assertIn(header, path.read_text(encoding="utf-8"))
         index = (corrupt / "st9-unsafe-path.json").read_text(encoding="utf-8")
         shards = (fixtures.ROOT / "lib" / "hub" / "shards_tests.blood").read_text(encoding="utf-8")
         self.assertIn(index.strip(), shards)
