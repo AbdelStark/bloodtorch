@@ -1,4 +1,4 @@
-// Tensor and its borrowing form. See RFC-0003.
+// Tensor, its borrowing form, constructors, and element access. See RFC-0003.
 namespace bt
 
 /// A tensor that owns its elements.
@@ -7,4 +7,137 @@ pub struct Tensor {
     priv layout: Layout
     // Position on the tape, when an operation recorded this tensor.
     priv node: Option<bt.autograd.NodeId>
+}
+
+/// A read-only window onto the elements of a `Tensor`, possibly in another order (TEN-4). It is
+/// cheap to copy, and the compiler refuses any use of it after its tensor is moved or changed.
+@derive(Copy) pub struct TensorView {
+    priv storage: view Storage
+    priv layout: Layout
+    priv node: Option<bt.autograd.NodeId>
+}
+
+/// What an operation accepts: a `Tensor` or a `TensorView`.
+pub trait AsView {
+    /// The value as a view. Copies no element.
+    fn as_view(t: Self) -> TensorView
+}
+
+impl AsView for Tensor {
+    fn as_view(t: Tensor) -> TensorView { TensorView { storage: t.storage, layout: t.layout, node: t.node } }
+}
+
+impl AsView for TensorView {
+    fn as_view(t: TensorView) -> TensorView { t }
+}
+
+// Elements of the largest `f32` buffer that a signed pointer-sized byte count can describe.
+priv fn max_elements() -> u64 { if std.mem.size_of<Box<u8>>() == 4 { 1 << 29 } else { 1 << 61 } }
+
+priv fn layout_for(op: str, shape: [u64]) -> Layout fails { TensorError } {
+    let layout = layout_contiguous(op, shape)?
+    if layout.numel() > max_elements() { fail .SizeOverflow { op: op.clone() } }
+    layout
+}
+
+/// A tensor filled with 0. PyTorch: `torch.zeros`.
+///
+/// `bt.zeros([2, 3])?` has two rows of three zeros.
+pub fn zeros(shape: [u64]) -> Tensor fails { TensorError } {
+    let layout = layout_for("zeros", shape)?
+    Tensor { storage: .F32(Vec.filled(layout.numel(), 0.0)), layout, node: .None }
+}
+
+/// A tensor filled with 1. PyTorch: `torch.ones`.
+///
+/// `bt.ones([])?` is the scalar 1.
+pub fn ones(shape: [u64]) -> Tensor fails { TensorError } {
+    let layout = layout_for("ones", shape)?
+    Tensor { storage: .F32(Vec.filled(layout.numel(), 1.0)), layout, node: .None }
+}
+
+/// A tensor filled with `value`. PyTorch: `torch.full`.
+///
+/// `bt.full([4], 0.5)?` holds four halves.
+pub fn full(shape: [u64], value: f32) -> Tensor fails { TensorError } {
+    let layout = layout_for("full", shape)?
+    Tensor { storage: .F32(Vec.filled(layout.numel(), value)), layout, node: .None }
+}
+
+/// The values 0, 1, up to `end - 1`. PyTorch: `torch.arange(end, dtype=torch.float32)`; without that
+/// argument PyTorch returns integers, which BloodTorch does not store in tensors.
+///
+/// `bt.arange(3)?` holds 0, 1, and 2.
+pub fn arange(end: u64) -> Tensor fails { TensorError } {
+    let layout = layout_for("arange", [end])?
+    let data: Vec<f32> = Vec.with_capacity(end)
+    for i in 0..end { data.push(i.to_f32()) }
+    Tensor { storage: .F32(move data), layout, node: .None }
+}
+
+/// Takes elements in row-major order. Fails with `NumelMismatch` if their number does not match the
+/// shape. PyTorch: `torch.tensor`, which reads the shape from nested lists.
+///
+/// `bt.tensor([1.0, 2.0, 3.0, 4.0], [2, 2])?` has the rows `1 2` and `3 4`.
+pub fn tensor(move data: Vec<f32>, shape: [u64]) -> Tensor fails { TensorError } {
+    with_storage("tensor", .F32(move data), shape)?
+}
+
+/// Like `bt.tensor`, for elements of any dtype.
+///
+/// `bt.from_storage(.Bf16([0x3f80, 0x4000]), [2])?` holds 1 and 2 in two bytes each.
+pub fn from_storage(move data: Storage, shape: [u64]) -> Tensor fails { TensorError } {
+    with_storage("from_storage", move data, shape)?
+}
+
+priv fn with_storage(op: str, move storage: Storage, shape: [u64]) -> Tensor fails { TensorError } {
+    let layout = layout_contiguous(op, shape)?
+    let want = layout.numel()
+    let got = storage_len(storage)
+    if got != want { fail .NumelMismatch { op: op.clone(), want, got } }
+    Tensor { storage, layout, node: .None }
+}
+
+/// Sizes of the dimensions. PyTorch: `t.shape`.
+///
+/// `bt.shape(bt.zeros([2, 3])?)` is `[2, 3]`.
+pub fn shape<A: AsView>(a: A) -> Vec<u64> {
+    let l = a.as_view().layout
+    l.dims[0..l.rank].to_vec()
+}
+
+/// Number of elements. PyTorch: `t.numel()`.
+///
+/// `bt.numel(bt.zeros([2, 3])?)` is 6.
+pub fn numel<A: AsView>(a: A) -> u64 { a.as_view().layout.numel() }
+
+/// Element type. PyTorch: `t.dtype`.
+///
+/// `bt.dtype(bt.zeros([2, 3])?)` is `DType.F32`.
+pub fn dtype<A: AsView>(a: A) -> DType { storage_dtype(a.as_view().storage) }
+
+/// Whether the elements lie next to each other in row-major order. PyTorch: `t.is_contiguous()`.
+///
+/// It is `true` for every constructor, and `false` for the transpose of a 2 by 3 tensor.
+pub fn is_contiguous<A: AsView>(a: A) -> bool { layout_is_contiguous(a.as_view().layout) }
+
+/// The only element, widened to `f32`. Fails with `NumelMismatch` if there is not exactly one.
+/// PyTorch: `t.item()`.
+///
+/// `bt.item(bt.full([1, 1], 0.5)?)?` is 0.5.
+pub fn item<A: AsView>(a: A) -> f32 fails { TensorError } {
+    let v = a.as_view()
+    let got = v.layout.numel()
+    if got != 1 { fail .NumelMismatch { op: "item", want: 1, got } }
+    storage_at(v.storage, v.layout.offset)
+}
+
+/// The elements in row-major order, widened to `f32`. PyTorch: `t.flatten().tolist()`.
+///
+/// `bt.to_vec(bt.arange(3)?)` is `[0.0, 1.0, 2.0]`.
+pub fn to_vec<A: AsView>(a: A) -> Vec<f32> {
+    let v = a.as_view()
+    let out: Vec<f32> = Vec.with_capacity(v.layout.numel())
+    layout_each(v.layout, { at => out.push(storage_at(v.storage, at)) })
+    out
 }

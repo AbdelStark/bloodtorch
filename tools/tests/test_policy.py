@@ -97,6 +97,16 @@ class Rules(unittest.TestCase):
             "test file": {"cli/a_tests.blood": "fn f() {}\n"},
         })
 
+    def test_ten4_no_public_function_takes_a_mutable_view(self):
+        self.assert_reported({
+            "one line": ({"host/a.blood": "pub fn f(mut t: bt.TensorView) {}\n"}, "TEN-4: f takes"),
+            "several lines": ({"host/a.blood": "pub fn T.g(\n    n: u64,\n    mut t: TensorView,\n) {}\n"}, "host/a.blood:1: TEN-4"),
+        })
+        self.assert_accepted({
+            "read-only": {"host/a.blood": "pub fn f(t: bt.TensorView, mut n: u64) {}\n"},
+            "owner": {"host/a.blood": "pub fn f(mut t: bt.Tensor) {}\npriv fn g(t: bt.TensorView) {}\n"},
+        })
+
     def test_api5_public_items_are_documented(self):
         self.assert_reported({
             "function": ({"lib/ops/a.blood": "pub fn f() {}\n"}, "API-5: public item f "),

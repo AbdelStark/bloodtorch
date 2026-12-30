@@ -18,6 +18,11 @@ pub const MAX_RANK: u64 = 6
 /// Row-major layout without gaps. Fails with `RankTooLarge` above `MAX_RANK` dimensions, and with
 /// `SizeOverflow` if the element count, ignoring sizes of 0, does not fit in a `u64` (TEN-3).
 pub fn Layout.contiguous(shape: [u64]) -> Layout fails { TensorError } {
+    layout_contiguous("Layout.contiguous", shape)?
+}
+
+// `op` is the public function that an error names.
+priv fn layout_contiguous(op: str, shape: [u64]) -> Layout fails { TensorError } {
     let rank = shape.len()
     if rank > MAX_RANK { fail .RankTooLarge { got: rank } }
     let l = Layout { dims: [1; 6], strides: [0; 6], rank, offset: 0 }
@@ -29,7 +34,7 @@ pub fn Layout.contiguous(shape: [u64]) -> Layout fails { TensorError } {
         let dim = shape[axis]
         l.dims[axis] = dim
         l.strides[axis] = stride
-        bound = bound.checked_mul(std.num.max(dim, 1)) ?? fail .SizeOverflow { op: "Layout.contiguous" }
+        bound = bound.checked_mul(std.num.max(dim, 1)) ?? fail .SizeOverflow { op: op.clone() }
         stride = stride * dim
     }
     l
@@ -51,4 +56,38 @@ pub fn Layout.position(l: Layout, index: [u64]) -> u64 {
         at = at + index[i] * l.strides[i]
     }
     at
+}
+
+// Dimensions of size 1 are never stepped along, so their stride does not matter.
+priv fn layout_is_contiguous(l: Layout) -> bool {
+    if l.numel() == 0 { return true }
+    let stride: u64 = 1
+    let axis = l.rank
+    while axis > 0 {
+        axis -= 1
+        if l.dims[axis] != 1 && l.strides[axis] != stride { return false }
+        stride = stride * l.dims[axis]
+    }
+    true
+}
+
+// Calls `body` with the buffer position of every element, in row-major order.
+priv fn layout_each(l: Layout, body: u64 -> ()) {
+    if l.numel() == 0 { return }
+    let index: [u64; 6] = [0; 6]
+    let at = l.offset
+    loop {
+        body(at)
+        // Advance like an odometer, from the last dimension.
+        let axis = l.rank
+        loop {
+            if axis == 0 { return }
+            axis -= 1
+            index[axis] += 1
+            at = at + l.strides[axis]
+            if index[axis] < l.dims[axis] { break }
+            at = at - l.dims[axis] * l.strides[axis]
+            index[axis] = 0
+        }
+    }
 }
