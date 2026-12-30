@@ -7,7 +7,7 @@ site/demo/build.sh
 node site/build.mjs --serve
 ```
 
-The first command builds what the front page runs. The second writes the site to `site/dist`, checks every internal link and serves it on http://localhost:4173. It needs Node.js 22 or later and the pinned Blood. `site/build.mjs` builds `site/render`, which turns Markdown into HTML with the first-party `md` package.
+The first command builds what the front page runs. The second writes the site to `site/dist`, checks every internal link and serves it on http://localhost:4173. It needs Node.js 22 or later and the pinned Blood. `site/build.mjs` builds `site/render`, which turns Markdown into HTML with the first-party `md` package. `site/render` is not a workspace member, so the build selects the release named in `workspace.blood`. Its lock pins `md` to that same tag.
 
 ```sh
 node site/test.mjs

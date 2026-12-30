@@ -44,9 +44,10 @@ const renderDir = join(root, 'site/render')
 const renderBin = join(renderDir, 'out/render')
 function ensureRenderer() {
   mkdirSync(join(renderDir, 'out'), { recursive: true })
+  const env = { ...process.env, BLOOD_TOOLCHAIN: toolchain }
   try {
-    execFileSync('blood', ['pkg', 'fetch'], { cwd: renderDir, stdio: 'inherit' })
-    execFileSync('blood', ['build', '--release', '-o', renderBin], { cwd: renderDir, stdio: 'inherit' })
+    execFileSync('blood', ['pkg', 'fetch'], { cwd: renderDir, stdio: 'inherit', env })
+    execFileSync('blood', ['build', '--release', '-o', renderBin], { cwd: renderDir, stdio: 'inherit', env })
   } catch {
     fail('the Markdown renderer did not build. See site/README.md')
   }
