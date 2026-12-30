@@ -19,7 +19,7 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 3. Review the difference. Each tensor is on one line, so unrelated lines must not change.
 4. Open a pull request that contains no kernel change ([rules](../CONTRIBUTING.md#changing-what-a-kernel-computes)).
 
-With `--check`, the bytes must be equal on the platform recorded in the files. On another platform the inputs must be equal and the outputs within 1e-6, because PyTorch chooses its vector code by processor.
+With `--check`, the bytes must be equal on the platform recorded in the files. On another platform the inputs must be equal and the outputs within 1e-6, or equal if they are half precision, because PyTorch chooses its vector code by processor.
 
 ## Half precision
 

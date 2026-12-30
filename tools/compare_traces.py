@@ -1,4 +1,7 @@
-"""Compare two directories of traces: equal cases and inputs, outputs within 1e-6 (RFC-0013)."""
+"""Compare two directories of traces: equal cases and inputs, and outputs within 1e-6 (RFC-0013).
+
+Half-precision outputs must be equal, because their values are further apart than that.
+"""
 
 import sys
 from pathlib import Path
@@ -9,6 +12,14 @@ from fixtures import check_document, load
 from trace_format import decode
 
 ATOL = 1e-6
+
+
+def values(tensor: dict) -> np.ndarray:
+    data = decode(tensor).ravel()
+    if tensor["dtype"] == "bf16":
+        data = (data.astype(np.uint32) << 16).view(np.float32)
+    with np.errstate(invalid="ignore"):  # Widening a signaling NaN sets the flag.
+        return data.astype(np.float64)
 
 
 def compare(want: dict, got: dict) -> list[str]:
@@ -26,8 +37,9 @@ def compare(want: dict, got: dict) -> list[str]:
             problems.append(f"{where}: names, dtypes, or shapes of the outputs differ")
             continue
         for t, u in zip(a["outputs"], b["outputs"], strict=True):
-            x, y = decode(t).astype(np.float64).ravel(), decode(u).astype(np.float64).ravel()
-            bad = np.flatnonzero(~np.isclose(x, y, rtol=0, atol=ATOL, equal_nan=True))
+            x, y = values(t), values(u)
+            atol = ATOL if t["dtype"] == "f32" else 0
+            bad = np.flatnonzero(~np.isclose(x, y, rtol=0, atol=atol, equal_nan=True))
             if bad.size:
                 i = bad[0]
                 problems.append(f"{where}/{t['name']}[{i}]: {y[i]!r}, expected {x[i]!r}")
