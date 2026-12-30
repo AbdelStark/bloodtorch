@@ -22,7 +22,7 @@
 <h2 id="future-title">Every future token stays dark</h2>
 <div>
 <p>Each row is a token, and each lit square is a token that it looks at. Brighter means more weight. No row looks to the right of the diagonal. The red square is the newest token, looking at itself.</p>
-<p>The kernels of the library computed this in your browser. The page puts them together into a model of two layers, because the library has no full forward pass yet. The weights are random and untrained, so the pattern has no meaning.</p>
+<p>The kernels of the library computed this in your browser. The page puts them together into a model of two layers. The weights are random and untrained, so the pattern has no meaning.</p>
 <p>For the Lean model of attention, the dark half is a theorem: <code>causal_prefix</code> says that a row depends only on what came before it. <a href="docs/lean-specification.html">All theorems</a></p>
 <details><summary>The numbers of this mask</summary><div class="table" tabindex="0" role="region" aria-label="Attention weights"><table id="numbers"></table></div></details>
 </div>
@@ -44,6 +44,7 @@
 <h2 id="files-title">A checkpoint is a file from a stranger</h2>
 <div>
 <p>The loader reads <code>.safetensors</code> files, whole or in shards, for the Llama and Qwen2 families. It checks the header, every offset, every name and every shape before it stores a tensor. If a check fails, the model stays as it was.</p>
+<p>Supported architectures: Llama and Qwen2, including SmolLM2-135M-Instruct and Qwen2.5-0.5B-Instruct.</p>
 <p><a href="docs/loading.html">How loading works</a></p>
 </div>
 </section>
@@ -52,6 +53,7 @@
 <h2 id="checked-title">Checked against two references</h2>
 <div>
 <p>Each operation is compared with PyTorch and with a Lean model, on committed inputs, within 0.00001. A change may edit a kernel or its reference, and never both.</p>
+{{proof}}
 <p><a href="docs/accuracy.html">What is compared, and how</a></p>
 </div>
 </section>
@@ -63,14 +65,16 @@
 <li>Tensors, views, broadcasting, and <code>f32</code>, <code>f16</code>, <code>bf16</code></li>
 <li>Linear, Embedding, RMSNorm, LayerNorm and rotary positions</li>
 <li>Loading and validation of checkpoints</li>
-<li>Llama and Qwen2 forward passes with a KV cache, and sampling over token ids</li>
+<li>Llama and Qwen2 forward passes with a KV cache</li>
+<li>Tokenizer, chat templates, and <code>bloodtorch run</code> from a prompt</li>
 <li>Gradients, checked against PyTorch</li>
 </ul></div>
 <div><h3>Not yet</h3><ul>
-<li>The tokenizer, and so text from a prompt</li>
-<li>The command line and a chat playground</li>
-<li>Speed claims. There are none until they are measured</li>
+<li>The browser playground</li>
+<li>HTTPS download of a checkpoint</li>
+<li>A published benchmark page</li>
 </ul></div>
 </div>
+{{benchmark}}
 <p><a class="button main" href="docs/development.html">Build it</a> <a class="button" href="docs/status.html">Full status</a></p>
 </section>

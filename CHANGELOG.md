@@ -53,6 +53,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `model` CI gate: SmolLM2 checkpoint parity on every pull request, and Qwen2.5 on `main` and nightly.
 - `bloodtorch run` loads a local checkpoint, encodes a prompt, and streams generated text.
 - WebAssembly model ABI of RFC-0015: load through host imports, pull generated text, and read `timings.v1`.
+- Site build renders Markdown with the first-party `md` package. The landing page shows generated proof and benchmark claims, each with its commit.
 
 ### Numerics
 

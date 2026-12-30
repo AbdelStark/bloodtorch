@@ -7,7 +7,7 @@
 
 ## What runs
 
-`site/demo/site.blood` is compiled to WebAssembly together with the library. It takes the smallest model that has all parts of a Llama: two layers, four heads that share two sets of keys and values, rotary positions and a gated MLP. The library does not have a forward pass for a whole model yet, so this file puts the kernels and layers in order.
+`site/demo/site.blood` is compiled to WebAssembly together with the library. It takes the smallest model that has all parts of a Llama: two layers, four heads that share two sets of keys and values, rotary positions and a gated MLP. This file puts the kernels and layers in order so the page can draw one mask.
 
 The weights come from [`fixtures/lean/model.json`](../../fixtures/lean/model.json), the reference that the Lean model produced.
 

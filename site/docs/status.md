@@ -12,18 +12,20 @@ As of 2026-12-30. If this page, the [changelog](../../CHANGELOG.md) and the [iss
 | Autograd | `bt.backward`, checked against the gradients of PyTorch |
 | Checkpoints | Header and shard validation, `config.json`, loading into a module |
 | Models | Llama and Qwen2: loading and the forward pass, compared with PyTorch on small models |
+| Tokenizer | Byte-level BPE, ChatML templates, streaming decode |
 | Generation | A session over token ids, with greedy and top-p sampling |
+| Command line | `bloodtorch run` loads a local checkpoint and writes generated text |
 | KV cache | A linear cache that must be consumed |
 | Specification | Lean model with theorems about layouts, broadcasting and the causal mask |
+| WebAssembly | Model ABI that loads a checkpoint and pulls generated text |
 
 ## Specified, not built
 
 | Part | Design |
 |---|---|
-| Tokenizer and chat templates | [RFC-0010](../../docs/rfcs/RFC-0010-tokenizer-and-chat-templates.md) |
-| Text from a prompt, and the command line | [RFC-0012](../../docs/rfcs/RFC-0012-generation-sampling-and-cli.md) |
 | Browser playground | [RFC-0015](../../docs/rfcs/RFC-0015-wasm-abi-and-playground.md) |
-| Published benchmarks. No speed is claimed until they exist | [RFC-0016](../../docs/rfcs/RFC-0016-benchmark-harness.md) |
+| HTTPS download | [RFC-0009](../../docs/rfcs/RFC-0009-checkpoint-loading.md) |
+| Published benchmark page | [RFC-0016](../../docs/rfcs/RFC-0016-benchmark-harness.md) |
 
 The [implementation tracker](../../docs/roadmap/IMPLEMENTATION.md) lists the work items in order.
 

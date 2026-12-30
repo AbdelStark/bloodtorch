@@ -22,7 +22,7 @@ runs:
         path: |
           ~/.blood-pinned
           ~/.cache/blood/v1/pkgs
-        key: blood-${{ steps.pin.outputs.archive }}-${{ hashFiles('.github/actions/setup-blood/SHA256SUMS', 'package.lock') }}
+        key: blood-${{ steps.pin.outputs.archive }}-${{ hashFiles('.github/actions/setup-blood/SHA256SUMS', 'package.lock', 'site/render/package.lock') }}
 
     - shell: bash
       env:

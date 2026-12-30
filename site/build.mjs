@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Builds the static site into site/dist. Needs Node.js 22 or later and nothing else.
+// Builds the static site into site/dist. Needs Node.js 22 or later and the pinned Blood.
 //
 //   node site/build.mjs            build, then check every internal link and anchor
 //   node site/build.mjs --serve    the same, then serve it on http://localhost:4173
 //
-// site/site.mjs describes the project. The same commit and the same demo files give the same output.
+// site/site.mjs describes the project. Markdown is rendered by site/render with the md package.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { escape, render } from './markdown.mjs'
+import { code, escape, unescape } from './markdown.mjs'
 import site from './site.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -40,6 +40,94 @@ function fail(message) {
   process.exit(1)
 }
 
+const renderDir = join(root, 'site/render')
+const renderBin = join(renderDir, 'out/render')
+function ensureRenderer() {
+  mkdirSync(join(renderDir, 'out'), { recursive: true })
+  const env = { ...process.env, BLOOD_TOOLCHAIN: toolchain }
+  try {
+    execFileSync('blood', ['pkg', 'fetch'], { cwd: renderDir, stdio: 'inherit', env })
+    execFileSync('blood', ['build', '--release', '-o', renderBin], { cwd: renderDir, stdio: 'inherit', env })
+  } catch {
+    fail('the Markdown renderer did not build. See site/README.md')
+  }
+  if (!existsSync(renderBin)) fail('site/render/out/render is missing. See site/README.md')
+}
+
+function renderMarkdown(source, { link = (href) => href, highlight = true } = {}) {
+  let html
+  try {
+    html = execFileSync(renderBin, [], { input: source, encoding: 'utf8' })
+  } catch {
+    fail('the Markdown renderer failed')
+  }
+  html = html.replace(/\shref="([^"]*)"/g, (_, href) => ` href="${escape(link(unescape(href)))}"`)
+  html = html.replace(/<blockquote>\n<p>\[!(\w+)\]\n?([\s\S]*?)<\/p>\n<\/blockquote>/g, (_, kind, body) =>
+    `<blockquote class="note"><p class="kind">${escape(kind.toLowerCase())}</p>\n<p>${body}</p>\n</blockquote>`)
+  html = html.replace(/<table>/g, '<div class="table" tabindex="0" role="region" aria-label="Table"><table>')
+  html = html.replace(/<\/table>/g, '</table></div>')
+  html = html.replace(/<pre><code(?: class="language-([\w-]+)")?>([\s\S]*?)<\/code><\/pre>/g, (_, language, body) => {
+    const text = unescape(body.replace(/\n$/, ''))
+    if (language === 'mermaid') {
+      return `<details class="diagram"><summary>Diagram source (Mermaid). GitHub draws it.</summary><pre tabindex="0"><code>${escape(text)}</code></pre></details>`
+    }
+    const inner = highlight && language ? code(text, language) : escape(text)
+    return `<pre tabindex="0"${language ? ` data-language="${language}"` : ''}><code>${inner}</code></pre>`
+  })
+  html = html.replace(/<h([2-6]) id="([^"]+)">([\s\S]*?)<\/h\1>/g, (_, level, id, content) =>
+    `<h${level} id="${id}">${content}<a class="anchor" href="#${id}" aria-label="Link to this section">#</a></h${level}>`)
+  const titleMatch = html.match(/<h1 id="[^"]+">([\s\S]*?)<\/h1>/)
+  const title = titleMatch ? unescape(titleMatch[1].replace(/<[^>]+>/g, '')) : ''
+  const summaryMatch = html.match(/<p>([\s\S]*?)<\/p>/)
+  const summary = summaryMatch ? unescape(summaryMatch[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').slice(0, 220) : ''
+  const headings = [...html.matchAll(/<h([2-6]) id="([^"]+)">([\s\S]*?)<a class="anchor"/g)].map((m) => ({
+    level: Number(m[1]),
+    id: m[2],
+    html: m[3].replace(/<\/?a[^>]*>/g, ''),
+  }))
+  return { html, title, summary, headings }
+}
+
+function readGenerated(path) {
+  if (!existsSync(join(root, path))) fail(`${path} is missing`)
+  return read(path)
+}
+
+function proofClaim() {
+  const audit = readGenerated('spec/axioms.txt')
+  const theorems = [...audit.matchAll(/^'([^']+)'/gm)].map((m) => m[1])
+  if (!theorems.length) fail('spec/axioms.txt lists no theorems')
+  if (/\bsorryAx\b/.test(audit)) fail('spec/axioms.txt still depends on sorryAx')
+  return `<p>The Lean model has ${theorems.length} theorems. The axiom audit lists only <code>propext</code>, <code>Classical.choice</code> and <code>Quot.sound</code>. Commit <a href="${repo}/commit/${commit}">${commit.slice(0, 7)}</a>.</p>
+<p>The theorems are about the Lean model. Differential tests connect it to the code. They do not bound rounding error, and they are not proofs of the Blood kernels.</p>`
+}
+
+function benchClaim() {
+  const required = ['bench/snapshots/matmul-vectorized.json', 'bench/snapshots/kernels-vectorized.json']
+  for (const path of required) readGenerated(path)
+  const folder = join(root, 'bench/snapshots')
+  if (!existsSync(folder)) fail('bench/snapshots is missing')
+  const files = readdirSync(folder).filter((name) => name.endsWith('.json')).sort()
+  if (!files.length) fail('bench/snapshots has no snapshot')
+  let latest = null
+  for (const name of files) {
+    const path = `bench/snapshots/${name}`
+    let snap
+    try { snap = JSON.parse(readGenerated(path)) } catch { fail(`${path} is not JSON`) }
+    if (snap.schema !== 'bloodtorch.bench.v1') fail(`${path} is not a bench.v1 snapshot`)
+    if (snap.source?.dirty) fail(`${path} is dirty`)
+    if (!/^[0-9a-f]{40}$/.test(snap.source?.commit ?? '')) fail(`${path} has no commit`)
+    if (!snap.host?.cpu || !snap.host?.runner || !snap.created) fail(`${path} is missing host or date`)
+    if (!latest || snap.created > latest.created) latest = { ...snap, path }
+  }
+  const matmul = latest.results.find((row) => row.name === 'matmul' && row.params?.input_rows === 1)
+  if (!matmul || typeof matmul.median !== 'number' || !Number.isFinite(matmul.median)) fail(`${latest.path} has no finite matmul result for 1 row`)
+  const when = latest.created.slice(0, 10)
+  return `<p>Latest snapshot <code>${escape(latest.path)}</code>, commit <a href="${repo}/commit/${latest.source.commit}">${latest.source.commit.slice(0, 7)}</a>, ${escape(when)}, ${escape(latest.host.cpu)}, ${escape(latest.host.runner)}.</p>
+<p><code>matmul</code> of one row of <code>f32</code>: median ${matmul.median.toFixed(2)} ${escape(matmul.unit)}. These numbers describe that machine and that commit. They are not a comparison with another library.</p>`
+}
+
+ensureRenderer()
 rmSync(dist, { recursive: true, force: true })
 mkdirSync(join(dist, 'assets'), { recursive: true })
 for (const [from, to] of [
@@ -85,7 +173,7 @@ function linker(page) {
 }
 
 for (const page of pages) {
-  Object.assign(page, render(read(page.source), { link: linker(page), highlight: !site.plain }))
+  Object.assign(page, renderMarkdown(read(page.source), { link: linker(page), highlight: !site.plain }))
   if (!page.title) fail(`${page.source} has no first-level heading`)
   page.label = page.path === 'docs/index.html' ? 'Introduction' : page.title.replace(/^(RFC-\d+):\s*/, (_, id) => `${id.slice(4)} `).replace(/^(\d\d)[.\s—:-]*\s+/, '$1 ')
 }
@@ -96,7 +184,7 @@ function head({ title, description, path, css, scripts = [], up }) {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}</title>
 <meta name="description" content="${escape(description)}">
@@ -148,7 +236,11 @@ function footer(up) {
 }
 
 // Fragments that site.mjs makes from files of the repository.
-const values = site.values?.(read) ?? {}
+const values = {
+  snippet: renderMarkdown('```blood\n' + read('site/demo/snippet.blood').split('\n').slice(2).join('\n').trim() + '\n```', { highlight: true }).html,
+  proof: proofClaim(),
+  benchmark: benchClaim(),
+}
 const fill = (template, values, where) => template.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? fail(`${where}: unknown placeholder ${key}`))
 
 for (const page of site.pages) {

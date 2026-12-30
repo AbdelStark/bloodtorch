@@ -1,0 +1,7 @@
+Package {
+    name: "bloodtorch_site_render"
+    version: "0.1.0"
+    entry: "bloodtorch_site_render.main"
+    caps: [.Fs, .Stdio, .Env]
+    deps: [Dep { name: "md", source: .Blood }]
+}
