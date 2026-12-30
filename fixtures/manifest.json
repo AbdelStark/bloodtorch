@@ -2,6 +2,20 @@
   "schema": "bloodtorch.fixtures.v1",
   "files": [
     {
+      "path": "headers/qwen2.5-0.5b-instruct.json",
+      "bytes": 32280,
+      "sha256": "bd808652be103f0e4e29786b9aa8829e0f38607880486926c7246ee2de577a76",
+      "producer": "huggingface pinned revision",
+      "command": "extract safetensors header"
+    },
+    {
+      "path": "headers/smollm2-135m-instruct.json",
+      "bytes": 30528,
+      "sha256": "05594b15679d772617048271ce61f74473539658d1b161c687e5c69ec8ab2b22",
+      "producer": "huggingface pinned revision",
+      "command": "extract safetensors header"
+    },
+    {
       "path": "lean/attention.json",
       "bytes": 7792,
       "sha256": "457f6e3316f8b5560a42722605524834f851ce07bc7651defb735f9b154ad11c",

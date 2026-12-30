@@ -1,0 +1,28 @@
+# Fixtures
+
+Committed files that tests and CI read without the network. Model weights are not committed.
+
+## Reference checkpoints
+
+[`models.json`](models.json) pins the two v0.1 checkpoints by revision and the SHA-256 of each file the loader needs: `config.json`, `generation_config.json`, `tokenizer.json`, and `model.safetensors`.
+
+| Directory | Repository | Revision | License |
+|---|---|---|---|
+| `smollm2-135m-instruct` | [HuggingFaceTB/SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | `12fd25f77366fa6b3b4b768ec3050bf629380bac` | Apache-2.0 |
+| `qwen2.5-0.5b-instruct` | [Qwen/Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) | `7ae557604adf67be50417f59c2c2f167def9a775` | Apache-2.0 |
+
+[`headers/`](headers/) holds the safetensors header of each checkpoint, extracted from the pinned `model.safetensors`. SmolLM2 lists 272 tensors. Qwen2.5 lists 290.
+
+CI caches downloaded weights under `.cache/models`. The cache key is the digest of the repositories, revisions, and file hashes in `models.json`.
+
+## Other directories
+
+| Path | Content |
+|---|---|
+| [`ops/`](ops/) | PyTorch traces of tensor operations |
+| [`lean/`](lean/) | Traces emitted by the Lean specification |
+| [`manifest.json`](manifest.json) | Size and digest of every generated file |
+| [`tolerances.json`](tolerances.json) | Comparison tolerances |
+| [`pending.json`](pending.json) | Cases that fail until the library catches up |
+
+Validate the tree with `uv run --directory tools python fixtures.py`.

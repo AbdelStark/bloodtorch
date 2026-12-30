@@ -66,6 +66,14 @@ jobs:
       - run: python3 tools/ci/policy.py
       - run: uv run --locked --directory tools python fixtures.py
       - run: uv run --locked --directory tools python generate.py ops --check
+      - id: models
+        run: |
+          mkdir -p .cache/models
+          echo "key=$(python3 tools/ci/model_cache.py)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/models
+          key: ${{ steps.models.outputs.key }}
 
   spec:
     runs-on: ubuntu-24.04

@@ -19,4 +19,4 @@ All reject unknown fields, so every addition is a new version with a new file. T
 uv run --directory tools python fixtures.py
 ```
 
-This validates every document under `fixtures/` and compares each generated file with its digest. A file that the manifest does not list is an error. The manifest omits the files that are edited by hand: itself, `tolerances.json`, `models.json`, and `pending.json`.
+This validates every document under `fixtures/` and compares each generated file with its digest. A file that the manifest does not list is an error. The manifest omits the files that are edited by hand: itself, `tolerances.json`, `models.json`, `pending.json`, and `README.md`. Files under `fixtures/headers/` are safetensors headers, not schema documents; the validator checks that each is a JSON object and that the manifest lists it.
