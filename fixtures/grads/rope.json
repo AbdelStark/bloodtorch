@@ -1,0 +1,42 @@
+{
+  "schema": "bloodtorch.trace.v1",
+  "producer": {"name": "torch", "version": "2.16.0", "platform": "darwin-arm64"},
+  "cases": [
+    {
+      "op": "rope",
+      "case": "1x4_at_0",
+      "attrs": {"theta": 10000, "position": 0},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [1, 4], "bits": ["bf63f880", "bf7f37cc", "bf1171b9", "3e55eb06"]},
+        {"name": "upstream", "dtype": "f32", "shape": [1, 4], "bits": ["3f26b1f4", "bebb0673", "3f64e49e", "3f6f3312"]}
+      ],
+      "outputs": [
+        {"name": "grad_x", "dtype": "f32", "shape": [1, 4], "bits": ["3f26b1f4", "bebb0673", "3f64e49e", "3f6f3312"]}
+      ]
+    },
+    {
+      "op": "rope",
+      "case": "2x4_at_1",
+      "attrs": {"theta": 10000, "position": 1},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 4], "bits": ["3f0e782b", "3dba8e8a", "3f3d2dc6", "beae33e1", "bf10144a", "be4f7779", "3f7d2db2", "3f049703"]},
+        {"name": "upstream", "dtype": "f32", "shape": [2, 4], "bits": ["bf3f3c33", "3f3c4225", "3f134fc2", "bf18b450", "bf449908", "3f02ff0b", "3eb32fc0", "bf43658e"]}
+      ],
+      "outputs": [
+        {"name": "grad_x", "dtype": "f32", "shape": [2, 4], "bits": ["3da511a0", "3f3ab8d2", "3f7082f8", "bf1a944b", "bdf6a824", "3f010929", "3f55d6b9", "bf44b266"]}
+      ]
+    },
+    {
+      "op": "rope",
+      "case": "3x4_at_7",
+      "attrs": {"theta": 10000, "position": 7},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [3, 4], "bits": ["bf6c8218", "be798fbe", "be92c77b", "bf28b7c7", "be8c88a3", "be6d73e9", "3d910e81", "beb3109c", "3f6cd921", "bf2a2e15", "3f504931", "3f39d2b1"]},
+        {"name": "upstream", "dtype": "f32", "shape": [3, 4], "bits": ["3d277880", "bf31ff89", "3f30087a", "3f086579", "bd8e8ed3", "bef3c5f2", "3e950c1d", "bf7e9212", "3f1d36fe", "3f5c3144", "3f2fe7ac", "3eb51cad"]}
+      ],
+      "outputs": [
+        {"name": "grad_x", "dtype": "f32", "shape": [3, 4], "bits": ["3ef715ba", "bf2805b6", "3efbab97", "3f148314", "3e0e1b58", "bf0b64bc", "3e87c822", "bf756c0a", "3f6a1781", "3f61fca7", "3dea9df8", "3e95dde0"]}
+      ]
+    }
+  ]
+}

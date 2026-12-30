@@ -2,6 +2,125 @@
   "schema": "bloodtorch.fixtures.v1",
   "files": [
     {
+      "path": "grads/add.json",
+      "bytes": 3193,
+      "sha256": "6e7058155550fe8f81c0f43e9b1ca117daa966397f58e65393c8ec4fd53d4212",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/cat.json",
+      "bytes": 2727,
+      "sha256": "9088af3410de6eea0e38c957c66cbb4025b1b41357cf16553653a037b53b1b37",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/embedding.json",
+      "bytes": 2740,
+      "sha256": "a31c54775050681030c3b680a91552b0e4b2a205d060c0d06c823e650a19fe0e",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/gelu.json",
+      "bytes": 1785,
+      "sha256": "e43cec5c772bbce0cf790a0563dac1fc2a79e01bf6f38c5b09b931ee48d920cb",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/layer_norm.json",
+      "bytes": 2781,
+      "sha256": "a8f35b98f1f755c428abfeee7e21e6c128beef3e6a059659d9103dec1ad91fd8",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/linear.json",
+      "bytes": 3261,
+      "sha256": "d2dd302052fd55b64052d1d83b633f49019b089579028f0ab1d5470c17cfbe22",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/matmul.json",
+      "bytes": 4423,
+      "sha256": "2dc9e6a78e45640f12bee325e6569856b9d11cc6c3e2270c8cece864bbea406f",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/mean.json",
+      "bytes": 1723,
+      "sha256": "c90fc60a1be57bbe92908f726ebbe793abb3a0fde26bc9709a850ef083aa905e",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/mul.json",
+      "bytes": 3193,
+      "sha256": "af596af1a29c5ca196baf0c6d084171349d359dfc4b6e7de30be43cec3d79d99",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/reshape.json",
+      "bytes": 2504,
+      "sha256": "cec407fe8350207c8ecf4179948256077477d53118d7002067f02f65d768ad73",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/rms_norm.json",
+      "bytes": 3197,
+      "sha256": "7cb637e41012fbc3609315148f5f0b0481b934f2c8c89740ae1f51ec1af77626",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/rope.json",
+      "bytes": 2108,
+      "sha256": "6a2af4a63bb86fb75f1ba997aad66bd9a682dd6f4cee3ed26a7183c089bb0fb7",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/scaled_dot_product_attention.json",
+      "bytes": 4786,
+      "sha256": "a9b2e8bd425d50b8a06a2f393afb3178e2f7bc477d71f4016d8b7328c29688bf",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/silu.json",
+      "bytes": 2366,
+      "sha256": "75692d3e2fc59f94795465c2ed23dd7701744dcaf96f0731ea3a4325aba96bf6",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/softmax.json",
+      "bytes": 2706,
+      "sha256": "1473f14025ae103e037fae0a5dc797e6ec6777d0d4a34daa3632bf311e4a98e8",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/sub.json",
+      "bytes": 3193,
+      "sha256": "1edcd491b18f504051568b0617c1555dc9e2d072f6d8b5fef55f6466e78f9c26",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
+      "path": "grads/sum.json",
+      "bytes": 1720,
+      "sha256": "c372e535df26577f141b8e3565cbb695fda68839b6ca7bf948643b0302495c6b",
+      "producer": "torch 2.16.0",
+      "command": "uv run --directory tools python generate.py grads"
+    },
+    {
       "path": "headers/qwen2.5-0.5b-instruct.json",
       "bytes": 32280,
       "sha256": "bd808652be103f0e4e29786b9aa8829e0f38607880486926c7246ee2de577a76",

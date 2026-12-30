@@ -1,3 +1,4 @@
+import json
 import shutil
 import tempfile
 import unittest
@@ -32,6 +33,19 @@ class Generate(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("ops/softmax.json", problems[0])
 
+    def test_check_finds_a_changed_grad_golden(self):
+        self.flip("grads/softmax.json", '"name": "grad_x"')
+        problems = generate.check("grads", self.copy)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("grads/softmax.json", problems[0])
+
+    def test_grads_on_another_platform_recompute_from_committed_inputs(self):
+        path = self.copy / "grads/gelu.json"
+        document = load(path)
+        document["producer"]["platform"] = "another-platform"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        self.assertEqual(generate.check("grads", self.copy), [])
+
     def test_check_finds_a_missing_file(self):
         (self.copy / "ops/silu.json").unlink()
         self.assertEqual(generate.check("ops", self.copy), ["ops: the set of files differs"])
@@ -58,6 +72,19 @@ class Generate(unittest.TestCase):
             if path.stem not in {"layer_norm", "rope", "scaled_dot_product_attention"}:
                 dtypes = {t["dtype"] for c in cases for t in c["inputs"]}
                 self.assertEqual(dtypes, {"f32", "f16", "bf16"}, path.name)
+
+    def test_every_grad_operation_has_three_cases(self):
+        files = {path.stem: path for path in (FIXTURES / "grads").glob("*.json")}
+        self.assertEqual(set(files), set(generate.GRAD_OPS))
+        for op, path in files.items():
+            cases = load(path)["cases"]
+            self.assertGreaterEqual(len(cases), 3, op)
+            self.assertEqual(len({c["case"] for c in cases}), len(cases), op)
+            for case in cases:
+                names = [t["name"] for t in case["inputs"]]
+                self.assertIn("upstream", names, case["case"])
+                self.assertTrue(all(t["dtype"] == "f32" for t in case["inputs"] + case["outputs"]))
+                self.assertTrue(all(t["name"].startswith("grad_") for t in case["outputs"]))
 
     def test_f16_conversions_agree_with_numpy(self):
         for name, dtype in (("to_f32", np.float32), ("to_f16", np.float16)):

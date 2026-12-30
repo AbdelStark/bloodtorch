@@ -28,6 +28,7 @@ priv fn write_tree(trace: str, pending: [str]) -> () needs { std.sys.Fs } fails 
 test "the library agrees with every PyTorch and Lean fixture that is not pending" {
     provide { std.sys.Host, bt.Device.CpuHost, bt.Autograd.NoGrad } {
         assert run_suite("fixtures", "ops", .None)?.failed == 0
+        assert run_suite("fixtures", "grads", .None)?.failed == 0
         assert run_suite("fixtures", "lean", .None)?.failed == 0
     }
 }
@@ -126,6 +127,9 @@ test "NaN equals NaN and infinities must match in sign" {
     assert largest_error([0.0], [-0.0], .Exact).error == std.f64.INFINITY
     assert largest_error([0.0, 3.0, 1.0], [1.0, 1.0, 3.0], limit) == Deviation { error: 2.0, at: 1 }
     assert largest_error([], [], limit).error == 0.0
+    assert largest_error([1.0], [1.005], .Relative(1.0e-2)).error <= 1.0e-2
+    assert largest_error([1.0], [1.02], .Relative(1.0e-2)).error > 1.0e-2
+    assert largest_error([1.0e-8], [0.0], .Relative(1.0e-2)).error <= 1.0e-2
 }
 
 test "a bit pattern with the wrong number of digits is refused" {

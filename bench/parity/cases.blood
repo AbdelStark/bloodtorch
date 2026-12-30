@@ -164,14 +164,14 @@ priv fn trace_input(c: TraceCase, name: str) -> view TraceTensor fails { std.Not
     fail std.NotFound {}
 }
 
-priv fn input(c: TraceCase, name: str) -> bt.Tensor
+pub fn input(c: TraceCase, name: str) -> bt.Tensor
     fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
 {
     let t = trace_input(c, name)?
     bt.from_storage(trace_storage(t)?, t.shape)?
 }
 
-priv fn optional(c: TraceCase, name: str) -> Option<bt.Tensor>
+pub fn optional(c: TraceCase, name: str) -> Option<bt.Tensor>
     fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
 {
     for t in c.inputs { if t.name == name { return .Some(input(c, name)?) } }
@@ -187,19 +187,19 @@ priv fn values(c: TraceCase, name: str) -> Vec<f32>
     bt.to_vec(input(c, name)?)
 }
 
-priv fn attribute(c: TraceCase, name: str) -> view std.json.Value fails { std.NotFound } {
+pub fn attribute(c: TraceCase, name: str) -> view std.json.Value fails { std.NotFound } {
     if c.attrs.get_view(name) is .Some(v) { return v }
     fail std.NotFound {}
 }
 
-priv fn number(c: TraceCase, name: str) -> f64 fails { std.NotFound } { attribute(c, name)?.as_f64() ?? fail std.NotFound {} }
+pub fn number(c: TraceCase, name: str) -> f64 fails { std.NotFound } { attribute(c, name)?.as_f64() ?? fail std.NotFound {} }
 
 // The attribute `dim`, which may be null or missing. An attribute that is not a number fails.
-priv fn dimension(c: TraceCase) -> Option<i64> fails { std.NotFound } {
+pub fn dimension(c: TraceCase) -> Option<i64> fails { std.NotFound } {
     if c.attrs.get_view("dim") is .Some(v) && !(v is .Null) { return .Some(number(c, "dim")?.to_i64()) }
     .None
 }
 
-priv fn flag(c: TraceCase, name: str) -> bool fails { std.NotFound } {
+pub fn flag(c: TraceCase, name: str) -> bool fails { std.NotFound } {
     if c.attrs.get_view(name) is .Some(v) { v.as_bool() ?? fail std.NotFound {} } else { false }
 }

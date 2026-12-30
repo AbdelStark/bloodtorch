@@ -1,0 +1,54 @@
+{
+  "schema": "bloodtorch.trace.v1",
+  "producer": {"name": "torch", "version": "2.16.0", "platform": "darwin-arm64"},
+  "cases": [
+    {
+      "op": "scaled_dot_product_attention",
+      "case": "2x4",
+      "attrs": {"is_causal": false},
+      "inputs": [
+        {"name": "q", "dtype": "f32", "shape": [2, 4], "bits": ["bf59a9c1", "be3040f7", "3f481d04", "3f06b7e4", "bf1c31ac", "bc9f26c0", "bf0239a2", "3e3a642b"]},
+        {"name": "k", "dtype": "f32", "shape": [2, 4], "bits": ["bf616077", "beabaf05", "bef0bee8", "bf1d3ea4", "bf35ba3a", "bf3de163", "bf2a7ef5", "3ea3500f"]},
+        {"name": "v", "dtype": "f32", "shape": [2, 4], "bits": ["bf0cdc7f", "3ec472a3", "bbb05f1c", "bf179159", "3f3e60c5", "bf5e81e5", "be38e55b", "3f307af3"]},
+        {"name": "upstream", "dtype": "f32", "shape": [2, 4], "bits": ["bec072ef", "3eff759b", "bf437a9a", "bf680ea6", "3ed6fca0", "3f4d6964", "3f674295", "bf5e7f37"]}
+      ],
+      "outputs": [
+        {"name": "grad_q", "dtype": "f32", "shape": [2, 4], "bits": ["bd39f37e", "3ddd9b9a", "3d558796", "be7e6fa3", "bd1716ab", "3db40f70", "3d2d7f24", "be4ebbdc"]},
+        {"name": "grad_k", "dtype": "f32", "shape": [2, 4], "bits": ["beb77d75", "bd4cee28", "3dc8dee9", "3e37cd5f", "3eb77d75", "3d4cee28", "bdc8dee9", "be37cd60"]},
+        {"name": "grad_v", "dtype": "f32", "shape": [2, 4], "bits": ["3cceea24", "3f1dedf9", "3d9a6852", "bf56d745", "3c99b0ed", "3f2f3638", "3d83d786", "bf6fb697"]}
+      ]
+    },
+    {
+      "op": "scaled_dot_product_attention",
+      "case": "2x4_causal",
+      "attrs": {"is_causal": true},
+      "inputs": [
+        {"name": "q", "dtype": "f32", "shape": [2, 4], "bits": ["3f732145", "3e3e78eb", "3f2849e8", "3f47cd81", "beccf782", "bed18158", "3ea51e50", "bf40a171"]},
+        {"name": "k", "dtype": "f32", "shape": [2, 4], "bits": ["bf514000", "bf6be906", "bf3f9fbf", "bd2561f7", "be4eb1d9", "bf4d65b8", "3e9a8e30", "3eca3ab9"]},
+        {"name": "v", "dtype": "f32", "shape": [2, 4], "bits": ["be5485bc", "bf494034", "bed9051e", "be754c20", "3f0e186c", "3e88f7a6", "bebb2bf5", "bf006c16"]},
+        {"name": "upstream", "dtype": "f32", "shape": [2, 4], "bits": ["3e077a64", "be898f7d", "3f7a2530", "3db7ab90", "bf23e121", "beac64ef", "3ef6ad4d", "bf7f15a7"]}
+      ],
+      "outputs": [
+        {"name": "grad_q", "dtype": "f32", "shape": [2, 4], "bits": ["00000000", "00000000", "00000000", "00000000", "bd2d9fcf", "bc067b54", "bd9424c3", "bcf59a60"]},
+        {"name": "grad_k", "dtype": "f32", "shape": [2, 4], "bits": ["bce1d750", "bce6d77a", "3cb5ef36", "bd543fa0", "3ce1d74f", "3ce6d778", "bcb5ef35", "3d543f9f"]},
+        {"name": "grad_v", "dtype": "f32", "shape": [2, 4], "bits": ["be5783bd", "bee5de2f", "3f9e17d1", "bee33fce", "be984331", "be202c7a", "3e6530d4", "beed009b"]}
+      ]
+    },
+    {
+      "op": "scaled_dot_product_attention",
+      "case": "4x4_b",
+      "attrs": {"is_causal": false},
+      "inputs": [
+        {"name": "q", "dtype": "f32", "shape": [4, 4], "bits": ["3e87fb62", "3ea47a69", "bf236bec", "bf2748cd", "3eb801d7", "3f5e4b1a", "bf541584", "3defa303", "bf6194a2", "bf375e39", "3ee614c4", "3e96c667", "bf784003", "3f23f641", "3f377bd6", "bf59f11e"]},
+        {"name": "k", "dtype": "f32", "shape": [4, 4], "bits": ["bf6a47f2", "3f300d92", "bf171eed", "3ef32ce7", "3f759d33", "bf69d750", "3f1db28e", "3ed8a1cd", "bf672b15", "bee0695e", "bf1091e6", "bf30bf02", "3e837c96", "3f69a355", "3f01fdae", "3efcbeed"]},
+        {"name": "v", "dtype": "f32", "shape": [4, 4], "bits": ["3eb3bcb4", "bf009ec0", "3e3ef629", "3ef16657", "be8e0386", "3e6a874f", "3ed45bf2", "3ecba798", "3f6076df", "3f4d29b8", "3f6f5258", "3ebf4d19", "3f3b0137", "3f0f3da4", "3f2b57fa", "be3dff04"]},
+        {"name": "upstream", "dtype": "f32", "shape": [4, 4], "bits": ["bee91733", "3f1db2c4", "3e1597b8", "3f0a9a6b", "3edd34a7", "bec7e807", "3f371648", "3e87ebc2", "bf70e903", "bf70e748", "3e21ab7a", "be8635d6", "bf1b2357", "bf427446", "3f54aa49", "3f53df12"]}
+      ],
+      "outputs": [
+        {"name": "grad_q", "dtype": "f32", "shape": [4, 4], "bits": ["3d15af3b", "bdcd0bac", "3c8c1bc6", "bd42d5fc", "bd6fa770", "3c53d4bf", "bd20be99", "bcf32ffc", "3dec096e", "3c42ac13", "3d73a949", "3e1f75d1", "bd1f7504", "bcdfc111", "bd58fdf1", "3d118a6f"]},
+        {"name": "grad_k", "dtype": "f32", "shape": [4, 4], "bits": ["be2e35da", "bca71ca2", "3e0135c3", "bc33bdca", "bdd566a6", "bd63b859", "3d7af219", "bcc5c9f9", "3e31ba41", "3de805c1", "be07d99a", "bd0ee672", "3dce5ddc", "bd18c4d7", "bd6062c1", "3d8f5d72"]},
+        {"name": "grad_v", "dtype": "f32", "shape": [4, 4], "bits": ["bec4707e", "bedc8692", "3f125d1b", "3ed39608", "bea6d088", "be896e55", "3e87a9c2", "3e27a717", "bf10244b", "bedcdf64", "3f04b1f5", "3ed868e4", "be9871a4", "beb06550", "3efd5adb", "3ebed66f"]}
+      ]
+    }
+  ]
+}

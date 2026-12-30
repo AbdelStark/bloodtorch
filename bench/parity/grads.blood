@@ -1,0 +1,333 @@
+namespace bt.bench.parity
+
+priv const FD_STEP: f32 = 0.001
+priv const FD_FLOOR: f64 = 1.0e-5
+
+priv struct Bound {
+    a: Option<bt.Tensor>
+    b: Option<bt.Tensor>
+    x: Option<bt.Tensor>
+    weight: Option<bt.Tensor>
+    bias: Option<bt.Tensor>
+    q: Option<bt.Tensor>
+    k: Option<bt.Tensor>
+    v: Option<bt.Tensor>
+    upstream: bt.Tensor
+}
+
+priv struct Gradients { names: Vec<str>, values: Vec<Vec<f32>> }
+
+pub fn compare_grad_case(c: TraceCase, gold: Tolerance, fd: Tolerance, mut lines: Vec<str>) -> Option<str>
+    needs { bt.Device }
+{
+    let grads = try { analytic(c)? } catch {
+        std.Malformed { .. } | std.Overflow { .. } | std.NotFound { .. } => {
+            return .Some("an input or attribute is missing or malformed")
+        }
+        bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+        | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+        | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+        | bt.TensorError.SizeOverflow { .. } => { return .Some("the operation failed") }
+        bt.autograd.AutogradError.NotScalar { .. } | bt.autograd.AutogradError.NotRecorded
+        | bt.autograd.AutogradError.NodeOutOfRange { .. } => { return .Some("backward failed") }
+    }
+    if grads.names.len() != c.outputs.len() {
+        return .Some("it has ${grads.names.len()} outputs instead of ${c.outputs.len()}")
+    }
+    let problem = compare_goldens(c, grads, gold, mut lines)
+    if problem is .Some(_) { return problem }
+    try { compare_finite(c, grads, fd, mut lines)? } catch {
+        std.Malformed { .. } | std.Overflow { .. } | std.NotFound { .. } => {
+            .Some("an input or attribute is missing or malformed")
+        }
+        bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+        | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+        | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+        | bt.TensorError.SizeOverflow { .. } => { .Some("the finite-difference check failed") }
+    }
+}
+
+priv fn analytic(c: TraceCase) -> Gradients
+    needs { bt.Device }
+    fails { bt.TensorError, bt.autograd.AutogradError, std.Malformed, std.Overflow, std.NotFound }
+{
+    provide { bt.Autograd.Record } {
+        let leaves = load(c, true, "", 0, 0.0)?
+        let out = forward(c, copy_bound(leaves))?
+        let loss = bt.sum(bt.mul(out, leaves.upstream)?, .None, false)?
+        let table = bt.backward(loss)?
+        collect(c, move leaves, table)?
+    }
+}
+
+priv fn collect(c: TraceCase, move leaves: Bound, table: bt.autograd.Grads) -> Gradients
+    needs { bt.Autograd }
+    fails { std.NotFound }
+{
+    let names: Vec<str> = []
+    let values: Vec<Vec<f32>> = []
+    for expected in c.outputs {
+        let source = source_name(expected.name)?
+        let leaf = field(copy_bound(leaves), source)?
+        let .Some(found) = table.wrt(leaf) else { fail std.NotFound {} }
+        names.push(expected.name.clone())
+        values.push(bt.to_vec(found))
+    }
+    Gradients { names, values }
+}
+
+priv fn compare_goldens(c: TraceCase, grads: Gradients, gold: Tolerance, mut lines: Vec<str>) -> Option<str> {
+    let problem: Option<str> = .None
+    for i in 0..c.outputs.len() {
+        let expected = c.outputs[i]
+        if grads.names[i] != expected.name { return .Some("output ${expected.name} is missing") }
+        let want = try { bt.from_storage(trace_storage(expected)?, expected.shape)? } catch {
+            std.Malformed { .. } | std.Overflow { .. } => { return .Some("output ${expected.name} is malformed") }
+            e => { return .Some("output ${expected.name} is malformed: $e") }
+        }
+        let got = grads.values[i]
+        if got.len() != bt.numel(want) { return .Some("output ${expected.name} has another shape or dtype") }
+        let worst = largest_error(got, bt.to_vec(want), gold)
+        let line = "${c.op}/${c.case} ${expected.name}: max error ${worst.error}"
+        if !got.is_empty() { line.push(" at ${worst.at}, got ${bits(got[worst.at])}, want ${bits(bt.to_vec(want)[worst.at])}") }
+        lines.push("        $line")
+        let limit = if gold is .Absolute(value) { value } else { 0.0 }
+        if !(worst.error <= limit) { problem = .Some("output ${expected.name} is out of tolerance") }
+    }
+    problem
+}
+
+priv fn compare_finite(c: TraceCase, grads: Gradients, fd: Tolerance, mut lines: Vec<str>) -> Option<str>
+    needs { bt.Device }
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    let problem: Option<str> = .None
+    // Record so attention uses the composed path that backward differentiated.
+    provide { bt.Autograd.Record } {
+        for i in 0..grads.names.len() {
+            let source = source_name(grads.names[i])?
+            let analytic = grads.values[i]
+            let numeric = finite_difference(c, source, analytic.len())?
+            let worst = largest_error(analytic, numeric, fd)
+            let line = "${c.op}/${c.case} fd_${source}: max error ${worst.error}"
+            if !analytic.is_empty() {
+                line.push(" at ${worst.at}, got ${bits(analytic[worst.at])}, want ${bits(numeric[worst.at])}")
+            }
+            lines.push("        $line")
+            let limit = if fd is .Relative(value) { value } else { 0.0 }
+            if !(worst.error <= limit) && problem is .None {
+                problem = .Some("finite difference of $source is out of tolerance")
+            }
+        }
+    }
+    problem
+}
+
+priv fn finite_difference(c: TraceCase, name: str, n: u64) -> Vec<f32>
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    let got: Vec<f32> = []
+    for i in 0..n {
+        let high = loss_at(c, name, i, FD_STEP)?
+        let low = loss_at(c, name, i, -FD_STEP)?
+        got.push((high - low) / (2.0 * FD_STEP))
+    }
+    got
+}
+
+priv fn loss_at(c: TraceCase, name: str, at: u64, delta: f32) -> f32
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    let inputs = load(c, false, name, at, delta)?
+    let out = forward(c, copy_bound(inputs))?
+    let loss = bt.sum(bt.mul(out, inputs.upstream)?, .None, false)?
+    let _ = bt.Autograd.take()
+    bt.to_vec(loss)[0]
+}
+
+priv fn load(c: TraceCase, record: bool, bump: str, at: u64, delta: f32) -> Bound
+    needs { bt.Autograd }
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    Bound {
+        a: marked(c, "a", record, bump, at, delta)?,
+        b: marked(c, "b", record, bump, at, delta)?,
+        x: marked(c, "x", record, bump, at, delta)?,
+        weight: marked(c, "weight", record, bump, at, delta)?,
+        bias: marked(c, "bias", record, bump, at, delta)?,
+        q: marked(c, "q", record, bump, at, delta)?,
+        k: marked(c, "k", record, bump, at, delta)?,
+        v: marked(c, "v", record, bump, at, delta)?,
+        upstream: input(c, "upstream")?,
+    }
+}
+
+priv fn marked(c: TraceCase, name: str, record: bool, bump: str, at: u64, delta: f32) -> Option<bt.Tensor>
+    needs { bt.Autograd }
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    let .Some(t) = optional(c, name)? else { return .None }
+    let t = if name == bump {
+        let data = bt.to_vec(t)
+        data[at] = data[at] + delta
+        bt.tensor(move data, bt.shape(t))?
+    } else { t }
+    if record && wants(c.op, name) { return .Some(bt.requires_grad(t)) }
+    .Some(t)
+}
+
+priv fn wants(op: str, name: str) -> bool {
+    if op == "embedding" { return name == "weight" }
+    if op == "rope" { return name == "x" }
+    true
+}
+
+priv fn copy_bound(b: Bound) -> Bound needs { bt.Autograd } {
+    Bound {
+        a: copy_opt(b.a),
+        b: copy_opt(b.b),
+        x: copy_opt(b.x),
+        weight: copy_opt(b.weight),
+        bias: copy_opt(b.bias),
+        q: copy_opt(b.q),
+        k: copy_opt(b.k),
+        v: copy_opt(b.v),
+        upstream: bt.contiguous(b.upstream),
+    }
+}
+
+priv fn copy_opt(t: Option<bt.Tensor>) -> Option<bt.Tensor> needs { bt.Autograd } {
+    if t is .Some(value) { return .Some(bt.contiguous(value)) }
+    .None
+}
+
+priv fn forward(c: TraceCase, move inputs: Bound) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError, std.NotFound }
+{
+    match c.op {
+        "add" => bt.add(need(move inputs.a)?, need(move inputs.b)?)?
+        "sub" => bt.sub(need(move inputs.a)?, need(move inputs.b)?)?
+        "mul" => bt.mul(need(move inputs.a)?, need(move inputs.b)?)?
+        "matmul" => bt.matmul(need(move inputs.a)?, need(move inputs.b)?)?
+        "sum" => bt.sum(need(move inputs.x)?, dimension(c)?, flag(c, "keepdim")?)?
+        "mean" => bt.mean(need(move inputs.x)?, dimension(c)?, flag(c, "keepdim")?)?
+        "reshape" => bt.reshape(need(move inputs.x)?, sizes(c, "shape")?)?
+        "cat" => bt.cat([need(move inputs.a)?, need(move inputs.b)?], number(c, "dim")?.to_i64())?
+        "softmax" => bt.nn.functional.softmax(need(move inputs.x)?, dimension(c)? ?? -1)?
+        "silu" => bt.nn.functional.silu(need(move inputs.x)?)?
+        "gelu" => {
+            let tanh = attribute(c, "approximate")?.as_str() == .Some("tanh")
+            bt.nn.functional.gelu(need(move inputs.x)?, if tanh { .Tanh } else { .None })?
+        }
+        "rms_norm" => {
+            let layer = bt.nn.RMSNorm { weight: need(move inputs.weight)?, eps: number(c, "eps")?.to_f32() }
+            layer.forward(need(move inputs.x)?)?
+        }
+        "layer_norm" => layer_norm(c, move inputs)?
+        "embedding" => {
+            let layer = bt.nn.Embedding { weight: need(move inputs.weight)? }
+            layer.forward(ids(c)?)?
+        }
+        "rope" => rope(c, need(move inputs.x)?)?
+        "linear" => bt.nn.functional.linear(need(move inputs.x)?, need(move inputs.weight)?, inputs.bias)?
+        "scaled_dot_product_attention" => {
+            let causal = attribute(c, "is_causal")?.as_bool() ?? fail std.NotFound {}
+            bt.nn.functional.scaled_dot_product_attention(
+                need(move inputs.q)?,
+                need(move inputs.k)?,
+                need(move inputs.v)?,
+                causal,
+            )?
+        }
+        _ => fail std.NotFound {}
+    }
+}
+
+priv fn layer_norm(c: TraceCase, move inputs: Bound) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError, std.NotFound }
+{
+    let x = need(move inputs.x)?
+    let width = bt.shape(x)
+    let d = width[width.len() - 1]
+    let eps = number(c, "eps")?.to_f32()
+    if inputs.weight is .Some(_) {
+        let layer = bt.nn.LayerNorm.new(d, eps, true)?
+        layer.weight = .Some(need(move inputs.weight)?)
+        layer.bias = move inputs.bias
+        return layer.forward(x)?
+    }
+    bt.nn.LayerNorm.new(d, eps, false)?.forward(x)?
+}
+
+priv fn rope(c: TraceCase, x: bt.Tensor) -> bt.Tensor
+    needs { bt.Autograd }
+    fails { bt.TensorError, std.NotFound }
+{
+    let shape = bt.shape(x)
+    let d = shape[shape.len() - 1]
+    let rotary = bt.nn.RotaryEmbedding.new(d, number(c, "theta")?)
+    let cos: Vec<f32> = Vec.filled(d, 0.0)
+    let sin: Vec<f32> = Vec.filled(d, 0.0)
+    rotary.at(number(c, "position")?.to_u64(), mut cos, mut sin)
+    let data = bt.to_vec(x)
+    bt.ops.rope(mut data, cos, sin, d)
+    let node: Option<bt.autograd.NodeId> = .None
+    if bt.Autograd.enabled() {
+        let a = bt.tape_input(x.as_view())
+        if a.is_some() {
+            let cos_t = bt.tensor(cos.clone(), [d])?
+            let sin_t = bt.tensor(sin.clone(), [d])?
+            node = bt.Autograd.record(
+                .Rope { a, cos: bt.tape_copy(cos_t.as_view()), sin: bt.tape_copy(sin_t.as_view()) },
+                shape,
+            )
+        }
+    }
+    bt.tape_output("rope", move data, shape, bt.dtype(x), node)?
+}
+
+priv fn need(move t: Option<bt.Tensor>) -> bt.Tensor fails { std.NotFound } {
+    if t is .Some(value) { return value }
+    fail std.NotFound {}
+}
+
+priv fn field(move b: Bound, name: str) -> bt.Tensor fails { std.NotFound } {
+    match name {
+        "a" => need(move b.a)?
+        "b" => need(move b.b)?
+        "x" => need(move b.x)?
+        "weight" => need(move b.weight)?
+        "bias" => need(move b.bias)?
+        "q" => need(move b.q)?
+        "k" => need(move b.k)?
+        "v" => need(move b.v)?
+        _ => fail std.NotFound {}
+    }
+}
+
+priv fn source_name(name: str) -> str fails { std.NotFound } {
+    if !name.starts_with("grad_") { fail std.NotFound {} }
+    name[5..name.len()]
+}
+
+priv fn sizes(c: TraceCase, name: str) -> Vec<u64> fails { std.NotFound } {
+    let value = attribute(c, name)?
+    if !value.is_array() { fail std.NotFound {} }
+    let out: Vec<u64> = []
+    for i in 0..value.len() {
+        let item = value.at_view(i) ?? fail std.NotFound {}
+        out.push(item.as_u64() ?? fail std.NotFound {})
+    }
+    out
+}
+
+priv fn ids(c: TraceCase) -> Vec<u32> fails { std.NotFound } {
+    let raw = sizes(c, "ids")?
+    let out: Vec<u32> = []
+    for id in raw { out.push(id.to_u32()) }
+    out
+}

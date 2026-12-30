@@ -346,7 +346,222 @@ def operations() -> dict[str, Iterator[dict]]:
     }
 
 
-SUITES = {"ops": operations}
+FD_STEP = 1e-3
+FD_LIMIT = 1e-2
+FD_FLOOR = 1e-5
+
+GRAD_OPS = (
+    "add",
+    "sub",
+    "mul",
+    "matmul",
+    "sum",
+    "mean",
+    "reshape",
+    "cat",
+    "softmax",
+    "silu",
+    "gelu",
+    "rms_norm",
+    "layer_norm",
+    "embedding",
+    "rope",
+    "linear",
+    "scaled_dot_product_attention",
+)
+
+
+def grad_forward(op: str, attrs: dict, i: Tensors) -> torch.Tensor:
+    if op == "reshape":
+        return i["x"].reshape(attrs["shape"])
+    if op == "cat":
+        return torch.cat([i["a"], i["b"]], dim=attrs["dim"])
+    return reference(op, attrs, i)["out"]
+
+
+def differentiated(op: str, inputs: Tensors) -> list[str]:
+    if op == "embedding":
+        return ["weight"]
+    if op == "rope":
+        return ["x"]
+    return [name for name in inputs if name != "upstream"]
+
+
+def grad_outputs(op: str, attrs: dict, inputs: Tensors) -> Tensors:
+    leaves = {name: tensor.detach().clone() for name, tensor in inputs.items()}
+    wanted = differentiated(op, leaves)
+    for name in wanted:
+        leaves[name].requires_grad_(True)
+    out = grad_forward(op, attrs, leaves)
+    (out * leaves["upstream"]).sum().backward()
+    grads: Tensors = {}
+    for name in wanted:
+        if leaves[name].grad is None:
+            raise ValueError(f"{op}: no gradient for {name}")
+        grads[f"grad_{name}"] = leaves[name].grad
+    return grads
+
+
+def grad_loss(op: str, attrs: dict, inputs: Tensors) -> torch.Tensor:
+    return (grad_forward(op, attrs, inputs) * inputs["upstream"]).sum()
+
+
+def fd_relative(op: str, attrs: dict, inputs: Tensors, grads: Tensors) -> float:
+    """Largest relative error of PyTorch gradients against central differences in f32."""
+    worst = 0.0
+    for name in differentiated(op, inputs):
+        analytic = grads[f"grad_{name}"]
+        base = inputs[name].detach().clone()
+        fd = torch.zeros_like(base)
+        flat = base.view(-1)
+        for i in range(flat.numel()):
+            original = float(flat[i])
+            with torch.no_grad():
+                flat[i] = original + FD_STEP
+                plus = dict(inputs)
+                plus[name] = base.clone()
+                high = float(grad_loss(op, attrs, plus))
+                flat[i] = original - FD_STEP
+                minus = dict(inputs)
+                minus[name] = base.clone()
+                low = float(grad_loss(op, attrs, minus))
+            flat[i] = original
+            fd.view(-1)[i] = (high - low) / (2 * FD_STEP)
+        scale = torch.maximum(torch.maximum(analytic.abs(), fd.abs()), torch.tensor(FD_FLOOR))
+        worst = max(worst, float(((analytic - fd).abs() / scale).max()))
+    return worst
+
+
+def grad_case(op: str, name: str, attrs: dict, **shapes) -> dict:
+    for attempt in range(64):
+        rng = np.random.default_rng(zlib.crc32(f"grads/{op}/{name}/{attempt}".encode()))
+        inputs: Tensors = {}
+        for key, shape in shapes.items():
+            inputs[key] = torch.from_numpy(rng.uniform(-1, 1, shape).astype(np.float32))
+        with torch.no_grad():
+            out = grad_forward(op, attrs, inputs)
+        inputs["upstream"] = torch.from_numpy(rng.uniform(-1, 1, tuple(out.shape)).astype(np.float32))
+        grads = grad_outputs(op, attrs, inputs)
+        if fd_relative(op, attrs, inputs, grads) > FD_LIMIT:
+            continue
+        stored = {key: tensor for key, tensor in inputs.items() if key != "upstream"}
+        stored["upstream"] = inputs["upstream"]
+        return document_case(op, name, attrs, stored, grads)
+    raise RuntimeError(f"{op}/{name}: no inputs whose finite differences meet T-FD")
+
+
+def gradient_cases() -> dict[str, Iterator[dict]]:
+    return {
+        "add": (
+            grad_case("add", "2x3", {}, a=[2, 3], b=[2, 3]),
+            grad_case("add", "3x1_1x4", {}, a=[3, 1], b=[1, 4]),
+            grad_case("add", "2x3x4_4", {}, a=[2, 3, 4], b=[4]),
+        ),
+        "sub": (
+            grad_case("sub", "2x3", {}, a=[2, 3], b=[2, 3]),
+            grad_case("sub", "3x1_1x4", {}, a=[3, 1], b=[1, 4]),
+            grad_case("sub", "2x3x4_4", {}, a=[2, 3, 4], b=[4]),
+        ),
+        "mul": (
+            grad_case("mul", "2x3", {}, a=[2, 3], b=[2, 3]),
+            grad_case("mul", "3x1_1x4", {}, a=[3, 1], b=[1, 4]),
+            grad_case("mul", "2x3x4_4", {}, a=[2, 3, 4], b=[4]),
+        ),
+        "matmul": (
+            grad_case("matmul", "2x3_3x4", {}, a=[2, 3], b=[3, 4]),
+            grad_case("matmul", "2x3x4_2x4x5", {}, a=[2, 3, 4], b=[2, 4, 5]),
+            grad_case("matmul", "3x4_4", {}, a=[3, 4], b=[4]),
+        ),
+        "sum": (
+            grad_case("sum", "2x3_all", {"dim": None, "keepdim": False}, x=[2, 3]),
+            grad_case("sum", "2x3_1", {"dim": 1, "keepdim": False}, x=[2, 3]),
+            grad_case("sum", "2x3_1_keepdim", {"dim": 1, "keepdim": True}, x=[2, 3]),
+        ),
+        "mean": (
+            grad_case("mean", "2x3_all", {"dim": None, "keepdim": False}, x=[2, 3]),
+            grad_case("mean", "2x3_1", {"dim": 1, "keepdim": False}, x=[2, 3]),
+            grad_case("mean", "2x3_1_keepdim", {"dim": 1, "keepdim": True}, x=[2, 3]),
+        ),
+        "reshape": (
+            grad_case("reshape", "2x3_3x2", {"shape": [3, 2]}, x=[2, 3]),
+            grad_case("reshape", "6_2x3", {"shape": [2, 3]}, x=[6]),
+            grad_case("reshape", "2x3x4_4x6", {"shape": [4, 6]}, x=[2, 3, 4]),
+        ),
+        "cat": (
+            grad_case("cat", "2x3_1x3_0", {"dim": 0}, a=[2, 3], b=[1, 3]),
+            grad_case("cat", "2x2_2x3_1", {"dim": 1}, a=[2, 2], b=[2, 3]),
+            grad_case("cat", "2x2x2_2x2x1_2", {"dim": 2}, a=[2, 2, 2], b=[2, 2, 1]),
+        ),
+        "softmax": (
+            grad_case("softmax", "2x3_-1", {"dim": -1}, x=[2, 3]),
+            grad_case("softmax", "2x3x4_0", {"dim": 0}, x=[2, 3, 4]),
+            grad_case("softmax", "3x4_1", {"dim": 1}, x=[3, 4]),
+        ),
+        "silu": (
+            grad_case("silu", "4", {}, x=[4]),
+            grad_case("silu", "2x3", {}, x=[2, 3]),
+            grad_case("silu", "2x3x4", {}, x=[2, 3, 4]),
+        ),
+        "gelu": (
+            grad_case("gelu", "2x3_none", {"approximate": "none"}, x=[2, 3]),
+            grad_case("gelu", "2x3_tanh", {"approximate": "tanh"}, x=[2, 3]),
+            grad_case("gelu", "4_none", {"approximate": "none"}, x=[4]),
+        ),
+        "rms_norm": (
+            grad_case("rms_norm", "2x4", {"eps": 1e-5}, x=[2, 4], weight=[4]),
+            grad_case("rms_norm", "4", {"eps": 1e-5}, x=[4], weight=[4]),
+            grad_case("rms_norm", "2x3x4", {"eps": 1e-6}, x=[2, 3, 4], weight=[4]),
+        ),
+        "layer_norm": (
+            grad_case("layer_norm", "2x4", {"eps": 1e-5}, x=[2, 4]),
+            grad_case("layer_norm", "2x4_weight", {"eps": 1e-5}, x=[2, 4], weight=[4]),
+            grad_case("layer_norm", "2x4_affine", {"eps": 1e-5}, x=[2, 4], weight=[4], bias=[4]),
+        ),
+        "embedding": (
+            grad_case("embedding", "5x3_repeat", {"ids": [1, 1, 0, 1]}, weight=[5, 3]),
+            grad_case("embedding", "4x2_one", {"ids": [3]}, weight=[4, 2]),
+            grad_case("embedding", "6x4_mixed", {"ids": [0, 5, 2, 5]}, weight=[6, 4]),
+        ),
+        "rope": (
+            grad_case("rope", "1x4_at_0", {"theta": 10000, "position": 0}, x=[1, 4]),
+            grad_case("rope", "2x4_at_1", {"theta": 10000, "position": 1}, x=[2, 4]),
+            grad_case("rope", "3x4_at_7", {"theta": 10000, "position": 7}, x=[3, 4]),
+        ),
+        "linear": (
+            grad_case("linear", "2x3_to_4", {}, x=[2, 3], weight=[4, 3]),
+            grad_case("linear", "2x3_to_4_bias", {}, x=[2, 3], weight=[4, 3], bias=[4]),
+            grad_case("linear", "4_to_1", {}, x=[1, 4], weight=[1, 4], bias=[1]),
+        ),
+        "scaled_dot_product_attention": (
+            grad_case(
+                "scaled_dot_product_attention",
+                "2x4",
+                {"is_causal": False},
+                q=[2, 4],
+                k=[2, 4],
+                v=[2, 4],
+            ),
+            grad_case(
+                "scaled_dot_product_attention",
+                "2x4_causal",
+                {"is_causal": True},
+                q=[2, 4],
+                k=[2, 4],
+                v=[2, 4],
+            ),
+            grad_case(
+                "scaled_dot_product_attention",
+                "4x4_b",
+                {"is_causal": False},
+                q=[4, 4],
+                k=[4, 4],
+                v=[4, 4],
+            ),
+        ),
+    }
+
+
+SUITES = {"ops": operations, "grads": gradient_cases}
 
 
 def dump(cases: list[dict]) -> str:
@@ -396,13 +611,40 @@ def lean_problems(directory: Path, tolerances: Path) -> list[str]:
     return problems
 
 
+def recompute_grad_case(case: dict) -> dict:
+    inputs = {tensor["name"]: from_trace(tensor) for tensor in case["inputs"]}
+    grads = grad_outputs(case["op"], case["attrs"], inputs)
+    return document_case(case["op"], case["case"], case["attrs"], inputs, grads)
+
+
+def check_grads_from_inputs(directory: Path) -> list[str]:
+    """Recompute committed gradient goldens from their inputs, for another platform."""
+    files = sorted(directory.glob("*.json"))
+    if {path.stem for path in files} != set(GRAD_OPS):
+        return ["grads: the set of files differs"]
+    problems = []
+    for path in files:
+        committed = load(path)
+        recomputed = {
+            "schema": committed["schema"],
+            "producer": PRODUCER,
+            "cases": [recompute_grad_case(case) for case in committed["cases"]],
+        }
+        problems += [f"grads/{path.name}: {problem}" for problem in compare_traces.compare(committed, recomputed)]
+    return problems
+
+
 def check(suite: str, fixtures: Path) -> list[str]:
     """Differences between the committed traces of a suite and newly generated ones."""
+    old = fixtures / suite
+    committed = sorted(old.glob("*.json"))
+    if suite == "grads" and committed and any(load(path)["producer"] != PRODUCER for path in committed):
+        return check_grads_from_inputs(old)
     with tempfile.TemporaryDirectory() as directory:
-        new, old = Path(directory), fixtures / suite
+        new = Path(directory)
         write(suite, new)
         names = {p.name for p in new.iterdir()}
-        if names != {p.name for p in old.glob("*.json")}:
+        if names != {p.name for p in committed}:
             return [f"{suite}: the set of files differs"]
         problems = []
         for name in sorted(names):
@@ -424,6 +666,7 @@ def main() -> int:
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
+    torch.set_grad_enabled(args.suite == "grads")
 
     problems = lean_problems(args.fixtures / "lean", args.fixtures / "tolerances.json")
     if args.check:
@@ -437,5 +680,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    with torch.no_grad():
-        sys.exit(main())
+    sys.exit(main())

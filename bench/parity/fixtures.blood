@@ -11,7 +11,7 @@ namespace bt.bench.parity
 @derive(std.Json, std.Eq) pub struct PendingCase { pub suite: str, pub op: str, pub case: str }
 
 /// How far a result may be from the reference.
-@derive(Copy, std.Eq) pub enum Tolerance { Exact, Absolute(f64) }
+@derive(Copy, std.Eq) pub enum Tolerance { Exact, Absolute(f64), Relative(f64) }
 
 /// Why a run stopped before it compared anything.
 pub struct BadFixture { pub path: str, pub reason: str }
@@ -42,8 +42,9 @@ pub fn tolerance(root: str, id: str) -> Tolerance needs { std.sys.Fs } fails { B
         if t.id != id { continue }
         if t.rule == "exact" { return .Exact }
         if t.rule == "absolute" && t.value is .Some(value) { return .Absolute(value) }
+        if t.rule == "relative" && t.value is .Some(value) { return .Relative(value) }
     }
-    fail BadFixture { path: "tolerances.json", reason: "no exact or absolute tolerance $id" }
+    fail BadFixture { path: "tolerances.json", reason: "no exact, absolute, or relative tolerance $id" }
 }
 
 /// The pending cases of a suite.

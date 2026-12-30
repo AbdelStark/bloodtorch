@@ -1,0 +1,42 @@
+{
+  "schema": "bloodtorch.trace.v1",
+  "producer": {"name": "torch", "version": "2.16.0", "platform": "darwin-arm64"},
+  "cases": [
+    {
+      "op": "gelu",
+      "case": "2x3_none",
+      "attrs": {"approximate": "none"},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 3], "bits": ["3e60d820", "bef1ff8a", "3e4841a6", "beceee63", "bd3cd934", "3ebb0343"]},
+        {"name": "upstream", "dtype": "f32", "shape": [2, 3], "bits": ["3e383954", "beb6100c", "bea5020c", "3ef50718", "bf43c01a", "bf1f98d8"]}
+      ],
+      "outputs": [
+        {"name": "grad_x", "dtype": "f32", "shape": [2, 3], "bits": ["3df7bf7a", "bd59e3bd", "be57da0a", "3dbe9645", "beb55bc5", "bef89b20"]}
+      ]
+    },
+    {
+      "op": "gelu",
+      "case": "2x3_tanh",
+      "attrs": {"approximate": "tanh"},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [2, 3], "bits": ["bf063c70", "3f03f4d7", "3f1723e8", "3f194831", "bf2aad7c", "3f1f132a"]},
+        {"name": "upstream", "dtype": "f32", "shape": [2, 3], "bits": ["bd283fc6", "be474e77", "bd1896c8", "bdf1ad13", "3e3c961f", "bee3b93c"]}
+      ],
+      "outputs": [
+        {"name": "grad_x", "dtype": "f32", "shape": [2, 3], "bits": ["bb9e9ac3", "be2ec0a5", "bd0c6a1b", "bddf8153", "3befd3c4", "bed56057"]}
+      ]
+    },
+    {
+      "op": "gelu",
+      "case": "4_none",
+      "attrs": {"approximate": "none"},
+      "inputs": [
+        {"name": "x", "dtype": "f32", "shape": [4], "bits": ["3e841bbc", "3f09ab1b", "bf56b23a", "3f47c5cc"]},
+        {"name": "upstream", "dtype": "f32", "shape": [4], "bits": ["3efcc2d9", "3f1d08a3", "bf026d53", "bf1eea69"]}
+      ],
+      "outputs": [
+        {"name": "grad_x", "dtype": "f32", "shape": [4], "bits": ["3eb1479a", "3f0bce12", "3c902f92", "bf20d309"]}
+      ]
+    }
+  ]
+}

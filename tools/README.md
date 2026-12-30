@@ -6,6 +6,8 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 |---|---|
 | `uv run --directory tools python generate.py ops` | Regenerate `fixtures/ops/` with PyTorch and record it in the manifest |
 | `uv run --directory tools python generate.py ops --check` | Compare the committed files with newly generated ones, and write nothing |
+| `uv run --directory tools python generate.py grads` | Regenerate `fixtures/grads/` with PyTorch gradients and record it in the manifest |
+| `uv run --directory tools python generate.py grads --check` | Compare the committed gradient files with newly generated ones, and write nothing |
 | `uv run --directory tools python fixtures.py` | Validate every fixture against its schema and digest |
 | `uv run --directory tools python compare_traces.py <expected> <actual>` | Compare two directories of traces |
 | `uv run --directory tools python -m unittest discover tests` | Test the tools |
@@ -19,7 +21,16 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 3. Review the difference. Each tensor is on one line, so unrelated lines must not change.
 4. Open a pull request that contains no kernel change ([rules](../CONTRIBUTING.md#changing-what-a-kernel-computes)).
 
-With `--check`, the bytes must be equal on the platform recorded in the files. On another platform the inputs must be equal and the outputs within 1e-6, or equal if they are half precision, because PyTorch chooses its vector code by processor.
+## Regenerating the gradient goldens
+
+1. Add or change a case in `gradient_cases`. Inputs are seeded by `grads/{op}/{name}/{attempt}`.
+2. Run `generate.py grads`. The generator redraws a case until PyTorch's own gradients meet T-FD against central differences at step 1e-3, with relative error floored at 1e-5.
+3. Review the difference. Each tensor is on one line, so unrelated lines must not change.
+4. Open a pull request that contains no kernel change ([rules](../CONTRIBUTING.md#changing-what-a-kernel-computes)).
+
+## Checking committed goldens
+
+With `--check`, the bytes must be equal on the platform recorded in the files. On another platform the inputs must be equal and the outputs within 1e-6, or equal if they are half precision, because PyTorch chooses its vector code by processor. Gradient goldens on another platform are recomputed from the committed inputs, because a finite-difference retry can draw different values on another processor.
 
 ## Half precision
 
