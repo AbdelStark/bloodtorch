@@ -1,0 +1,35 @@
+namespace bt.ops
+
+test "NUM-3: attend equals the reference for each cache length and head size" (seed: u64) {
+    for len in [1u64, 2, 15, 16, 17, 33, 67] {
+        for d in lengths() {
+            if d == 0 || d > 576 { continue }
+            let q = awkward(d, seed, 0)
+            // One row more than `len`, which no result may depend on.
+            let keys = awkward((len + 1) * d, seed + 1, 0)
+            let values = awkward((len + 1) * d, seed + 2, 0)
+            for i in len * d..(len + 1) * d {
+                keys[i] = std.f32.NAN
+                values[i] = std.f32.NAN
+            }
+            // Large scores would leave one weight at 1 and hide the order of the sum.
+            for i in 0..d { q[i] = q[i] * 1.0e-5 }
+            let (weights, scores) = (Vec.filled(len, 1.0f32), Vec.filled(len, 2.0f32))
+            let (got, want) = (Vec.filled(d, 1.0f32), Vec.filled(d, 2.0f32))
+            attend(q, keys, values, len, d, mut weights, mut got)
+            bt.ops.reference.attend(q, keys, values, len, d, mut scores, mut want)
+            assert same(got, want) && same(weights, scores)
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0) priv fn attend_without_heap(q: [f32], rows: [f32], mut weights: [f32], mut out: [f32]) {
+    attend(q, rows, rows, weights.len(), q.len(), mut weights, mut out)
+}
+
+test "attention does not allocate" {
+    let weights: Vec<f32> = Vec.filled(2, 0.0)
+    let out: Vec<f32> = Vec.filled(17, 0.0)
+    attend_without_heap(awkward(17, 1, 0), awkward(34, 2, 0), mut weights, mut out)
+    assert out != Vec.filled(17, 0.0)
+}

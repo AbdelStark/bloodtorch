@@ -1,0 +1,30 @@
+// The attention kernel. It returns the bits of its counterpart in bt.ops.reference. See RFC-0004.
+namespace bt.ops
+
+/// Attention of one query row over the first `len` cached rows, for one head: `weights` receives the
+/// softmax of the scores `dot(q, key[j]) / sqrt(head_dim)`, and `out` the sum of `weights[j] * value[j]`,
+/// adding rows in increasing `j`.
+///
+/// There is no mask argument. A causal caller passes the number of positions up to and including the
+/// query's own, so a later position has no score that a mask would have to remove. `keys`, `values`,
+/// and `weights` may be longer than `len` rows; the rest is neither read nor written.
+pub fn attend(
+    q: [f32],
+    keys: [f32],
+    values: [f32],
+    len: u64,
+    head_dim: u64,
+    mut weights: [f32],
+    mut out: [f32],
+) -> ()
+    requires len > 0 && head_dim > 0 && q.len() == head_dim && out.len() == head_dim
+    requires keys.len() / head_dim >= len && values.len() / head_dim >= len && weights.len() >= len
+{
+    let d = head_dim
+    for j in 0..len { weights[j] = dot(q, keys[j * d..(j + 1) * d]) / std.f32.sqrt(d.to_f32()) }
+    softmax_row(mut weights[0..len])
+    for c in 0..d { out[c] = 0.0 }
+    for j in 0..len {
+        for c in 0..d { out[c] = out[c] + weights[j] * values[j * d + c] }
+    }
+}

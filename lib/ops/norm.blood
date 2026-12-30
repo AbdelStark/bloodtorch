@@ -1,0 +1,86 @@
+// Kernels that work row by row over a last dimension of length `d`. Each returns the bits of its
+// counterpart in bt.ops.reference. See RFC-0004.
+namespace bt.ops
+
+/// `exp(x - max(x)) / sum(exp(x - max(x)))` for each row `x`. No exponent is above 0, so large inputs
+/// do not overflow.
+pub fn softmax(x: [f32], mut out: [f32], d: u64) -> ()
+    requires d > 0 && x.len() % d == 0 && out.len() == x.len()
+{
+    for i in 0..x.len() { out[i] = x[i] }
+    for r in 0..x.len() / d { softmax_row(mut out[r * d..(r + 1) * d]) }
+}
+
+// `softmax` of one row, in place.
+priv fn softmax_row(mut row: [f32]) {
+    let m = row[0]
+    for v in row { if v > m { m = v } }
+    // std.f32.exp is scalar. A vector version would have to return the same bits (NUM-6).
+    for i in 0..row.len() { row[i] = std.f32.exp(row[i] - m) }
+    let total = sum(row)
+    for i in 0..row.len() { row[i] = row[i] / total }
+}
+
+priv fn sum(x: [f32]) -> f32 { sum_terms(x.len(), { i => std.simd.f32x4.load_slice(x, i) }, { i => x[i] }) }
+
+/// `x[i] * (1 / sqrt(sum(x * x) / d + eps)) * weight[i]` for each row `x`, evaluated left to right.
+pub fn rms_norm(x: [f32], weight: Row, eps: f32, mut out: [f32], d: u64) -> ()
+    requires d > 0 && x.len() % d == 0 && out.len() == x.len() && weight.len() == d
+{
+    for r in 0..x.len() / d {
+        let row = x[r * d..(r + 1) * d]
+        let scale = 1.0f32 / std.f32.sqrt(dot(row, row) / d.to_f32() + eps)
+        for i in 0..d { out[r * d + i] = row[i] * scale }
+        multiply(mut out[r * d..(r + 1) * d], weight)
+    }
+}
+
+/// `(x - mean) / sqrt(var + eps)` for each row `x`, then times `weight` and plus `bias` if present.
+/// The variance is biased: the sum of squared deviations is divided by `d`.
+pub fn layer_norm(
+    x: [f32],
+    weight: Option<Row>,
+    bias: Option<Row>,
+    eps: f32,
+    mut out: [f32],
+    d: u64,
+) -> ()
+    requires d > 0 && x.len() % d == 0 && out.len() == x.len()
+{
+    if weight is .Some(w) { assert w.len() == d }
+    if bias is .Some(b) { assert b.len() == d }
+    for r in 0..x.len() / d {
+        let row = x[r * d..(r + 1) * d]
+        let mean = sum(row) / d.to_f32()
+        let center = std.simd.f32x4.splat(mean)
+        let squares = sum_terms(
+            d,
+            { i =>
+                let v = std.simd.f32x4.sub(std.simd.f32x4.load_slice(row, i), center)
+                std.simd.f32x4.mul(v, v)
+            },
+            { i => (row[i] - mean) * (row[i] - mean) },
+        )
+        let denominator = std.f32.sqrt(squares / d.to_f32() + eps)
+        for i in 0..d { out[r * d + i] = (row[i] - mean) / denominator }
+        if weight is .Some(w) { multiply(mut out[r * d..(r + 1) * d], w) }
+        if bias is .Some(b) { add(mut out[r * d..(r + 1) * d], b) }
+    }
+}
+
+// The loops below are scalar source that the compiler vectorizes. The match stays outside of them.
+priv fn multiply(mut x: [f32], w: Row) {
+    match w {
+        .F32(v) => { for i in 0..x.len() { x[i] = x[i] * v[i] } }
+        .F16(v) => { for i in 0..x.len() { x[i] = x[i] * v[i].to_f32() } }
+        .Bf16(v) => { for i in 0..x.len() { x[i] = x[i] * std.f32.from_bits(v[i].to_u32() << 16) } }
+    }
+}
+
+priv fn add(mut x: [f32], b: Row) {
+    match b {
+        .F32(v) => { for i in 0..x.len() { x[i] = x[i] + v[i] } }
+        .F16(v) => { for i in 0..x.len() { x[i] = x[i] + v[i].to_f32() } }
+        .Bf16(v) => { for i in 0..x.len() { x[i] = x[i] + std.f32.from_bits(v[i].to_u32() << 16) } }
+    }
+}

@@ -28,19 +28,19 @@ pub fn bench_kernels() -> Vec<BenchResult> needs { std.sys.Clock } {
     let weights: Vec<f32> = Vec.filled(CACHED, 0.0)
 
     let results: Vec<BenchResult> = []
-    results.push(bench_kernel("softmax", CACHED, { => bt.ops.reference.softmax(x[0..CACHED], mut out[0..CACHED], CACHED) }))
+    results.push(bench_kernel("softmax", CACHED, { => bt.ops.softmax(x[0..CACHED], mut out[0..CACHED], CACHED) }))
     results.push(bench_kernel("rms_norm", WIDTH, { =>
-        bt.ops.reference.rms_norm(x[0..WIDTH], weight, 1.0e-5, mut out[0..WIDTH], WIDTH)
+        bt.ops.rms_norm(x[0..WIDTH], weight, 1.0e-5, mut out[0..WIDTH], WIDTH)
     }))
     results.push(bench_kernel("layer_norm", WIDTH, { =>
-        bt.ops.reference.layer_norm(x[0..WIDTH], .Some(weight), .Some(weight), 1.0e-5, mut out[0..WIDTH], WIDTH)
+        bt.ops.layer_norm(x[0..WIDTH], .Some(weight), .Some(weight), 1.0e-5, mut out[0..WIDTH], WIDTH)
     }))
-    results.push(bench_kernel("silu", INNER_WIDTH, { => bt.ops.reference.silu(x[0..INNER_WIDTH], mut out) }))
-    results.push(bench_kernel("gelu", INNER_WIDTH, { => bt.ops.reference.gelu(x[0..INNER_WIDTH], false, mut out) }))
-    results.push(bench_kernel("gelu_tanh", INNER_WIDTH, { => bt.ops.reference.gelu(x[0..INNER_WIDTH], true, mut out) }))
-    results.push(bench_kernel("rope", WIDTH, { => bt.ops.reference.rope(mut turned, cos, sin, HEAD_DIM) }))
+    results.push(bench_kernel("silu", INNER_WIDTH, { => bt.ops.silu(x[0..INNER_WIDTH], mut out) }))
+    results.push(bench_kernel("gelu", INNER_WIDTH, { => bt.ops.gelu(x[0..INNER_WIDTH], false, mut out) }))
+    results.push(bench_kernel("gelu_tanh", INNER_WIDTH, { => bt.ops.gelu(x[0..INNER_WIDTH], true, mut out) }))
+    results.push(bench_kernel("rope", WIDTH, { => bt.ops.rope(mut turned, cos, sin, HEAD_DIM) }))
     results.push(bench_kernel("attend", CACHED, { =>
-        bt.ops.reference.attend(x[0..HEAD_DIM], x, x, CACHED, HEAD_DIM, mut weights, mut out[0..HEAD_DIM])
+        bt.ops.attend(x[0..HEAD_DIM], x, x, CACHED, HEAD_DIM, mut weights, mut out[0..HEAD_DIM])
     }))
     let _ = (out[0] + turned[0]).black_box()
     results

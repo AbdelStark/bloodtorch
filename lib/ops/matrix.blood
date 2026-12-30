@@ -2,39 +2,33 @@
 // bt.ops.reference, for every width and tile. See RFC-0004, Numerical rules.
 namespace bt.ops
 
-/// Sum of the products `a[i] * b[i]` in the order of NUM-1.
+/// Sum of the products `a[i] * b[i]` in the order of NUM-1. Each product is rounded before it is
+/// added (NUM-2).
 pub fn dot(a: [f32], b: [f32]) -> f32 requires a.len() == b.len() {
-    let n = a.len()
-    // The 16 accumulators: `s0` holds 0 to 3, `s1` holds 4 to 7, and so on.
-    let s0 = std.simd.f32x4.splat(0.0)
-    let s1 = s0
-    let s2 = s0
-    let s3 = s0
+    sum_terms(
+        a.len(),
+        { i => std.simd.f32x4.mul(std.simd.f32x4.load_slice(a, i), std.simd.f32x4.load_slice(b, i)) },
+        { i => a[i] * b[i] },
+    )
+}
+
+// The sum of `n` terms in the order of NUM-1. `four(i)` is the vector of the terms `i` to `i + 3`, each
+// equal to `one` of its index.
+@inline priv fn sum_terms(n: u64, four: u64 -> simd<f32, 4>, one: u64 -> f32) -> f32 {
+    // The 16 accumulators: `s[0]` holds 0 to 3, `s[1]` holds 4 to 7, and so on.
+    let s: [simd<f32, 4>; 4] = [std.simd.f32x4.splat(0.0f32); 4]
     let i: u64 = 0
     while i + 16 <= n {
-        s0 = add_product(s0, a, b, i)
-        s1 = add_product(s1, a, b, i + 4)
-        s2 = add_product(s2, a, b, i + 8)
-        s3 = add_product(s3, a, b, i + 12)
+        for c in 0..4u64 { s[c] = std.simd.f32x4.add(s[c], four(i + 4 * c)) }
         i += 16
     }
-    let total = combine(s0, s1, s2, s3)
+    let v = std.simd.f32x4.to_array(std.simd.f32x4.add(std.simd.f32x4.add(s[0], s[1]), std.simd.f32x4.add(s[2], s[3])))
+    let total = (v[0] + v[1]) + (v[2] + v[3])
     while i < n {
-        total = total + a[i] * b[i]
+        total = total + one(i)
         i += 1
     }
     total
-}
-
-// Rounds the product before the addition (NUM-2).
-@inline priv fn add_product(s: simd<f32, 4>, a: [f32], b: [f32], at: u64) -> simd<f32, 4> {
-    std.simd.f32x4.add(s, std.simd.f32x4.mul(std.simd.f32x4.load_slice(a, at), std.simd.f32x4.load_slice(b, at)))
-}
-
-// The combining tree of NUM-1.
-@inline priv fn combine(s0: simd<f32, 4>, s1: simd<f32, 4>, s2: simd<f32, 4>, s3: simd<f32, 4>) -> f32 {
-    let v = std.simd.f32x4.to_array(std.simd.f32x4.add(std.simd.f32x4.add(s0, s1), std.simd.f32x4.add(s2, s3)))
-    (v[0] + v[1]) + (v[2] + v[3])
 }
 
 /// The exact `f32` value of each element (NUM-5).
@@ -104,7 +98,8 @@ pub fn matmul(a: [f32], b: [f32], mut out: [f32], m: u64, k: u64, n: u64) -> ()
             j += 4
         }
         while j < n {
-            out[i * n + j] = dot_column(row, b, n, j)
+            // Not vectorized: at most 3 columns are left.
+            out[i * n + j] = sum_terms(k, { l => four_products(row, b, n, l, j) }, { l => row[l] * b[l * n + j] })
             j += 1
         }
     }
@@ -136,15 +131,12 @@ priv fn dot_columns(row: [f32], b: [f32], n: u64, j: u64) -> simd<f32, 4> {
     std.simd.f32x4.add(s, std.simd.f32x4.mul(std.simd.f32x4.splat(x), std.simd.f32x4.load_slice(b, at)))
 }
 
-// The sum of NUM-1 for column `j` of `b`.
-priv fn dot_column(row: [f32], b: [f32], n: u64, j: u64) -> f32 {
-    let k = row.len()
-    let whole = k - k % 16
-    let s: [f32; 16] = [0.0; 16]
-    for l in 0..whole { s[l % 16] = s[l % 16] + row[l] * b[l * n + j] }
-    let v: [f32; 4] = [0.0; 4]
-    for c in 0..4u64 { v[c] = (s[c] + s[c + 4]) + (s[c + 8] + s[c + 12]) }
-    let total = (v[0] + v[1]) + (v[2] + v[3])
-    for l in whole..k { total = total + row[l] * b[l * n + j] }
-    total
+// The products for rows `l` to `l + 3` of column `j`.
+priv fn four_products(row: [f32], b: [f32], n: u64, l: u64, j: u64) -> simd<f32, 4> {
+    std.simd.f32x4.from_array([
+        row[l] * b[l * n + j],
+        row[l + 1] * b[(l + 1) * n + j],
+        row[l + 2] * b[(l + 2) * n + j],
+        row[l + 3] * b[(l + 3) * n + j],
+    ])
 }

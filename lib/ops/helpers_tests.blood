@@ -1,0 +1,49 @@
+// Shared by the tests that compare kernels with their references.
+namespace bt.ops
+
+// Lengths around the 16 accumulators of NUM-1, and the widths of the reference models.
+priv fn lengths() -> Vec<u64> {
+    let v: Vec<u64> = [575, 576, 1536, 4864]
+    for n in 0..68u64 { v.push(n) }
+    v
+}
+
+// Values whose sum depends on the order, mixed with signed zeros and subnormals. One in `rare` is
+// infinite, or none if `rare` is 0.
+priv fn awkward(n: u64, seed: u64, rare: u64) -> Vec<f32> {
+    let r = std.rand.seeded(seed)
+    let v: Vec<f32> = Vec.with_capacity(n)
+    for _i in 0..n {
+        let x = r.range_f32(-1.0, 1.0)
+        v.push(match r.below(8) {
+            0 => std.f32.copysign(0.0, x)
+            1 => x * 1.0e-39
+            2 => x * 1.0e5
+            _ => x
+        })
+        if rare > 0 && r.below(rare) == 0 { v[v.len() - 1] = std.f32.copysign(std.f32.INFINITY, x) }
+    }
+    v
+}
+
+// Equal bits. NaN payloads are excluded (NUM-3).
+priv fn same(a: [f32], b: [f32]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].to_bits() != b[i].to_bits() && !(std.f32.is_nan(a[i]) && std.f32.is_nan(b[i])) { return false }
+    }
+    true
+}
+
+// Half-precision rows with the values of `floats`, rounded or cut off.
+priv fn halves(floats: [f32]) -> Vec<f16> {
+    let v: Vec<f16> = Vec.with_capacity(floats.len())
+    for x in floats { v.push(x.to_f16()) }
+    v
+}
+
+priv fn brains(floats: [f32]) -> Vec<u16> {
+    let v: Vec<u16> = Vec.with_capacity(floats.len())
+    for x in floats { v.push((x.to_bits() >> 16).to_u16()) }
+    v
+}

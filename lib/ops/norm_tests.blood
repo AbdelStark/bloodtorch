@@ -1,0 +1,53 @@
+namespace bt.ops
+
+test "NUM-3: softmax equals the reference at every length" (seed: u64) {
+    for d in lengths() {
+        if d == 0 { continue }
+        for rare in [0u64, 40] {
+            let x = awkward(2 * d, seed, rare)
+            let got: Vec<f32> = Vec.filled(2 * d, 1.0)
+            let want: Vec<f32> = Vec.filled(2 * d, 2.0)
+            softmax(x, mut got, d)
+            bt.ops.reference.softmax(x, mut want, d)
+            assert same(got, want)
+        }
+    }
+}
+
+test "NUM-3: normalization equals the reference for each dtype and length" (seed: u64) {
+    for d in lengths() {
+        if d == 0 { continue }
+        let x = awkward(2 * d, seed, 0)
+        let floats = awkward(d, seed + 1, 4000)
+        let (short, brain) = (halves(floats), brains(floats))
+        let got: Vec<f32> = Vec.filled(2 * d, 1.0)
+        let want: Vec<f32> = Vec.filled(2 * d, 2.0)
+        for w in [Row.F32(floats), .F16(short), .Bf16(brain)] {
+            rms_norm(x, w, 1.0e-5, mut got, d)
+            bt.ops.reference.rms_norm(x, w, 1.0e-5, mut want, d)
+            assert same(got, want)
+            layer_norm(x, .Some(w), .None, 1.0e-5, mut got, d)
+            bt.ops.reference.layer_norm(x, .Some(w), .None, 1.0e-5, mut want, d)
+            assert same(got, want)
+            layer_norm(x, .Some(w), .Some(w), 1.0e-5, mut got, d)
+            bt.ops.reference.layer_norm(x, .Some(w), .Some(w), 1.0e-5, mut want, d)
+            assert same(got, want)
+        }
+        layer_norm(x, .None, .None, 1.0e-5, mut got, d)
+        bt.ops.reference.layer_norm(x, .None, .None, 1.0e-5, mut want, d)
+        assert same(got, want)
+    }
+}
+
+@budget(max_heap_allocs: 0) priv fn norms_without_heap(x: [f32], w: Row, mut out: [f32]) {
+    softmax(x, mut out, w.len())
+    rms_norm(x, w, 1.0e-5, mut out, w.len())
+    layer_norm(x, .Some(w), .Some(w), 1.0e-5, mut out, w.len())
+}
+
+test "normalization kernels do not allocate" {
+    let w = brains(awkward(33, 2, 0))
+    let out: Vec<f32> = Vec.filled(66, 0.0)
+    norms_without_heap(awkward(66, 1, 0), .Bf16(w), mut out)
+    assert out != Vec.filled(66, 0.0)
+}

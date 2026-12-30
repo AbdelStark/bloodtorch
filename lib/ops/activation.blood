@@ -1,0 +1,48 @@
+// Activation and rotary kernels. Each returns the bits of its counterpart in bt.ops.reference. See
+// RFC-0004.
+//
+// The functions of std.f32 are scalar, and a vector version would have to return the same bits
+// (NUM-6). The compiler vectorizes the arithmetic around them.
+namespace bt.ops
+
+/// `x * (1 / (1 + exp(-x)))` for each element.
+pub fn silu(x: [f32], mut out: [f32]) -> () requires out.len() == x.len() {
+    for i in 0..x.len() { out[i] = x[i] * (1.0f32 / (1.0f32 + std.f32.exp(-x[i]))) }
+}
+
+/// `0.5 * x * (1 + erf(x / sqrt(2)))` for each element, or with `tanh_approx` the approximation
+/// `0.5 * x * (1 + tanh(sqrt(2 / pi) * (x + 0.044715 * x^3)))`.
+pub fn gelu(x: [f32], tanh_approx: bool, mut out: [f32]) -> () requires out.len() == x.len() {
+    // sqrt(2 / pi), as the bits that the Lean model uses.
+    let scale: f32 = 13386282.0 / 16777216.0
+    for i in 0..x.len() {
+        let v = x[i]
+        let inner = if tanh_approx {
+            std.f32.tanh(scale * (v + 0.044715f32 * (v * v * v)))
+        } else {
+            std.f32.erf(v / std.f32.sqrt(2.0))
+        }
+        out[i] = 0.5f32 * v * (1.0f32 + inner)
+    }
+}
+
+/// Rotates every head of `x` for one position: `x * cos + rotate_half(x) * sin`.
+///
+/// This is the split-half convention of Hugging Face checkpoints: `rotate_half` maps a head with halves
+/// `(a, b)` to `(-b, a)`, so element `i` is paired with element `i + head_dim / 2`. The original Llama
+/// code pairs neighbors instead, and its weights are ordered differently. `cos` and `sin` have
+/// `head_dim` entries, with the second half equal to the first.
+pub fn rope(mut x: [f32], cos: [f32], sin: [f32], head_dim: u64) -> ()
+    requires head_dim > 0 && head_dim % 2 == 0 && x.len() % head_dim == 0
+    requires cos.len() == head_dim && sin.len() == head_dim
+{
+    let half = head_dim / 2
+    for head in 0..x.len() / head_dim {
+        for i in 0..half {
+            let (at, pair) = (head * head_dim + i, head * head_dim + i + half)
+            let (a, b) = (x[at], x[pair])
+            x[at] = a * cos[i] + -b * sin[i]
+            x[pair] = b * cos[i + half] + a * sin[i + half]
+        }
+    }
+}
