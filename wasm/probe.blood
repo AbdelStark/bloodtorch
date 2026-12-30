@@ -1,0 +1,71 @@
+namespace bt.wasm
+
+priv struct SpanStat {
+    name: str
+    calls: u64
+    ms: f64
+}
+
+priv struct OpenSpan {
+    name: str
+    start: f64
+}
+
+priv struct ProbeState {
+    spans: Vec<SpanStat>
+    stack: Vec<OpenSpan>
+}
+
+/// Reads the spans `ProbeTime` kept during the current `provide`.
+pub service SpanLog {
+    fn take() -> Vec<SpanStat>
+}
+
+/// Accumulates `Probe.begin`/`end` durations from `HostIo.now_ms`.
+pub layer ProbeTime: bt.Probe, SpanLog needs { HostIo } {
+    let state: Shared<Mutex<ProbeState>> = Shared.new_mutex<ProbeState>(ProbeState { spans: [], stack: [] })
+
+    fn enabled() -> bool { false }
+
+    fn tensor(_name: str, _shape: [u64], _data: [f32]) -> () {}
+
+    fn begin(name: str) -> () {
+        let start = HostIo.now_ms()
+        Shared.with_mutex<ProbeState, ()>(state, |mut kept: ProbeState| {
+            kept.stack.push(OpenSpan { name: name.clone(), start })
+        })
+    }
+
+    fn end(name: str) -> () {
+        let stop = HostIo.now_ms()
+        Shared.with_mutex<ProbeState, ()>(state, |mut kept: ProbeState| {
+            let opened = kept.stack.pop() catch {
+                std.NotFound { .. } => { return }
+            }
+            if opened.name != name { return }
+            let delta = if std.f64.is_finite(stop) && std.f64.is_finite(opened.start) && stop >= opened.start {
+                stop - opened.start
+            } else {
+                0.0
+            }
+            add_span(mut kept, name, delta)
+        })
+    }
+
+    fn take() -> Vec<SpanStat> {
+        Shared.with_mutex<ProbeState, Vec<SpanStat>>(state, |mut kept: ProbeState| {
+            std.mem.replace(mut kept.spans, [])
+        })
+    }
+}
+
+priv fn add_span(mut kept: ProbeState, name: str, delta: f64) -> () {
+    for i in 0..kept.spans.len() {
+        if kept.spans[i].name == name {
+            kept.spans[i].calls += 1
+            kept.spans[i].ms = kept.spans[i].ms + delta
+            return
+        }
+    }
+    kept.spans.push(SpanStat { name: name.clone(), calls: 1, ms: delta })
+}

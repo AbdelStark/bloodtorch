@@ -1,12 +1,24 @@
 {
-  "imports": [],
+  "imports": [
+    "env.bt_host_file_read:function",
+    "env.bt_host_file_size:function",
+    "env.bt_host_now_ms:function"
+  ],
   "exports": [
     "__blood_last_trap_ptr:function",
     "__wasm_call_ctors:function",
     "blood_alloc:function",
     "blood_free:function",
+    "bt_abi_version:function",
     "bt_fingerprint:function",
+    "bt_generate_begin:function",
+    "bt_generate_end:function",
+    "bt_generate_next:function",
+    "bt_last_error:function",
+    "bt_model_close:function",
+    "bt_model_open:function",
     "bt_run_case:function",
+    "bt_timings:function",
     "bt_tokenizer_close:function",
     "bt_tokenizer_encode:function",
     "bt_tokenizer_open:function",

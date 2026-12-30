@@ -1,0 +1,742 @@
+namespace bt.wasm
+
+priv const ABI_VERSION: u32 = 1
+priv const DEFAULT_SEQ: u64 = 1024
+priv const MIN_OUT: u64 = 256
+priv const TOKENIZER_LIMIT: u64 = 64000000
+priv const CONFIG_LIMIT: u64 = 1000000
+priv const BAD_HANDLE: i32 = -10
+priv const BUFFER_SMALL: i32 = -11
+priv const RECORDED: i32 = -12
+
+priv linear struct Turn {
+    session: bt.models.Session
+    decoder: bt.hub.StreamDecoder
+    pending: str
+    stop: Option<bt.models.StopReason>
+    produced: u64
+}
+
+priv linear struct Held {
+    model: bt.models.llama.Llama
+    tokenizer: bt.hub.Tokenizer
+    max_seq: u64
+    seed: u64
+    rng: u64
+    turn: Option<Turn>
+    prefill_tokens: u64
+    prefill_ms: f64
+    decode_tokens: u64
+    decode_ms: f64
+    layers: Vec<SpanStat>
+}
+
+/// ABI version of RFC-0015.
+@export("bt_abi_version") pub fn bt_abi_version() -> u32 { ABI_VERSION }
+
+/// Loads the model through the host imports. Returns 0 on failure; see `bt_last_error`.
+@export("bt_model_open") pub fn bt_model_open(max_seq: u32) -> u64 needs { HostIo } {
+    let _ = errors_handle()
+    provide { bt.Device.WasmHost, bt.Autograd.NoGrad, HubBrowser } {
+        open_model(max_seq)
+    }
+}
+
+/// Encodes and prefills. `prompt` is UTF-8. Zero temperature selects greedy.
+@export("bt_generate_begin") pub fn bt_generate_begin(
+    h: u64,
+    prompt: [u8],
+    raw: u32,
+    max_new: u32,
+    temperature: f32,
+    top_p: f32,
+    seed: u64,
+) -> i32 needs { HostIo } {
+    match std.hot.try_box_claim<Held>(h) {
+        .Busy => BAD_HANDLE
+        .Invalid => BAD_HANDLE
+        .Claimed { value } => begin_claimed(h, move value, prompt, raw, max_new, temperature, top_p, seed)
+    }
+}
+
+/// Produces one token. Returns bytes written to `out`, or a negative status.
+@export("bt_generate_next") pub fn bt_generate_next(h: u64, mut out: [u8]) -> i32 needs { HostIo } {
+    match std.hot.try_box_claim<Held>(h) {
+        .Busy => BAD_HANDLE
+        .Invalid => BAD_HANDLE
+        .Claimed { value } => next_claimed(h, move value, mut out)
+    }
+}
+
+/// Drops the generation session. The model stays loaded.
+@export("bt_generate_end") pub fn bt_generate_end(h: u64) -> i32 {
+    match std.hot.try_box_claim<Held>(h) {
+        .Busy => BAD_HANDLE
+        .Invalid => BAD_HANDLE
+        .Claimed { value } => end_claimed(h, move value)
+    }
+}
+
+/// Writes UTF-8 JSON, schema `bloodtorch.timings.v1`. Returns bytes written or a negative status.
+@export("bt_timings") pub fn bt_timings(h: u64, mut out: [u8]) -> i32 {
+    match std.hot.try_box_claim<Held>(h) {
+        .Busy => BAD_HANDLE
+        .Invalid => BAD_HANDLE
+        .Claimed { value } => timings_claimed(h, move value, mut out)
+    }
+}
+
+/// Writes the last error as JSON with `code` and `message`.
+@export("bt_last_error") pub fn bt_last_error(mut out: [u8]) -> i32 {
+    write_bytes(std.bytes.of_str(last_error_json()).view_of(), mut out)
+}
+
+/// Releases the model, tokenizer, and any live session.
+@export("bt_model_close") pub fn bt_model_close(h: u64) -> i32 {
+    match std.hot.try_box_into_inner<Held>(h) {
+        .Some(held) => {
+            close_held(move held)
+            0
+        }
+        .None => BAD_HANDLE
+    }
+}
+
+priv fn open_model(max_seq: u32) -> u64 needs { bt.HubIO } {
+    match load_held(max_seq) {
+        .Ok(held) => {
+            match std.hot.try_box_new(move held) {
+                .Ok(handle) => handle
+                .Err(lost) => {
+                    close_held(move lost)
+                    record_text("load.io", "The model handle table is full.\n  Close an unused model and retry.")
+                    0
+                }
+            }
+        }
+        .Err(_) => 0
+    }
+}
+
+@derive(Copy) priv enum LoadFail { Failed }
+
+priv fn load_held(max_seq: u32) -> Result<Held, LoadFail> needs { bt.HubIO } {
+    let loaded: Option<bt.models.llama.Llama> = .None
+    let load_fail: Option<bt.hub.LoadError> = .None
+    let tensor_fail: Option<bt.TensorError> = .None
+    try { loaded = .Some(bt.models.llama.Llama.load()?) } catch {
+        bt.hub.LoadError.NotFound { file } => { load_fail = .Some(.NotFound { file }) }
+        bt.hub.LoadError.Io { file, detail } => { load_fail = .Some(.Io { file, detail }) }
+        bt.hub.LoadError.ShortRead { file, at, want } => { load_fail = .Some(.ShortRead { file, at, want }) }
+        bt.hub.LoadError.HeaderTooLarge { file, len } => { load_fail = .Some(.HeaderTooLarge { file, len }) }
+        bt.hub.LoadError.BadHeader { file, at, detail } => { load_fail = .Some(.BadHeader { file, at, detail }) }
+        bt.hub.LoadError.BadOffsets { tensor, begin, end } => { load_fail = .Some(.BadOffsets { tensor, begin, end }) }
+        bt.hub.LoadError.UnsupportedDType { tensor, dtype } => { load_fail = .Some(.UnsupportedDType { tensor, dtype }) }
+        bt.hub.LoadError.DuplicateTensor { tensor } => { load_fail = .Some(.DuplicateTensor { tensor }) }
+        bt.hub.LoadError.MissingTensor { tensor } => { load_fail = .Some(.MissingTensor { tensor }) }
+        bt.hub.LoadError.UnexpectedTensor { tensor } => { load_fail = .Some(.UnexpectedTensor { tensor }) }
+        bt.hub.LoadError.BadIndex { detail } => { load_fail = .Some(.BadIndex { detail }) }
+        bt.hub.LoadError.UnsafePath { path } => { load_fail = .Some(.UnsafePath { path }) }
+        bt.hub.LoadError.ShapeMismatch { tensor, want, got } => { load_fail = .Some(.ShapeMismatch { tensor, want, got }) }
+        bt.hub.LoadError.BadConfig { field, detail } => { load_fail = .Some(.BadConfig { field, detail }) }
+        bt.hub.LoadError.UnsupportedConfig { field, value } => { load_fail = .Some(.UnsupportedConfig { field, value }) }
+        bt.hub.LoadError.BadTokenizer { detail } => { load_fail = .Some(.BadTokenizer { detail }) }
+        bt.hub.LoadError.UnsupportedTokenizer { component, value } => {
+            load_fail = .Some(.UnsupportedTokenizer { component, value })
+        }
+        bt.TensorError.ShapeMismatch { op, lhs, rhs } => { tensor_fail = .Some(.ShapeMismatch { op, lhs, rhs }) }
+        bt.TensorError.RankMismatch { op, want, got } => { tensor_fail = .Some(.RankMismatch { op, want, got }) }
+        bt.TensorError.DimOutOfRange { op, dim, rank } => { tensor_fail = .Some(.DimOutOfRange { op, dim, rank }) }
+        bt.TensorError.NumelMismatch { op, want, got } => { tensor_fail = .Some(.NumelMismatch { op, want, got }) }
+        bt.TensorError.DTypeMismatch { op, want, got } => { tensor_fail = .Some(.DTypeMismatch { op, want, got }) }
+        bt.TensorError.RankTooLarge { got } => { tensor_fail = .Some(.RankTooLarge { got }) }
+        bt.TensorError.SizeOverflow { op } => { tensor_fail = .Some(.SizeOverflow { op }) }
+    }
+    if load_fail is .Some(e) {
+        record_load(e)
+        return .Err(.Failed)
+    }
+    if tensor_fail is .Some(e) {
+        record_tensor(e)
+        return .Err(.Failed)
+    }
+    let .Some(model) = loaded else {
+        record_text("load.io", "The model could not be loaded.\n  Check the checkpoint files.")
+        return .Err(.Failed)
+    }
+    let tokenizer = load_tokenizer() catch {
+        e => {
+            record_load(e)
+            return .Err(.Failed)
+        }
+    }
+    .Ok(Held {
+        model,
+        tokenizer,
+        max_seq: capped_seq(max_seq, model.config.max_positions),
+        seed: 0,
+        rng: 0,
+        turn: .None,
+        prefill_tokens: 0,
+        prefill_ms: 0.0,
+        decode_tokens: 0,
+        decode_ms: 0.0,
+        layers: []
+    })
+}
+
+priv fn begin_claimed(
+    h: u64,
+    move held: Held,
+    prompt: [u8],
+    raw: u32,
+    max_new: u32,
+    temperature: f32,
+    top_p: f32,
+    seed: u64,
+) -> i32 needs { HostIo } {
+    if held.turn is .Some(_) {
+        return put_held(h, move held, BAD_HANDLE)
+    }
+    let rng = new_rng(seed)
+    if rng == 0 {
+        record_text("load.io", "The random handle table is full.\n  Close an unused model and retry.")
+        return put_held(h, move held, RECORDED)
+    }
+    provide { bt.Device.WasmHost, bt.Autograd.NoGrad, BoxRng(rng), HubBrowser, ProbeTime } {
+        begin_turn(h, move held, prompt, raw, max_new, temperature, top_p, seed, rng)
+    }
+}
+
+priv fn begin_turn(
+    h: u64,
+    move held: Held,
+    prompt: [u8],
+    raw: u32,
+    max_new: u32,
+    temperature: f32,
+    top_p: f32,
+    seed: u64,
+    rng: u64,
+) -> i32 needs { bt.HubIO, bt.Device, bt.Probe, SpanLog, HostIo } {
+    let text = std.text.from_utf8_slice(prompt) catch {
+        std.Malformed { .. } => {
+            record_text("load.bad_config", "The prompt is not UTF-8.\n  Pass a UTF-8 prompt.")
+            drop_rng(rng)
+            return put_held(h, move held, RECORDED)
+        }
+    }
+    let rendered = prompt_text(text, raw) catch {
+        e => {
+            record_load(e)
+            drop_rng(rng)
+            return put_held(h, move held, RECORDED)
+        }
+    }
+    let ids = held.tokenizer.encode(rendered) catch {
+        e => {
+            record_tokenize(e)
+            drop_rng(rng)
+            return put_held(h, move held, RECORDED)
+        }
+    }
+    let sampling = sampling_of(temperature, top_p) catch {
+        e => {
+            record_generate(e)
+            drop_rng(rng)
+            return put_held(h, move held, RECORDED)
+        }
+    }
+    let options = bt.models.GenerateOptions { max_new_tokens: max_new.to_u64(), sampling }
+    let started = HostIo.now_ms()
+    let opened = open_session(held.model, ids.view_of(), move options, held.max_seq)
+    let spans = SpanLog.take()
+    match opened {
+        .Ok(session) => {
+            let turn = Turn {
+                session,
+                decoder: bt.hub.StreamDecoder.new(),
+                pending: "",
+                stop: .None,
+                produced: 0
+            }
+            let next = replace_turn(move held, move .Some(turn), seed, rng, ids.len(), elapsed(started, HostIo.now_ms()), 0, 0.0, move spans)
+            put_held(h, move next, 0)
+        }
+        .Err(fail) => {
+            record_open(fail)
+            drop_rng(rng)
+            put_held(h, move held, RECORDED)
+        }
+    }
+}
+
+priv fn next_claimed(h: u64, move held: Held, mut out: [u8]) -> i32 needs { HostIo } {
+    if out.len() < MIN_OUT { return put_held(h, move held, BUFFER_SMALL) }
+    if held.turn is .None { return put_held(h, move held, BAD_HANDLE) }
+    let rng = held.rng
+    provide { bt.Device.WasmHost, bt.Autograd.NoGrad, BoxRng(rng), ProbeTime } {
+        next_turn(h, move held, mut out)
+    }
+}
+
+priv fn next_turn(h: u64, move held: Held, mut out: [u8]) -> i32
+    needs { bt.Device, bt.Rng, bt.Probe, SpanLog, HostIo }
+{
+    let Held {
+        model, tokenizer, max_seq, seed, rng, turn, prefill_tokens, prefill_ms, decode_tokens, decode_ms, layers
+    } = held
+    let .Some(live) = turn else {
+        let restored = Held {
+            model, tokenizer, max_seq, seed, rng, turn: .None, prefill_tokens, prefill_ms, decode_tokens, decode_ms, layers
+        }
+        return put_held(h, move restored, BAD_HANDLE)
+    }
+    if !live.pending.is_empty() {
+        return flush_pending(
+            h, model, tokenizer, max_seq, seed, rng, move live,
+            prefill_tokens, prefill_ms, decode_tokens, decode_ms, move layers, mut out
+        )
+    }
+    if live.stop is .Some(reason) {
+        let status = stop_status(reason)
+        let restored = Held {
+            model, tokenizer, max_seq, seed, rng, turn: .Some(live),
+            prefill_tokens, prefill_ms, decode_tokens, decode_ms, layers
+        }
+        return put_held(h, move restored, status)
+    }
+    let started = HostIo.now_ms()
+    let pulled = pull_next(move live, model, tokenizer)
+    let spans = SpanLog.take()
+    let merged = merge_spans(move layers, spans)
+    match pulled {
+        .Ok(step) => {
+            let dt = elapsed(started, HostIo.now_ms())
+            let added = if step.token { 1 } else { 0 }
+            finish_step(
+                h, move model, move tokenizer, max_seq, seed, rng, step,
+                prefill_tokens, prefill_ms, decode_tokens + added, decode_ms + dt, merged, mut out
+            )
+        }
+        .Err(fail) => {
+            let StepFail { turn, cause } = fail
+            record_step(cause)
+            let restored = Held {
+                model, tokenizer, max_seq, seed, rng, turn: .Some(turn),
+                prefill_tokens, prefill_ms, decode_tokens, decode_ms, layers: merged
+            }
+            put_held(h, move restored, RECORDED)
+        }
+    }
+}
+
+priv struct Step {
+    turn: Turn
+    text: str
+    token: bool
+}
+
+priv linear struct StepFail {
+    turn: Turn
+    cause: StepCause
+}
+
+priv enum StepCause {
+    Model(bt.models.llama.ModelError)
+    Cache(bt.CacheError)
+    Tokenize(bt.hub.TokenizeError)
+}
+
+priv fn pull_next(move live: Turn, model: bt.models.llama.Llama, tokenizer: bt.hub.Tokenizer) -> Result<Step, StepFail>
+    needs { bt.Device, bt.Rng, bt.Probe }
+{
+    let Turn { session, decoder, pending, stop, produced } = live
+    let pulled: Option<bt.models.Next> = .None
+    let model_fail: Option<bt.models.llama.ModelError> = .None
+    let cache_fail: Option<bt.CacheError> = .None
+    try { pulled = .Some(session.next(model)?) } catch {
+        bt.models.llama.ModelError.TokenOutOfRange { id, vocab } => {
+            model_fail = .Some(.TokenOutOfRange { id, vocab })
+        }
+        bt.models.llama.ModelError.PositionOutOfRange { position, max } => {
+            model_fail = .Some(.PositionOutOfRange { position, max })
+        }
+        bt.models.llama.ModelError.CacheMismatch => { model_fail = .Some(.CacheMismatch) }
+        bt.models.llama.ModelError.NonFiniteLogits { position } => {
+            model_fail = .Some(.NonFiniteLogits { position })
+        }
+        bt.CacheError.Full { max_seq } => { cache_fail = .Some(.Full { max_seq }) }
+        bt.CacheError.TooLarge => { cache_fail = .Some(.TooLarge) }
+    }
+    if model_fail is .Some(e) {
+        return .Err(StepFail { turn: Turn { session, decoder, pending, stop, produced }, cause: .Model(e) })
+    }
+    if cache_fail is .Some(e) {
+        return .Err(StepFail { turn: Turn { session, decoder, pending, stop, produced }, cause: .Cache(e) })
+    }
+    let .Some(next) = pulled else {
+        return .Err(StepFail { turn: Turn { session, decoder, pending, stop, produced }, cause: .Cache(.TooLarge) })
+    }
+    match next {
+        .Done(reason) => {
+            let text = decoder.finish()
+            .Ok(Step {
+                turn: Turn { session, decoder, pending, stop: .Some(reason), produced },
+                text,
+                token: false
+            })
+        }
+        .Token(id) => {
+            let piece = decoder.push(tokenizer, id) catch {
+                e => {
+                    return .Err(StepFail {
+                        turn: Turn { session, decoder, pending, stop, produced: produced + 1 },
+                        cause: .Tokenize(e)
+                    })
+                }
+            }
+            .Ok(Step {
+                turn: Turn { session, decoder, pending, stop, produced: produced + 1 },
+                text: piece,
+                token: true
+            })
+        }
+    }
+}
+
+priv fn finish_step(
+    h: u64,
+    move model: bt.models.llama.Llama,
+    move tokenizer: bt.hub.Tokenizer,
+    max_seq: u64,
+    seed: u64,
+    rng: u64,
+    move step: Step,
+    prefill_tokens: u64,
+    prefill_ms: f64,
+    decode_tokens: u64,
+    decode_ms: f64,
+    move layers: Vec<SpanStat>,
+    mut out: [u8],
+) -> i32 {
+    let Step { turn, text, token: _ } = step
+    let Turn { session, decoder, pending: _, stop, produced } = turn
+    let live = Turn { session, decoder, pending: text, stop, produced }
+    flush_pending(
+        h, model, tokenizer, max_seq, seed, rng, move live,
+        prefill_tokens, prefill_ms, decode_tokens, decode_ms, move layers, mut out
+    )
+}
+
+priv fn flush_pending(
+    h: u64,
+    move model: bt.models.llama.Llama,
+    move tokenizer: bt.hub.Tokenizer,
+    max_seq: u64,
+    seed: u64,
+    rng: u64,
+    move live: Turn,
+    prefill_tokens: u64,
+    prefill_ms: f64,
+    decode_tokens: u64,
+    decode_ms: f64,
+    move layers: Vec<SpanStat>,
+    mut out: [u8],
+) -> i32 {
+    let bytes = std.bytes.of_str(live.pending)
+    if bytes.len() > out.len() {
+        let restored = Held {
+            model, tokenizer, max_seq, seed, rng, turn: .Some(live),
+            prefill_tokens, prefill_ms, decode_tokens, decode_ms, layers
+        }
+        return put_held(h, move restored, BUFFER_SMALL)
+    }
+    let written = write_bytes(bytes.view_of(), mut out)
+    let Turn { session, decoder, pending: _, stop, produced } = live
+    let done = stop
+    let cleared = Turn { session, decoder, pending: "", stop, produced }
+    let restored = Held {
+        model, tokenizer, max_seq, seed, rng, turn: .Some(cleared),
+        prefill_tokens, prefill_ms, decode_tokens, decode_ms, layers
+    }
+    if written < 0 { return put_held(h, move restored, written) }
+    if done is .Some(reason) && written == 0 {
+        return put_held(h, move restored, stop_status(reason))
+    }
+    put_held(h, move restored, written)
+}
+
+priv fn end_claimed(h: u64, move held: Held) -> i32 {
+    if held.turn is .None { return put_held(h, move held, BAD_HANDLE) }
+    let Held {
+        model, tokenizer, max_seq, seed, rng, turn, prefill_tokens, prefill_ms, decode_tokens, decode_ms, layers
+    } = held
+    match move turn {
+        .Some(live) => close_turn(move live)
+        .None => ()
+    }
+    drop_rng(rng)
+    let restored = Held {
+        model, tokenizer, max_seq, seed, rng: 0, turn: .None,
+        prefill_tokens, prefill_ms, decode_tokens, decode_ms, layers
+    }
+    put_held(h, move restored, 0)
+}
+
+priv fn timings_claimed(h: u64, move held: Held, mut out: [u8]) -> i32 {
+    let json = timings_json(held)
+    let written = write_bytes(std.bytes.of_str(json).view_of(), mut out)
+    put_held(h, move held, written)
+}
+
+priv fn timings_json(held: Held) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("schema", "bloodtorch.timings.v1")
+    w.field_object("prefill") { mut obj =>
+        obj.field_u64("tokens", held.prefill_tokens)
+        obj.field_f64("ms", finite_ms(held.prefill_ms))
+    }
+    w.field_object("decode") { mut obj =>
+        obj.field_u64("tokens", held.decode_tokens)
+        obj.field_f64("ms", finite_ms(held.decode_ms))
+    }
+    w.field_array("layers") { mut arr =>
+        for span in held.layers {
+            arr.object() { mut obj =>
+                obj.field_str("name", span.name.clone())
+                obj.field_u64("calls", span.calls)
+                obj.field_f64("ms", finite_ms(span.ms))
+            }
+        }
+    }
+    w.end_object()
+    w.finish()
+}
+
+priv fn replace_turn(
+    move held: Held,
+    move turn: Option<Turn>,
+    seed: u64,
+    rng: u64,
+    prefill_tokens: u64,
+    prefill_ms: f64,
+    decode_tokens: u64,
+    decode_ms: f64,
+    move layers: Vec<SpanStat>,
+) -> Held {
+    let Held { model, tokenizer, max_seq, seed: _, rng: old_rng, turn: old, prefill_tokens: _, prefill_ms: _, decode_tokens: _, decode_ms: _, layers: _ } = held
+    match move old {
+        .Some(live) => close_turn(move live)
+        .None => ()
+    }
+    drop_rng(old_rng)
+    Held { model, tokenizer, max_seq, seed, rng, turn, prefill_tokens, prefill_ms, decode_tokens, decode_ms, layers }
+}
+
+priv fn put_held(h: u64, move held: Held, status: i32) -> i32 {
+    match std.hot.try_box_put(h, move held) {
+        .Some(lost) => {
+            close_held(move lost)
+            BAD_HANDLE
+        }
+        .None => status
+    }
+}
+
+priv fn close_held(move held: Held) -> () {
+    let Held { model: _, tokenizer: _, max_seq: _, seed: _, rng, turn, prefill_tokens: _, prefill_ms: _, decode_tokens: _, decode_ms: _, layers: _ } = held
+    match move turn {
+        .Some(live) => close_turn(move live)
+        .None => ()
+    }
+    drop_rng(rng)
+}
+
+priv struct RngBox {
+    rng: std.rand.Rng
+}
+
+priv layer BoxRng(handle: u64): bt.Rng {
+    fn uniform() -> f32 {
+        let taken = std.hot.try_box_take<RngBox>(handle)
+        if taken is .Some(held) {
+            let RngBox { rng } = held
+            let value = rng.unit_f32()
+            let leftover = std.hot.try_box_put(handle, RngBox { rng })
+            if leftover is .Some(lost) {
+                let RngBox { rng: _ } = lost
+            }
+            return value
+        }
+        0.0
+    }
+}
+
+priv fn new_rng(seed: u64) -> u64 {
+    match std.hot.try_box_new(RngBox { rng: std.rand.seeded(seed) }) {
+        .Ok(handle) => handle
+        .Err(lost) => {
+            let RngBox { rng: _ } = lost
+            0
+        }
+    }
+}
+
+priv fn drop_rng(handle: u64) -> () {
+    if handle == 0 { return }
+    let _ = std.hot.try_box_drop<RngBox>(handle)
+}
+
+priv fn close_turn(move turn: Turn) -> () {
+    let Turn { session, decoder: _, pending: _, stop: _, produced: _ } = turn
+    session.close()
+}
+
+priv fn write_bytes(bytes: [u8], mut out: [u8]) -> i32 {
+    if bytes.len() > out.len() { return BUFFER_SMALL }
+    for i in 0..bytes.len() { out[i] = bytes[i] }
+    bytes.len().to_i32()
+}
+
+priv fn stop_status(reason: bt.models.StopReason) -> i32 {
+    match reason {
+        .Eos => -1
+        .MaxTokens => -2
+        .ContextFull => -3
+    }
+}
+
+priv fn elapsed(start: f64, stop: f64) -> f64 {
+    if std.f64.is_finite(start) && std.f64.is_finite(stop) && stop >= start { stop - start } else { 0.0 }
+}
+
+priv fn finite_ms(ms: f64) -> f64 {
+    if std.f64.is_finite(ms) && ms >= 0.0 { ms } else { 0.0 }
+}
+
+priv fn capped_seq(requested: u32, model_max: u64) -> u64 {
+    let want = if requested == 0 { DEFAULT_SEQ } else { requested.to_u64() }
+    if want < model_max { want } else { model_max }
+}
+
+priv fn sampling_of(temperature: f32, top_p: f32) -> bt.models.Sampling fails { bt.models.GenerateError } {
+    if temperature == 0.0 { return .Greedy }
+    if !std.f32.is_finite(temperature) || temperature < 0.0 {
+        fail .BadSampling { field: "temperature" }
+    }
+    let p = if top_p == 0.0 { 1.0 } else { top_p }
+    .TopP { temperature, top_p: p }
+}
+
+priv fn load_tokenizer() -> bt.hub.Tokenizer needs { bt.HubIO } fails { bt.hub.LoadError } {
+    bt.hub.Tokenizer.from_json(read_hub("tokenizer.json", TOKENIZER_LIMIT)?)?
+}
+
+priv fn prompt_text(prompt: str, raw: u32) -> str needs { bt.HubIO } fails { bt.hub.LoadError } {
+    if raw != 0 { return prompt.clone() }
+    let config = read_hub("tokenizer_config.json", CONFIG_LIMIT)?
+    let template = chat_template(config)?
+    if bt.hub.ChatFormat.detect(template) is .Some(format) {
+        let messages: Vec<bt.hub.Message> = []
+        messages.push(bt.hub.Message { role: .User, content: prompt.clone() })
+        return format.render(messages.view_of(), true)
+    }
+    fail .UnsupportedTokenizer { component: "chat_template", value: "unknown" }
+}
+
+priv fn chat_template(config: str) -> str fails { bt.hub.LoadError } {
+    let value = std.json.Value.parse(config) catch {
+        std.json.Bad { .. } => fail .BadConfig { field: "tokenizer_config.json", detail: "tokenizer_config.json is not valid JSON" }
+    }
+    if value.get_view("chat_template") is .Some(found) {
+        if found.as_str_view() is .Some(text) { return text.to_owned() }
+    }
+    fail .UnsupportedTokenizer { component: "chat_template", value: "missing" }
+}
+
+priv fn read_hub(file: str, limit: u64) -> str needs { bt.HubIO } fails { bt.hub.LoadError } {
+    let size = bt.HubIO.size(file)?
+    if size > limit {
+        fail .BadConfig { field: file.clone(), detail: "file exceeds the size limit" }
+    }
+    let z: u8 = 0
+    let bytes = Vec.filled(size, z)
+    if size > 0 { bt.HubIO.read_at(file, 0, mut bytes)? }
+    try { std.text.from_utf8(bytes)? } catch {
+        std.Malformed { .. } => fail .BadConfig { field: file.clone(), detail: "file is not UTF-8" }
+    }
+}
+
+priv fn merge_spans(move kept: Vec<SpanStat>, added: Vec<SpanStat>) -> Vec<SpanStat> {
+    let out = kept
+    for span in added {
+        let found = find_span(out, span.name)
+        if found is .Some(i) {
+            out[i].calls += span.calls
+            out[i].ms = out[i].ms + span.ms
+        } else {
+            out.push(SpanStat { name: span.name.clone(), calls: span.calls, ms: span.ms })
+        }
+    }
+    out
+}
+
+priv fn find_span(spans: Vec<SpanStat>, name: str) -> Option<u64> {
+    for i in 0..spans.len() {
+        if spans[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+priv enum OpenFail {
+    Generate(bt.models.GenerateError)
+    Model(bt.models.llama.ModelError)
+    Cache(bt.CacheError)
+}
+
+priv fn open_session(
+    model: bt.models.llama.Llama,
+    ids: [u32],
+    move options: bt.models.GenerateOptions,
+    max_seq: u64,
+) -> Result<bt.models.Session, OpenFail>
+    needs { bt.Device, bt.Probe }
+{
+    try { .Ok(bt.models.Session.open(model, ids, move options, max_seq)?) } catch {
+        bt.models.GenerateError.EmptyPrompt => .Err(.Generate(.EmptyPrompt))
+        bt.models.GenerateError.ContextOverflow { prompt, max_seq: limit } => {
+            .Err(.Generate(.ContextOverflow { prompt, max_seq: limit }))
+        }
+        bt.models.GenerateError.BadSampling { field } => .Err(.Generate(.BadSampling { field }))
+        bt.models.llama.ModelError.TokenOutOfRange { id, vocab } => {
+            .Err(.Model(.TokenOutOfRange { id, vocab }))
+        }
+        bt.models.llama.ModelError.PositionOutOfRange { position, max } => {
+            .Err(.Model(.PositionOutOfRange { position, max }))
+        }
+        bt.models.llama.ModelError.CacheMismatch => .Err(.Model(.CacheMismatch))
+        bt.models.llama.ModelError.NonFiniteLogits { position } => {
+            .Err(.Model(.NonFiniteLogits { position }))
+        }
+        bt.CacheError.Full { max_seq: full } => .Err(.Cache(.Full { max_seq: full }))
+        bt.CacheError.TooLarge => .Err(.Cache(.TooLarge))
+    }
+}
+
+priv fn record_open(e: OpenFail) -> () {
+    match e {
+        .Generate(err) => record_generate(err)
+        .Model(err) => record_model(err)
+        .Cache(err) => record_cache(err)
+    }
+}
+
+priv fn record_step(e: StepCause) -> () {
+    match e {
+        .Model(err) => record_model(err)
+        .Cache(err) => record_cache(err)
+        .Tokenize(err) => record_tokenize(err)
+    }
+}

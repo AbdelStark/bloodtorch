@@ -12,8 +12,9 @@ Lean, Python, and Blood exchange data through these documents. Each has a `schem
 | [`bench.v1`](bench.v1.json) | Benchmark results with the machine and settings that produced them | `bench/snapshots/` |
 | [`models.v1`](models.v1.json) | Pinned reference checkpoints with the digest of each file | `fixtures/models.json` |
 | [`pending.v1`](pending.v1.json) | Cases that fail until the library [catches up](../rfcs/RFC-0017-ci-gates-isolation-and-site.md#isolation-rules) with their reference | `fixtures/pending.json` |
+| [`timings.v1`](timings.v1.json) | Prefill, decode, and per-span timings from the wasm module | `bt_timings` output |
 
-All reject unknown fields, so every addition is a new version with a new file. Two rules hold beyond what JSON Schema can express: the number of `bits` in a trace tensor equals the product of its `shape`, and `NaN` and `Infinity` are not JSON.
+`timings.v1` readers ignore unknown fields, so an optional field can keep the version. Every other schema rejects unknown fields, so any addition is a new version with a new file. Two rules hold beyond what JSON Schema can express: the number of `bits` in a trace tensor equals the product of its `shape`, and `NaN` and `Infinity` are not JSON.
 
 ## Checking
 

@@ -2,6 +2,10 @@ Package {
     name: "bloodtorch_wasm"
     version: "0.1.0"
     caps: []
-    ffi: Ffi { symbols: ["bt_*"] }
+    ffi: Ffi {
+        symbols: ["bt_*"]
+        macos: Link { c_sources: ["host_stubs.c"] }
+        linux: Link { c_sources: ["host_stubs.c"] }
+    }
     deps: [Dep { name: "bt", source: .Path { path: "../lib" } }]
 }
