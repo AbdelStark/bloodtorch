@@ -91,3 +91,78 @@ priv fn layout_each(l: Layout, body: u64 -> ()) {
         }
     }
 }
+
+// Position of dimension `dim` of `rank`, where negative values count from the end (API-4).
+priv fn resolve_dim(op: str, dim: i64, rank: u64) -> u64 fails { TensorError } {
+    let n = rank.to_i64()
+    if dim < -n || dim >= n { fail .DimOutOfRange { op: op.clone(), dim, rank } }
+    (if dim < 0 { dim + n } else { dim }).to_u64()
+}
+
+priv fn layout_dims(l: Layout) -> Vec<u64> { l.dims[0..l.rank].to_vec() }
+
+// Each function below keeps TEN-1: it reorders axes, shortens one, or adds one of size 1.
+
+priv fn layout_permute(l: Layout, dims: [i64]) -> Layout fails { TensorError } {
+    if dims.len() != l.rank { fail .RankMismatch { op: "permute", want: l.rank, got: dims.len() } }
+    let out = l
+    let seen: [bool; 6] = [false; 6]
+    for i in 0..l.rank {
+        let axis = resolve_dim("permute", dims[i], l.rank)?
+        if seen[axis] { fail .DimOutOfRange { op: "permute", dim: dims[i], rank: l.rank } }
+        seen[axis] = true
+        out.dims[i] = l.dims[axis]
+        out.strides[i] = l.strides[axis]
+    }
+    out
+}
+
+priv fn layout_transpose(l: Layout, dim0: i64, dim1: i64) -> Layout fails { TensorError } {
+    let a = resolve_dim("transpose", dim0, l.rank)?
+    let b = resolve_dim("transpose", dim1, l.rank)?
+    let out = l
+    out.dims[a] = l.dims[b]
+    out.strides[a] = l.strides[b]
+    out.dims[b] = l.dims[a]
+    out.strides[b] = l.strides[a]
+    out
+}
+
+priv fn layout_narrow(l: Layout, dim: i64, start: u64, len: u64) -> Layout fails { TensorError } {
+    let axis = resolve_dim("narrow", dim, l.rank)?
+    let size = l.dims[axis]
+    // Written so that the sum cannot overflow.
+    if start > size || len > size - start {
+        fail .ShapeMismatch { op: "narrow", lhs: layout_dims(l), rhs: [start, len] }
+    }
+    let out = l
+    out.dims[axis] = len
+    // An empty result reads nothing. Moving its offset could step past the buffer, or overflow.
+    if len > 0 { out.offset = l.offset + start * l.strides[axis] }
+    out
+}
+
+priv fn layout_unsqueeze(l: Layout, dim: i64) -> Layout fails { TensorError } {
+    let rank = l.rank + 1
+    if rank > MAX_RANK { fail .RankTooLarge { got: rank } }
+    let axis = resolve_dim("unsqueeze", dim, rank)?
+    let out = l
+    out.rank = rank
+    let i = l.rank
+    while i > axis {
+        out.dims[i] = l.dims[i - 1]
+        out.strides[i] = l.strides[i - 1]
+        i -= 1
+    }
+    out.dims[axis] = 1
+    out.strides[axis] = 0
+    out
+}
+
+priv fn layout_view(l: Layout, shape: [u64]) -> Layout fails { TensorError } {
+    let out = layout_contiguous("view", shape)?
+    let (want, got) = (out.numel(), l.numel())
+    if want != got || !layout_is_contiguous(l) { fail .NumelMismatch { op: "view", want, got } }
+    out.offset = l.offset
+    out
+}
