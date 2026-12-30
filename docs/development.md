@@ -22,7 +22,16 @@ A pin change is its own pull request with nothing else in it ([RFC-0001](rfcs/RF
 
 `lib/compiler_contract_tests.blood` holds one test for each compiler behavior that the design depends on. If one fails, the release breaks an assumption of an RFC: stay on the old pin, or change that RFC first.
 
-WebAssembly builds also need a Clang with the wasm32 backend and `wasm-ld`. The macOS system compiler has neither. `BLOOD_WASM_LD` selects the linker.
+WebAssembly builds also need a Clang with the wasm32 backend and `wasm-ld`. The macOS system compiler has neither. Install LLVM, then point the build at it:
+
+```sh
+brew install llvm lld
+export PATH="/opt/homebrew/opt/llvm/bin:$HOME/.blood/bin:$PATH"
+export BLOOD_CC=/opt/homebrew/opt/llvm/bin/clang
+export BLOOD_WASM_LD=/opt/homebrew/bin/wasm-ld
+```
+
+On Linux, the distribution Clang and `lld` packages provide both. `BLOOD_CC` selects the compiler and `BLOOD_WASM_LD` selects the linker. `node wasm/test/parity.mjs` builds the module, checks the import and export list, and runs the operation cases.
 
 The scripts in `tools/` need [uv](https://docs.astral.sh/uv/), which installs their pinned Python packages, PyTorch among them. [tools/README.md](../tools/README.md) explains how to regenerate fixtures.
 
@@ -61,6 +70,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `spec` | Linux x86-64 | See [spec/README.md](../spec/README.md#checks) |
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, and `uv run python generate.py ops --check` |
+| `wasm` | Linux x86-64 | `node wasm/test/parity.mjs` |
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 

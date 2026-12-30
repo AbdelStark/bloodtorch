@@ -1,0 +1,139 @@
+namespace bt.wasm
+
+/// The output of the operation of `c`, or `None` if the library has no such operation yet.
+pub fn run_case(c: TraceCase) -> Option<bt.Tensor>
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    .Some(match c.op {
+        "add" => bt.add(input(c, "a")?, input(c, "b")?)?
+        "sub" => bt.sub(input(c, "a")?, input(c, "b")?)?
+        "mul" => bt.mul(input(c, "a")?, input(c, "b")?)?
+        "matmul" => bt.matmul(input(c, "a")?, input(c, "b")?)?
+        "sum" => bt.sum(input(c, "x")?, dimension(c)?, flag(c, "keepdim")?)?
+        "mean" => bt.mean(input(c, "x")?, dimension(c)?, flag(c, "keepdim")?)?
+        "linear" => bt.nn.functional.linear(input(c, "x")?, input(c, "weight")?, optional(c, "bias")?)?
+        "softmax" => bt.nn.functional.softmax(input(c, "x")?, dimension(c)? ?? -1)?
+        "silu" => bt.nn.functional.silu(input(c, "x")?)?
+        "gelu" => {
+            let tanh = attribute(c, "approximate")?.as_str() == .Some("tanh")
+            bt.nn.functional.gelu(input(c, "x")?, if tanh { .Tanh } else { .None })?
+        }
+        "to_f32" => convert(c, .F32)?
+        "to_f16" => convert(c, .F16)?
+        "to_bf16" => convert(c, .Bf16)?
+        "rms_norm" | "layer_norm" | "rope" | "scaled_dot_product_attention" => kernel(c)?
+        _ => { return .None }
+    })
+}
+
+priv fn kernel(c: TraceCase) -> bt.Tensor fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound } {
+    let out: Vec<f32> = Vec.filled(c.outputs[0].bits.len(), 0.0)
+    match c.op {
+        "rms_norm" => {
+            let weight = input(c, "weight")?
+            let d = bt.numel(weight)
+            bt.ops.rms_norm(values(c, "x")?, bt.kernel_row(weight.as_view()), number(c, "eps")?.to_f32(), mut out, d)
+        }
+        "layer_norm" => {
+            let weight = if optional(c, "weight")? is .Some(t) { bt.to_vec(t) } else { [] }
+            let bias = if optional(c, "bias")? is .Some(t) { bt.to_vec(t) } else { [] }
+            let w: Option<bt.ops.Row> = if weight.is_empty() { .None } else { .Some(.F32(weight)) }
+            let b: Option<bt.ops.Row> = if bias.is_empty() { .None } else { .Some(.F32(bias)) }
+            let x = shape(c, "x")?
+            bt.ops.layer_norm(values(c, "x")?, w, b, number(c, "eps")?.to_f32(), mut out, x[x.len() - 1])
+        }
+        "rope" => {
+            let x = shape(c, "x")?
+            let d = x[x.len() - 1]
+            let (cos, sin) = angles(number(c, "theta")?.to_f32(), number(c, "position")?.to_f32(), d)
+            out = values(c, "x")?
+            bt.ops.rope(mut out, cos, sin, d)
+        }
+        _ => batched_attention(c, mut out)?
+    }
+    bt.tensor(move out, c.outputs[0].shape)?
+}
+
+priv fn angles(theta: f32, position: f32, head_dim: u64) -> (Vec<f32>, Vec<f32>) {
+    let cos: Vec<f32> = []
+    let sin: Vec<f32> = []
+    for i in 0..head_dim {
+        let exponent = (2 * (i % (head_dim / 2))).to_f32() / head_dim.to_f32()
+        let angle = position * (1.0f32 / std.f32.pow(theta, exponent))
+        cos.push(std.f32.cos(angle))
+        sin.push(std.f32.sin(angle))
+    }
+    (cos, sin)
+}
+
+priv fn batched_attention(c: TraceCase, mut out: [f32]) -> ()
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    let causal = attribute(c, "is_causal")?.as_bool() ?? fail std.NotFound {}
+    let size = shape(c, "q")?
+    let (queries, d) = (size[size.len() - 2], size[size.len() - 1])
+    let rows = shape(c, "k")?[size.len() - 2]
+    let (q, k, v) = (values(c, "q")?, values(c, "k")?, values(c, "v")?)
+    let weights: Vec<f32> = Vec.filled(rows, 0.0)
+    for i in 0..q.len() / d {
+        let from = i / queries * rows * d
+        let to = from + rows * d
+        let visible = if causal { i % queries + 1 } else { rows }
+        let at = i * d
+        bt.ops.attend(q[at..at + d], k[from..to], v[from..to], visible, d, mut weights, mut out[at..at + d])
+    }
+}
+
+priv fn convert(c: TraceCase, dtype: bt.DType) -> bt.Tensor
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    bt.tape_output(c.op, values(c, "x")?, shape(c, "x")?, dtype, .None)?
+}
+
+priv fn trace_input(c: TraceCase, name: str) -> view TraceTensor fails { std.NotFound } {
+    for i in 0..c.inputs.len() { if c.inputs[i].name == name { return c.inputs[i] } }
+    fail std.NotFound {}
+}
+
+priv fn input(c: TraceCase, name: str) -> bt.Tensor
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    let t = trace_input(c, name)?
+    bt.from_storage(trace_storage(t)?, t.shape)?
+}
+
+priv fn optional(c: TraceCase, name: str) -> Option<bt.Tensor>
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    for t in c.inputs { if t.name == name { return .Some(input(c, name)?) } }
+    .None
+}
+
+priv fn shape(c: TraceCase, name: str) -> Vec<u64> fails { std.NotFound } {
+    trace_input(c, name)?.shape.clone()
+}
+
+priv fn values(c: TraceCase, name: str) -> Vec<f32>
+    fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
+{
+    bt.to_vec(input(c, name)?)
+}
+
+priv fn attribute(c: TraceCase, name: str) -> view std.json.Value fails { std.NotFound } {
+    if c.attrs.get_view(name) is .Some(v) { return v }
+    fail std.NotFound {}
+}
+
+priv fn number(c: TraceCase, name: str) -> f64 fails { std.NotFound } {
+    attribute(c, name)?.as_f64() ?? fail std.NotFound {}
+}
+
+priv fn dimension(c: TraceCase) -> Option<i64> fails { std.NotFound } {
+    if c.attrs.get_view("dim") is .Some(v) && !v.is_null() { return .Some(number(c, "dim")?.to_i64()) }
+    .None
+}
+
+priv fn flag(c: TraceCase, name: str) -> bool fails { std.NotFound } {
+    if c.attrs.get_view(name) is .Some(v) { v.as_bool() ?? fail std.NotFound {} } else { false }
+}

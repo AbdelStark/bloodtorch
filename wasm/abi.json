@@ -1,0 +1,11 @@
+{
+  "imports": [],
+  "exports": [
+    "__blood_last_trap_ptr:function",
+    "__wasm_call_ctors:function",
+    "blood_alloc:function",
+    "blood_free:function",
+    "bt_run_case:function",
+    "memory:memory"
+  ]
+}

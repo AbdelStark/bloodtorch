@@ -1,0 +1,46 @@
+namespace bt.wasm
+
+/// Runs one `bloodtorch.trace.v1` case. Writes rank, shape, and dtype into `meta`, and the widened
+/// values into `out`. Returns the element count, or a negative status.
+@export("bt_run_case") pub fn bt_run_case(text: [u8], mut meta: [u32], mut out: [f32]) -> i32 {
+    provide { bt.Device.WasmHost, bt.Autograd.NoGrad } {
+        try { write_case(text, mut meta, mut out)? } catch {
+            std.NotFound { .. } => -2
+            std.Malformed { .. } | std.Overflow { .. } => -1
+            bt.TensorError.ShapeMismatch { .. }
+                | bt.TensorError.RankMismatch { .. }
+                | bt.TensorError.DimOutOfRange { .. }
+                | bt.TensorError.NumelMismatch { .. }
+                | bt.TensorError.DTypeMismatch { .. }
+                | bt.TensorError.RankTooLarge { .. }
+                | bt.TensorError.SizeOverflow { .. } => -3
+            RunError.BufferSmall => -4
+        }
+    }
+}
+
+@derive(Copy) priv enum RunError { BufferSmall }
+
+priv fn write_case(text: [u8], mut meta: [u32], mut out: [f32]) -> i32
+    needs { bt.Device, bt.Autograd }
+    fails { std.Malformed, std.Overflow, std.NotFound, bt.TensorError, RunError }
+{
+    let c = parse_case(text)?
+    let .Some(got) = run_case(c)? else { fail std.NotFound {} }
+    let shape = bt.shape(got)
+    if meta.len() < 2 + shape.len() || out.len() < bt.numel(got) { fail RunError.BufferSmall }
+    meta[0] = shape.len().to_u32()
+    for i in 0..shape.len() { meta[1 + i] = shape[i].to_u32() }
+    meta[1 + shape.len()] = dtype_code(bt.dtype(got))
+    let values = bt.to_vec(got)
+    for i in 0..values.len() { out[i] = values[i] }
+    values.len().to_i32()
+}
+
+priv fn dtype_code(dtype: bt.DType) -> u32 {
+    match dtype {
+        .F32 => 0
+        .F16 => 1
+        .Bf16 => 2
+    }
+}

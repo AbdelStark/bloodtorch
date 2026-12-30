@@ -8,9 +8,9 @@ import json
 import os
 import sys
 
-ACTIVE = {"isolation", "policy", "spec", "core"}
+ACTIVE = {"isolation", "policy", "spec", "core", "wasm"}
 # Move a gate to ACTIVE in the change that adds its job.
-NOT_YET_ACTIVE = {"parity": "v0.1-M2", "wasm": "v0.1-M2", "model": "v0.1-M4", "site": "v0.1-M5"}
+NOT_YET_ACTIVE = {"parity": "v0.1-M2", "model": "v0.1-M4", "site": "v0.1-M5"}
 
 
 def failures(event: str, needs: dict) -> list[str]:
