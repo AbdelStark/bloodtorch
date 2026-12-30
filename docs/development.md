@@ -46,6 +46,8 @@ Run from the repository root:
 | `blood test` | All tests, unoptimized |
 | `blood test --release` | All tests, optimized, as shipped |
 | `blood test lib -k <text>` | Tests of one package whose name contains the text |
+| `blood test cli --release` | Command-line tests |
+| `blood run --release bt.cli.main -- run <model> --prompt <text>` | Generate text from a local checkpoint |
 | `blood pkg lock` | Regenerate `package.lock` after a manifest or pin change |
 
 ## Packages

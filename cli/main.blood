@@ -1,0 +1,40 @@
+namespace bt.cli
+
+/// Runs `bloodtorch`. Exit codes follow RFC-0012.
+pub fn main() -> u8 {
+    provide { std.sys.Host, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        dispatch(std.os.args())
+    }
+}
+
+/// Parses `args` and runs the selected command.
+pub fn dispatch(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random, bt.Device, bt.Probe }
+{
+    let parsed = cli.parse<Command>(args) catch {
+        u => return report_parse(u)
+    }
+    match parsed {
+        .Run(opts) => {
+            let checked = check_run(move opts) catch {
+                e => {
+                    std.sys.Stdio.eprintln("error[usage]: ${e.message}")
+                    return 2
+                }
+            }
+            run(checked)
+        }
+    }
+}
+
+priv fn report_parse(u: cli.Usage) -> u8 needs { std.sys.Stdio } {
+    if u.code == 0 {
+        let wrote = std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str(u.message).view_of()) catch {
+            std.sys.IoError { .. } => return 1
+        }
+        if !wrote { return 0 }
+        return 0
+    }
+    std.sys.Stdio.eprintln(u.message)
+    2
+}

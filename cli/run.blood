@@ -1,0 +1,324 @@
+namespace bt.cli
+
+priv const TOKENIZER_LIMIT: u64 = 64000000
+priv const CONFIG_LIMIT: u64 = 1000000
+priv const PROMPT_LIMIT: u64 = 16777216
+
+/// Loads the model, generates, and streams decoded text. Returns the RFC-0012 exit code.
+pub fn run(opts: Run) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random, bt.Device, bt.Probe }
+{
+    let prompt = read_prompt(opts.prompt) catch {
+        e => {
+            std.sys.Stdio.eprintln("error[io]: ${e.path}: ${e.kind}")
+            return 1
+        }
+    }
+    let root = bt.host.resolve_model(opts.model) catch {
+        e => {
+            if opts.download {
+                std.sys.Stdio.eprintln("error[io]: HTTPS download is not available.\n  Pass a local directory, or an org/name already in the cache.")
+                return 1
+            }
+            return load_exit(e)
+        }
+    }
+    provide { bt.host.HubDir(root) } {
+        load_and_generate(opts, prompt)
+    }
+}
+
+priv fn load_and_generate(opts: Run, prompt: str) -> u8
+    needs { std.sys.Stdio, std.sys.Random, bt.HubIO, bt.Device, bt.Probe }
+{
+    let loaded: Option<bt.models.llama.Llama> = .None
+    let load_fail: Option<bt.hub.LoadError> = .None
+    let tensor_fail: Option<bt.TensorError> = .None
+    try { loaded = .Some(bt.models.llama.Llama.load()?) } catch {
+        bt.hub.LoadError.NotFound { file } => { load_fail = .Some(.NotFound { file }) }
+        bt.hub.LoadError.Io { file, detail } => { load_fail = .Some(.Io { file, detail }) }
+        bt.hub.LoadError.ShortRead { file, at, want } => { load_fail = .Some(.ShortRead { file, at, want }) }
+        bt.hub.LoadError.HeaderTooLarge { file, len } => { load_fail = .Some(.HeaderTooLarge { file, len }) }
+        bt.hub.LoadError.BadHeader { file, at, detail } => { load_fail = .Some(.BadHeader { file, at, detail }) }
+        bt.hub.LoadError.BadOffsets { tensor, begin, end } => { load_fail = .Some(.BadOffsets { tensor, begin, end }) }
+        bt.hub.LoadError.UnsupportedDType { tensor, dtype } => { load_fail = .Some(.UnsupportedDType { tensor, dtype }) }
+        bt.hub.LoadError.DuplicateTensor { tensor } => { load_fail = .Some(.DuplicateTensor { tensor }) }
+        bt.hub.LoadError.MissingTensor { tensor } => { load_fail = .Some(.MissingTensor { tensor }) }
+        bt.hub.LoadError.UnexpectedTensor { tensor } => { load_fail = .Some(.UnexpectedTensor { tensor }) }
+        bt.hub.LoadError.BadIndex { detail } => { load_fail = .Some(.BadIndex { detail }) }
+        bt.hub.LoadError.UnsafePath { path } => { load_fail = .Some(.UnsafePath { path }) }
+        bt.hub.LoadError.ShapeMismatch { tensor, want, got } => { load_fail = .Some(.ShapeMismatch { tensor, want, got }) }
+        bt.hub.LoadError.BadConfig { field, detail } => { load_fail = .Some(.BadConfig { field, detail }) }
+        bt.hub.LoadError.UnsupportedConfig { field, value } => { load_fail = .Some(.UnsupportedConfig { field, value }) }
+        bt.hub.LoadError.BadTokenizer { detail } => { load_fail = .Some(.BadTokenizer { detail }) }
+        bt.hub.LoadError.UnsupportedTokenizer { component, value } => {
+            load_fail = .Some(.UnsupportedTokenizer { component, value })
+        }
+        bt.TensorError.ShapeMismatch { op, lhs, rhs } => { tensor_fail = .Some(.ShapeMismatch { op, lhs, rhs }) }
+        bt.TensorError.RankMismatch { op, want, got } => { tensor_fail = .Some(.RankMismatch { op, want, got }) }
+        bt.TensorError.DimOutOfRange { op, dim, rank } => { tensor_fail = .Some(.DimOutOfRange { op, dim, rank }) }
+        bt.TensorError.NumelMismatch { op, want, got } => { tensor_fail = .Some(.NumelMismatch { op, want, got }) }
+        bt.TensorError.DTypeMismatch { op, want, got } => { tensor_fail = .Some(.DTypeMismatch { op, want, got }) }
+        bt.TensorError.RankTooLarge { got } => { tensor_fail = .Some(.RankTooLarge { got }) }
+        bt.TensorError.SizeOverflow { op } => { tensor_fail = .Some(.SizeOverflow { op }) }
+    }
+    if load_fail is .Some(e) { return load_exit(e) }
+    if tensor_fail is .Some(e) {
+        std.sys.Stdio.eprintln("error[${e.code()}]: ${e.message()}")
+        return 3
+    }
+    let .Some(model) = loaded else { return 3 }
+    warn_generation_defaults()
+    let tokenizer = load_tokenizer() catch {
+        e => return load_exit(e)
+    }
+    let text = prompt_text(opts, prompt) catch {
+        e => return load_exit(e)
+    }
+    let ids = tokenizer.encode(text) catch {
+        e => return generate_exit_tokenize(e)
+    }
+    let max_seq = capped_seq(opts.max_seq, model.config.max_positions)
+    let options = bt.models.GenerateOptions {
+        max_new_tokens: opts.max_new_tokens,
+        sampling: sampling_of(opts)
+    }
+    if opts.seed is .Some(seed) {
+        provide { bt.Rng.Replay(seed) } {
+            generate(model, tokenizer, ids.view_of(), options, max_seq)
+        }
+    } else {
+        let started = try {
+            provide { bt.host.RngLive } {
+                let seed = bt.host.ReportedSeed.seed()
+                std.sys.Stdio.eprintln("seed: $seed")
+                generate(model, tokenizer, ids.view_of(), options, max_seq)
+            }
+        } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("error[io]: $path: $kind")
+                1
+            }
+        }
+        started
+    }
+}
+
+priv fn generate(
+    model: bt.models.llama.Llama,
+    tokenizer: bt.hub.Tokenizer,
+    ids: [u32],
+    move options: bt.models.GenerateOptions,
+    max_seq: u64,
+) -> u8
+    needs { std.sys.Stdio, bt.Device, bt.Rng, bt.Probe }
+{
+    let session = open_session(model, ids, move options, max_seq) catch {
+        e => return open_exit(e)
+    }
+    defer session.close()
+    let decoder = bt.hub.StreamDecoder.new()
+    let tty = std.sys.Stdio.is_tty(1)
+    loop {
+        let pulled: Option<bt.models.Next> = .None
+        let step_model: Option<bt.models.llama.ModelError> = .None
+        let step_cache: Option<bt.CacheError> = .None
+        try { pulled = .Some(session.next(model)?) } catch {
+            bt.models.llama.ModelError.TokenOutOfRange { id, vocab } => {
+                step_model = .Some(.TokenOutOfRange { id, vocab })
+            }
+            bt.models.llama.ModelError.PositionOutOfRange { position, max } => {
+                step_model = .Some(.PositionOutOfRange { position, max })
+            }
+            bt.models.llama.ModelError.CacheMismatch => { step_model = .Some(.CacheMismatch) }
+            bt.models.llama.ModelError.NonFiniteLogits { position } => {
+                step_model = .Some(.NonFiniteLogits { position })
+            }
+            bt.CacheError.Full { max_seq: full } => { step_cache = .Some(.Full { max_seq: full }) }
+            bt.CacheError.TooLarge => { step_cache = .Some(.TooLarge) }
+        }
+        if step_model is .Some(e) { return generate_exit_model(e) }
+        if step_cache is .Some(e) { return generate_exit_cache(e) }
+        let .Some(next) = pulled else { return 4 }
+        match next {
+            .Done(_) => {
+                let tail = decoder.finish()
+                match write_generated(tail, tty) {
+                    .Ok => return 0
+                    .Broken => return 0
+                    .Failed => return 1
+                }
+            }
+            .Token(id) => {
+                let piece = decoder.push(tokenizer, id) catch {
+                    e => return generate_exit_tokenize(e)
+                }
+                match write_generated(piece, tty) {
+                    .Ok => {}
+                    .Broken => return 0
+                    .Failed => return 1
+                }
+            }
+        }
+    }
+}
+
+@derive(Copy) priv enum WriteStatus { Ok, Broken, Failed }
+
+priv fn write_generated(text: str, tty: bool) -> WriteStatus needs { std.sys.Stdio } {
+    if text.is_empty() { return .Ok }
+    let shown = for_stdout(text, tty)
+    let wrote = std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str(shown).view_of()) catch {
+        e => {
+            std.sys.Stdio.eprintln("error[io]: ${e.path}: ${e.kind}")
+            return .Failed
+        }
+    }
+    if wrote { .Ok } else { .Broken }
+}
+
+priv fn read_prompt(prompt: str) -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if prompt != "-" { return prompt.clone() }
+    let bytes = std.sys.Stdio.read_all_bytes(PROMPT_LIMIT)?
+    try { bytes.to_str()? } catch {
+        std.Malformed { .. } => fail std.sys.io_of(0, "<stdin>")
+    }
+}
+
+priv fn load_tokenizer() -> bt.hub.Tokenizer needs { bt.HubIO } fails { bt.hub.LoadError } {
+    bt.hub.Tokenizer.from_json(read_hub("tokenizer.json", TOKENIZER_LIMIT)?)?
+}
+
+priv fn prompt_text(opts: Run, prompt: str) -> str needs { bt.HubIO } fails { bt.hub.LoadError } {
+    if opts.raw { return prompt.clone() }
+    let config = read_hub("tokenizer_config.json", CONFIG_LIMIT)?
+    let template = chat_template(config)?
+    if bt.hub.ChatFormat.detect(template) is .Some(format) {
+        let messages: Vec<bt.hub.Message> = []
+        if opts.system is .Some(system) {
+            messages.push(bt.hub.Message { role: .System, content: system.clone() })
+        }
+        messages.push(bt.hub.Message { role: .User, content: prompt.clone() })
+        return format.render(messages.view_of(), true)
+    }
+    fail .UnsupportedTokenizer { component: "chat_template", value: "unknown" }
+}
+
+priv fn chat_template(config: str) -> str fails { bt.hub.LoadError } {
+    let value = std.json.Value.parse(config) catch {
+        std.json.Bad { .. } => fail .BadConfig { field: "tokenizer_config.json", detail: "tokenizer_config.json is not valid JSON" }
+    }
+    if value.get_view("chat_template") is .Some(found) {
+        if found.as_str_view() is .Some(text) { return text.to_owned() }
+    }
+    fail .UnsupportedTokenizer { component: "chat_template", value: "missing" }
+}
+
+priv fn warn_generation_defaults() needs { bt.HubIO, std.sys.Stdio } {
+    let sized = try bt.HubIO.size("generation_config.json")
+    if sized is .Err(_) { return }
+    let text = try { read_hub("generation_config.json", CONFIG_LIMIT)? }
+    if text is .Err(_) { return }
+    let .Ok(body) = text else { return }
+    let parsed = try std.json.Value.parse(body)
+    if parsed is .Err(_) { return }
+    let .Ok(value) = parsed else { return }
+    if value.get_view("repetition_penalty") is .Some(found) {
+        if found.as_f64() is .Some(penalty) {
+            if penalty != 1.0 {
+                std.sys.Stdio.eprintln("warning: generation_config.json sets repetition_penalty, which bloodtorch ignores")
+            }
+        }
+    }
+}
+
+priv fn read_hub(file: str, limit: u64) -> str needs { bt.HubIO } fails { bt.hub.LoadError } {
+    let size = bt.HubIO.size(file)?
+    if size > limit {
+        fail .BadConfig { field: file.clone(), detail: "file exceeds the size limit" }
+    }
+    let z: u8 = 0
+    let bytes = Vec.filled(size, z)
+    if size > 0 { bt.HubIO.read_at(file, 0, mut bytes)? }
+    try { std.text.from_utf8(bytes)? } catch {
+        std.Malformed { .. } => fail .BadConfig { field: file.clone(), detail: "file is not UTF-8" }
+    }
+}
+
+priv fn capped_seq(requested: u64, model_max: u64) -> u64 {
+    if requested < model_max { requested } else { model_max }
+}
+
+priv fn load_exit(e: bt.hub.LoadError) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("error[${e.code()}]: ${e.message()}")
+    match e {
+        .NotFound { .. } => 1
+        .Io { .. } => 1
+        .ShortRead { .. } => 1
+        _ => 3
+    }
+}
+
+priv fn generate_exit_tokenize(e: bt.hub.TokenizeError) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("error[${e.code()}]: ${e.message()}")
+    4
+}
+
+priv fn generate_exit_generate(e: bt.models.GenerateError) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("error[${e.code()}]: ${e.message()}")
+    4
+}
+
+priv fn generate_exit_model(e: bt.models.llama.ModelError) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("error[${e.code()}]: ${e.message()}")
+    4
+}
+
+priv fn generate_exit_cache(e: bt.CacheError) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("error[${e.code()}]: ${e.message()}")
+    4
+}
+
+priv enum OpenFail {
+    Generate(bt.models.GenerateError)
+    Model(bt.models.llama.ModelError)
+    Cache(bt.CacheError)
+}
+
+priv fn open_session(
+    model: bt.models.llama.Llama,
+    ids: [u32],
+    move options: bt.models.GenerateOptions,
+    max_seq: u64,
+) -> bt.models.Session
+    needs { bt.Device, bt.Probe }
+    fails { OpenFail }
+{
+    try { bt.models.Session.open(model, ids, move options, max_seq)? } catch {
+        bt.models.GenerateError.EmptyPrompt => fail .Generate(.EmptyPrompt)
+        bt.models.GenerateError.ContextOverflow { prompt, max_seq: limit } => {
+            fail .Generate(.ContextOverflow { prompt, max_seq: limit })
+        }
+        bt.models.GenerateError.BadSampling { field } => fail .Generate(.BadSampling { field })
+        bt.models.llama.ModelError.TokenOutOfRange { id, vocab } => {
+            fail .Model(.TokenOutOfRange { id, vocab })
+        }
+        bt.models.llama.ModelError.PositionOutOfRange { position, max } => {
+            fail .Model(.PositionOutOfRange { position, max })
+        }
+        bt.models.llama.ModelError.CacheMismatch => fail .Model(.CacheMismatch)
+        bt.models.llama.ModelError.NonFiniteLogits { position } => {
+            fail .Model(.NonFiniteLogits { position })
+        }
+        bt.CacheError.Full { max_seq: full } => fail .Cache(.Full { max_seq: full })
+        bt.CacheError.TooLarge => fail .Cache(.TooLarge)
+    }
+}
+
+priv fn open_exit(e: OpenFail) -> u8 needs { std.sys.Stdio } {
+    match e {
+        .Generate(err) => generate_exit_generate(err)
+        .Model(err) => generate_exit_model(err)
+        .Cache(err) => generate_exit_cache(err)
+    }
+}
