@@ -31,7 +31,12 @@ priv fn load_cases() -> Vec<bt.hub.LoadError> {
     [
         .NotFound { file: "model.safetensors" },
         .Io { file: "model.safetensors", detail: "permission denied" },
-        .ShortRead { file: "model.safetensors", at: 8, want: 16 }
+        .ShortRead { file: "model.safetensors", at: 8, want: 16 },
+        .HeaderTooLarge { file: "model.safetensors", len: 100000001 },
+        .BadHeader { file: "model.safetensors", at: 0, detail: "header must start with {" },
+        .BadOffsets { tensor: "weight", begin: 0, end: 4 },
+        .UnsupportedDType { tensor: "weight", dtype: "I64" },
+        .DuplicateTensor { tensor: "weight" }
     ]
 }
 
@@ -76,7 +81,12 @@ priv fn documented_codes() -> Vec<str> {
         "param.shape_mismatch",
         "load.not_found",
         "load.io",
-        "load.short_read"
+        "load.short_read",
+        "load.header_too_large",
+        "load.bad_header",
+        "load.bad_offsets",
+        "load.unsupported_dtype",
+        "load.duplicate_tensor"
     ]
 }
 
@@ -97,7 +107,7 @@ test "each error type added later extends the test" {
     assert tensor_codes().len() == 7
     assert autograd_codes().len() == 3
     assert param_codes().len() == 2
-    assert load_codes().len() == 3
+    assert load_codes().len() == 8
     assert all_codes().len() == documented_codes().len()
 }
 
@@ -149,6 +159,29 @@ test "ERR-2: messages contain operation, shape, or name data, and never file con
     assert short.message().contains("8")
     assert short.message().contains("16")
     assert !short.message().contains(contents)
+
+    let huge = bt.hub.LoadError.HeaderTooLarge { file: "model.safetensors", len: 100000001 }
+    assert huge.message().contains("model.safetensors")
+    assert huge.message().contains("100000001")
+    assert !huge.message().contains(contents)
+
+    let bad = bt.hub.LoadError.BadHeader { file: "model.safetensors", at: 12, detail: "header is not UTF-8" }
+    assert bad.message().contains("model.safetensors")
+    assert bad.message().contains("12")
+    assert !bad.message().contains(contents)
+
+    let offsets = bt.hub.LoadError.BadOffsets { tensor: "layers.0.weight", begin: 0, end: 4 }
+    assert offsets.message().contains("layers.0.weight")
+    assert !offsets.message().contains(contents)
+
+    let dtype = bt.hub.LoadError.UnsupportedDType { tensor: "bias", dtype: "I64" }
+    assert dtype.message().contains("bias")
+    assert dtype.message().contains("I64")
+    assert !dtype.message().contains(contents)
+
+    let dup = bt.hub.LoadError.DuplicateTensor { tensor: "weight" }
+    assert dup.message().contains("weight")
+    assert !dup.message().contains(contents)
 }
 
 test "every current error message includes a remedy" {

@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bt.nn.Module`, `ParamSpec`, `ParamError`, `child_parameters`, `strip_field`, and `Linear`.
 - Stable error codes, message rendering, and `docs/error-codes.md`.
 - Pinned reference checkpoints, committed safetensors headers, and `fixtures/models.json`.
+- Safetensors header parsing and validation for ST-1 to ST-7.
 
 ### Numerics
 

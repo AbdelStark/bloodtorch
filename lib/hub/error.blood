@@ -8,6 +8,16 @@ namespace bt.hub
     Io { file: str, detail: str }
     /// The file ends before byte `at + want`.
     ShortRead { file: str, at: u64, want: u64 }
+    /// The header length exceeds 100 MB.
+    HeaderTooLarge { file: str, len: u64 }
+    /// The header is not a valid safetensors object.
+    BadHeader { file: str, at: u64, detail: str }
+    /// Tensor offsets are out of range, overlap, or leave a gap.
+    BadOffsets { tensor: str, begin: u64, end: u64 }
+    /// `dtype` is not `F32`, `F16`, or `BF16`.
+    UnsupportedDType { tensor: str, dtype: str }
+    /// The same tensor name appears twice.
+    DuplicateTensor { tensor: str }
 }
 
 /// Stable code of `e`, of the form `load.<variant>`.
@@ -16,6 +26,11 @@ pub fn LoadError.code(e: LoadError) -> str {
         .NotFound { .. } => "load.not_found"
         .Io { .. } => "load.io"
         .ShortRead { .. } => "load.short_read"
+        .HeaderTooLarge { .. } => "load.header_too_large"
+        .BadHeader { .. } => "load.bad_header"
+        .BadOffsets { .. } => "load.bad_offsets"
+        .UnsupportedDType { .. } => "load.unsupported_dtype"
+        .DuplicateTensor { .. } => "load.duplicate_tensor"
     }
 }
 
@@ -28,5 +43,15 @@ pub fn LoadError.message(e: LoadError) -> str {
             "Reading ${bt.escape_name(file)} failed: ${bt.escape_name(detail)}.\n  Check that the file is readable."
         .ShortRead { file, at, want } =>
             "${bt.escape_name(file)} ended before ${want} bytes could be read at offset ${at}.\n  Pass a complete checkpoint file."
+        .HeaderTooLarge { file, len } =>
+            "${bt.escape_name(file)} has a header of ${len} bytes, past the 100 MB limit.\n  Pass a safetensors file whose header is at most 100000000 bytes."
+        .BadHeader { file, at, detail } =>
+            "${bt.escape_name(file)} has a bad header at byte ${at}: ${bt.escape_name(detail)}.\n  Pass a safetensors file whose header is a JSON object of tensors."
+        .BadOffsets { tensor, begin, end } =>
+            "${bt.escape_name(tensor)} has data offsets [${begin}, ${end}] that do not tile the data section.\n  Pass a safetensors file whose tensors pack the data section without gaps."
+        .UnsupportedDType { tensor, dtype } =>
+            "${bt.escape_name(tensor)} has dtype ${bt.escape_name(dtype)}, which is not F32, F16, or BF16.\n  Convert the tensor to F32, F16, or BF16."
+        .DuplicateTensor { tensor } =>
+            "${bt.escape_name(tensor)} appears more than once.\n  Pass a checkpoint whose tensor names are unique."
     }
 }
