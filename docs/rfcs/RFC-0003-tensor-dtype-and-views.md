@@ -60,7 +60,10 @@ pub struct Tensor {
 @derive(Copy) pub struct TensorView {
     priv storage: view Storage
     priv layout: Layout
+    /// Tape position of the tensor that this borrows from.
     priv node: Option<bt.autograd.NodeId>
+    /// Whether a shape operation made this view.
+    priv derived: bool
 }
 
 pub trait AsView { fn as_view(t: Self) -> TensorView }
@@ -119,14 +122,17 @@ pub fn TensorView.permute(t: TensorView, dims: [i64]) -> TensorView fails { Tens
 pub fn TensorView.narrow(t: TensorView, dim: i64, start: u64, len: u64) -> TensorView fails { TensorError }
 pub fn TensorView.unsqueeze(t: TensorView, dim: i64) -> TensorView fails { TensorError }
 
-/// Copies only when the input is not contiguous, as PyTorch does.
-pub fn reshape<A: AsView>(a: A, shape: [u64]) -> Tensor fails { TensorError }
-pub fn contiguous<A: AsView>(a: A) -> Tensor
-pub fn cat(parts: [Tensor], dim: i64) -> Tensor fails { TensorError }
+/// The three below return tensors that own their elements, and so record themselves for autograd.
+pub fn reshape<A: AsView>(a: A, shape: [u64]) -> Tensor needs { Autograd } fails { TensorError }
+pub fn contiguous<A: AsView>(a: A) -> Tensor needs { Autograd }
+pub fn cat(parts: [Tensor], dim: i64) -> Tensor needs { Autograd } fails { TensorError }
 pub fn broadcast_shape(a: [u64], b: [u64]) -> Vec<u64> fails { TensorError }
+pub fn promote_types(a: DType, b: DType) -> DType
 ```
 
 Dimension arguments follow PyTorch: `-rank <= dim < rank`, negative values count from the end. `reshape` returns an owned tensor in both cases, because a function cannot return "a borrow or an owner" under one type; the zero-copy form is `view`.
+
+The operations on `TensorView` have no `needs` clause and record nothing. A view keeps the tape position of its tensor, and the first differentiable operation that uses the view records its layout ([RFC-0006](RFC-0006-autograd-tape.md#types)).
 
 ### Broadcasting
 

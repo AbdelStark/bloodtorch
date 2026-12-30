@@ -103,7 +103,7 @@ test "TEN-1: random sequences of shape operations equal an index-by-index copy" 
     for count in applied { assert count > 20 }
 }
 
-test "shape operations keep the dtype and leave the tensor unrecorded" {
+test "shape operations keep the dtype and leave a constant unrecorded" {
     let t = from_storage(.Bf16([0x3f80, 0x4000, 0x4040, 0x4080]), [2, 2])?
     let v = t.as_view().transpose(0, 1)?
     assert dtype(v) == .Bf16

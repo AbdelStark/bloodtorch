@@ -1,5 +1,12 @@
 namespace bt.ops
 
+test "NUM-1: sum equals the reference at every length" (seed: u64) {
+    for n in lengths() {
+        let x = awkward(n, seed, 0)
+        assert sum(x).to_bits() == bt.ops.reference.sum_terms(n, { i => x[i] }).to_bits()
+    }
+}
+
 test "NUM-3: softmax equals the reference at every length" (seed: u64) {
     for d in lengths() {
         if d == 0 { continue }

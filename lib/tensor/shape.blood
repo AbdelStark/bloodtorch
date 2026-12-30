@@ -1,7 +1,8 @@
 // Shape operations that copy no element. See RFC-0003, Shape operations.
 //
 // Where PyTorch returns a tensor that shares storage, these return a `TensorView` that borrows it.
-// Dimension arguments count from the end when negative. The result is not recorded for autograd.
+// Dimension arguments count from the end when negative. The first differentiable operation on a result
+// records how to get back to the tensor (`tape_input`).
 namespace bt
 
 /// The same elements under another shape. PyTorch: `t.view(shape)`.
@@ -10,12 +11,12 @@ namespace bt
 /// which case both counts of the error are equal. PyTorch accepts some layouts with gaps, and infers
 /// a size given as -1; this function does neither.
 pub fn TensorView.view(t: TensorView, shape: [u64]) -> TensorView fails { TensorError } {
-    TensorView { storage: t.storage, layout: layout_view(t.layout, shape)?, node: .None }
+    TensorView { storage: t.storage, layout: layout_view(t.layout, shape)?, node: t.node, derived: true }
 }
 
 /// Swaps two dimensions. PyTorch: `t.transpose(dim0, dim1)`.
 pub fn TensorView.transpose(t: TensorView, dim0: i64, dim1: i64) -> TensorView fails { TensorError } {
-    TensorView { storage: t.storage, layout: layout_transpose(t.layout, dim0, dim1)?, node: .None }
+    TensorView { storage: t.storage, layout: layout_transpose(t.layout, dim0, dim1)?, node: t.node, derived: true }
 }
 
 /// Reorders the dimensions: dimension `i` of the result is dimension `dims[i]` of `t`. PyTorch:
@@ -24,7 +25,7 @@ pub fn TensorView.transpose(t: TensorView, dim0: i64, dim1: i64) -> TensorView f
 /// Fails with `RankMismatch` unless every dimension is given, and with `DimOutOfRange` if one is
 /// given twice.
 pub fn TensorView.permute(t: TensorView, dims: [i64]) -> TensorView fails { TensorError } {
-    TensorView { storage: t.storage, layout: layout_permute(t.layout, dims)?, node: .None }
+    TensorView { storage: t.storage, layout: layout_permute(t.layout, dims)?, node: t.node, derived: true }
 }
 
 /// The `len` entries of one dimension that begin at `start`. PyTorch: `t.narrow(dim, start, len)`.
@@ -32,12 +33,12 @@ pub fn TensorView.permute(t: TensorView, dims: [i64]) -> TensorView fails { Tens
 /// If they reach past the end, fails with `ShapeMismatch`, whose `lhs` is the shape of `t` and whose
 /// `rhs` is `[start, len]`.
 pub fn TensorView.narrow(t: TensorView, dim: i64, start: u64, len: u64) -> TensorView fails { TensorError } {
-    TensorView { storage: t.storage, layout: layout_narrow(t.layout, dim, start, len)?, node: .None }
+    TensorView { storage: t.storage, layout: layout_narrow(t.layout, dim, start, len)?, node: t.node, derived: true }
 }
 
 /// Inserts a dimension of size 1 at position `dim` of the result. PyTorch: `t.unsqueeze(dim)`.
 ///
 /// `dim` may equal the rank of `t`, or -1, to append. An error counts the new dimension in `rank`.
 pub fn TensorView.unsqueeze(t: TensorView, dim: i64) -> TensorView fails { TensorError } {
-    TensorView { storage: t.storage, layout: layout_unsqueeze(t.layout, dim)?, node: .None }
+    TensorView { storage: t.storage, layout: layout_unsqueeze(t.layout, dim)?, node: t.node, derived: true }
 }

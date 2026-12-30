@@ -45,8 +45,10 @@ pub enum TapeOp {
     MatMul { a: Option<NodeId>, b: Option<NodeId>, a_val: bt.Tensor, b_val: bt.Tensor }
     Sum { a: Option<NodeId>, a_shape: Vec<u64>, dim: Option<u64> }
     Mean { a: Option<NodeId>, a_shape: Vec<u64>, dim: Option<u64> }
-    Reshape { a: Option<NodeId>, a_shape: Vec<u64> }
-    Permute { a: Option<NodeId>, dims: Vec<u64> }
+    /// Any sequence of shape operations. The output element at an index is the input element at
+    /// `layout.position(index)`, counted in row-major order.
+    View { a: Option<NodeId>, layout: bt.Layout }
+    Cat { parts: Vec<Option<NodeId>>, sizes: Vec<u64>, dim: u64 }
     Softmax { a: Option<NodeId>, out: bt.Tensor }
     Silu { a: Option<NodeId>, a_val: bt.Tensor }
     Gelu { a: Option<NodeId>, a_val: bt.Tensor, kind: Gelu }
@@ -100,7 +102,8 @@ pub fn backward(loss: Tensor) -> bt.autograd.Grads needs { Device, Autograd } fa
 | Mul | `g * b`, `g * a`, reduced |
 | MatMul | `g @ b^T`, `a^T @ g`, reduced over batch axes |
 | Sum, Mean | `g` broadcast, divided by the count for Mean |
-| Reshape, Permute | Inverse reshape or permutation |
+| View | Each element of `g` added at its position in a zero tensor of the input's shape |
+| Cat | The part of `g` that came from each input |
 | Softmax with output `p` | `p * (g - sum(g * p))` along the last axis |
 | Silu | `g * s * (1 + x * (1 - s))`, `s = sigmoid(x)` |
 | Gelu | Derivative of the selected form |
@@ -108,6 +111,8 @@ pub fn backward(loss: Tensor) -> bt.autograd.Grads needs { Device, Autograd } fa
 | LayerNorm | Standard rule for normalized `x`, plus `w` and `b` |
 | Embedding | Rows of `g` added into the rows named by `ids`; repeats accumulate |
 | Rope | Inverse rotation: `g * cos - rotate_half(g) * sin` |
+
+An operation is recorded only if one of its inputs is. `linear` records the product and the sum that it equals, with the transposed weight as a `View`. `softmax` along another dimension records the last-dimension form between two `View` entries. A 1-D input of `matmul` or `linear` is recorded as a matrix with one row or column, so `MatMul` always has at least two dimensions.
 
 Attention is composed of these operations when recording. The fused `attend` kernel is inference-only, so `scaled_dot_product_attention` selects the composed path when `Autograd.enabled()`.
 
@@ -122,6 +127,7 @@ Attention is composed of these operations when recording. The fused `attend` ker
 
 ## Alternatives Considered
 
+- **A case for each shape operation.** Rejected: views would have to record themselves, which would give every shape operation a `needs` clause and an allocation. One layout describes any sequence of them.
 - **Closures per node.** The PyTorch design. Rejected: not expressible (LANG-2).
 - **A `.grad` field mutated by `backward`.** More familiar. Rejected: it needs shared mutable tensors, which ownership forbids, and is the implicit mutation FR 3 prohibits. The migration guide shows `grads.wrt(w)` beside `w.grad`.
 - **Source transformation using derive macros.** Rejected: derives operate on declarations, not function bodies.

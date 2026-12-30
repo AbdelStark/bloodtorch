@@ -1,0 +1,151 @@
+namespace bt
+
+// Values with fractions that a sum has to round.
+priv fn uneven(shape: [u64], from: f32) -> Tensor fails { TensorError } {
+    let data: Vec<f32> = []
+    for i in 0..Layout.contiguous(shape)?.numel() { data.push((i.to_f32() * 0.37 + from) / 3.0) }
+    tensor(move data, shape)?
+}
+
+// `t` stored in transposed order, so that `turned(t)` with its last dimensions swapped is not contiguous
+// and equals `t`.
+priv fn turned(t: Tensor) -> Tensor needs { Autograd } fails { TensorError } {
+    contiguous(t.as_view().transpose(-1, -2)?)
+}
+
+priv fn equal(a: Tensor, b: Tensor) -> bool {
+    if shape(a) != shape(b) || dtype(a) != dtype(b) { return false }
+    let (x, y) = (to_vec(a), to_vec(b))
+    for i in 0..x.len() { if x[i].to_bits() != y[i].to_bits() { return false } }
+    true
+}
+
+test "non-contiguous inputs give the bits of contiguous ones" {
+    provide { Device.CpuHost, Autograd.NoGrad } {
+        let a = uneven([2, 3, 5], -2.0)?
+        let b = uneven([3, 5], 0.5)?
+        let c = uneven([5, 4], 0.1)?
+        let (s, t, u) = (turned(a)?, turned(b)?, turned(c)?)
+        let x = s.as_view().transpose(1, 2)?
+        let y = t.as_view().transpose(0, 1)?
+        let z = u.as_view().transpose(0, 1)?
+        assert !is_contiguous(x) && !is_contiguous(y) && !is_contiguous(z)
+        assert equal(add(x, y)?, add(a, b)?)
+        assert equal(sub(x, y)?, sub(a, b)?)
+        assert equal(mul(x, y)?, mul(a, b)?)
+        assert equal(matmul(x, z)?, matmul(a, c)?)
+        let dims: [Option<i64>; 4] = [.None, .Some(0), .Some(1), .Some(2)]
+        for dim in dims {
+            assert equal(sum(x, dim, false)?, sum(a, dim, false)?)
+            assert equal(mean(x, dim, true)?, mean(a, dim, true)?)
+        }
+    }
+}
+
+test "API-4: sum and mean accept each dimension from either end, with and without keepdim" {
+    provide { Device.CpuHost, Autograd.NoGrad } {
+        let t = arange(24)?
+        let x = t.as_view().view([2, 3, 4])?
+        assert item(sum(x, .None, false)?)? == 276.0 && item(mean(x, .None, false)?)? == 11.5
+        assert shape(sum(x, .None, true)?) == [1, 1, 1]
+        let without_dim: [Vec<u64>; 3] = [[3, 4], [2, 4], [2, 3]]
+        let with_dim: [Vec<u64>; 3] = [[1, 3, 4], [2, 1, 4], [2, 3, 1]]
+        // Sums of the first index along each dimension.
+        let first = [12.0f32, 12.0, 6.0]
+        let sizes = [2.0f32, 3.0, 4.0]
+        for d in 0..3u64 {
+            for dim in [d.to_i64(), d.to_i64() - 3] {
+                let total = sum(x, .Some(dim), false)?
+                let average = mean(x, .Some(dim), true)?
+                assert shape(total) == without_dim[d] && shape(average) == with_dim[d]
+                assert to_vec(total)[0] == first[d] && to_vec(average)[0] == first[d] / sizes[d]
+            }
+        }
+        // A division, which multiplying by 1 / 49 would not give.
+        assert item(mean(ones([49])?, .None, false)?)? == 1.0
+        for dim in [3i64, -4] {
+            assert (try sum(x, .Some(dim), false)).err() == .Some(.DimOutOfRange { op: "sum", dim, rank: 3 })
+            assert (try mean(x, .Some(dim), false)).err() == .Some(.DimOutOfRange { op: "mean", dim, rank: 3 })
+        }
+    }
+}
+
+test "operations without elements" {
+    provide { Device.CpuHost, Autograd.NoGrad } {
+        assert to_vec(sum(zeros([2, 0])?, .Some(1), false)?) == [0.0, 0.0]
+        assert std.f32.is_nan(item(mean(zeros([0])?, .None, false)?)?)
+        assert shape(add(zeros([0, 3])?, ones([1, 3])?)?) == [0, 3]
+        // An empty inner dimension gives zeros. An empty outer or batch dimension gives nothing.
+        assert to_vec(matmul(zeros([2, 0])?, zeros([0, 2])?)?) == [0.0, 0.0, 0.0, 0.0]
+        assert shape(matmul(zeros([0, 3])?, zeros([3, 2])?)?) == [0, 2]
+        assert shape(matmul(zeros([0, 2, 3])?, zeros([3, 2])?)?) == [0, 2, 2]
+        // Repeated for each batch, the left input would have 2^62 elements.
+        let batches = zeros([1 << 40, 1 << 22, 0])?
+        assert shape(matmul(zeros([1, 1 << 22])?, batches)?) == [1 << 40, 1, 0]
+    }
+}
+
+test "arithmetic refuses shapes that do not fit, and names them" {
+    provide { Device.CpuHost, Autograd.NoGrad } {
+        let (a, b) = (zeros([2, 3])?, zeros([2, 4])?)
+        assert (try add(a, b)).err() == .Some(.ShapeMismatch { op: "add", lhs: [2, 3], rhs: [2, 4] })
+        assert (try sub(a, b)).err() == .Some(.ShapeMismatch { op: "sub", lhs: [2, 3], rhs: [2, 4] })
+        assert (try mul(a, b)).err() == .Some(.ShapeMismatch { op: "mul", lhs: [2, 3], rhs: [2, 4] })
+        assert (try matmul(a, b)).err() == .Some(.ShapeMismatch { op: "matmul", lhs: [2, 3], rhs: [2, 4] })
+        assert (try matmul(a, zeros([2])?)).err() == .Some(.ShapeMismatch { op: "matmul", lhs: [2, 3], rhs: [2] })
+        assert (try matmul(zeros([])?, a)).err() == .Some(.RankMismatch { op: "matmul", want: 1, got: 0 })
+        let batches = (try matmul(zeros([2, 2, 3])?, zeros([3, 3, 1])?)).err()
+        assert batches == .Some(.ShapeMismatch { op: "matmul", lhs: [2, 2, 3], rhs: [3, 3, 1] })
+        // The result would have 2^64 elements.
+        let (tall, wide) = (zeros([1 << 32, 0])?, zeros([0, 1 << 32])?)
+        assert (try matmul(tall, wide)).err() == .Some(.SizeOverflow { op: "matmul" })
+    }
+}
+
+// The number of operations that `Autograd` has recorded, without the leaves.
+priv fn operations(tape: bt.autograd.Tape) -> u64 {
+    let n: u64 = 0
+    for entry in tape.entries { if !(entry.op is .Leaf) { n += 1 } }
+    n
+}
+
+test "an operation is recorded if one of its inputs is" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let w = requires_grad(ones([2, 3])?)
+        let c = ones([3])?
+        assert add(c, c)?.node.is_none() && matmul(c, c)?.node.is_none() && sum(c, .None, false)?.node.is_none()
+        assert operations(Autograd.take()) == 0
+
+        let w = requires_grad(move w)
+        let y = mul(c, w)?
+        let total = sum(y, .Some(1), true)?
+        let tape = Autograd.take()
+        let .Mul { a, b, b_val, .. } = tape.entries[1].op else { fail std.NotFound {} }
+        assert a.is_none() && b == w.node && shape(b_val) == [2, 3]
+        let .Sum { a: from, a_shape, dim } = tape.entries[2].op else { fail std.NotFound {} }
+        assert from == y.node && a_shape == [2, 3] && dim == .Some(1)
+        assert tape.entries[2].shape == [2, 1] && total.node.is_some()
+        let _ = mean(y, .Some(-2), false)?
+        let _ = mean(y, .None, false)?
+        let means = Autograd.take()
+        let .Mean { dim: first, .. } = means.entries[0].op else { fail std.NotFound {} }
+        let .Mean { dim: all, .. } = means.entries[1].op else { fail std.NotFound {} }
+        assert first == .Some(0) && all == .None && means.entries[0].shape == [3]
+    }
+}
+
+test "a 1-D matmul is recorded as a product of matrices" {
+    provide { Device.CpuHost, Autograd.Record } {
+        let (row, column) = (requires_grad(arange(3)?), requires_grad(ones([3])?))
+        let out = matmul(row, column)?
+        assert item(out)? == 3.0 && shape(out).is_empty() && out.node.is_some()
+        let products: u64 = 0
+        for entry in Autograd.take().entries {
+            if entry.op is .MatMul { a_val, b_val, .. } {
+                products += 1
+                assert shape(a_val) == [1, 3] && shape(b_val) == [3, 1]
+            }
+        }
+        assert products == 1
+    }
+}

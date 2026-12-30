@@ -6,7 +6,7 @@ Supported API is every `pub` item in namespace `bt` and its children, except `bt
 
 | Area | Items | Source |
 |---|---|---|
-| Tensor | `Tensor`, `TensorView`, `AsView`, `DType`, `Layout`, `Storage`, `bf16` conversions, constructors, shape operations | [RFC-0003](../rfcs/RFC-0003-tensor-dtype-and-views.md) |
+| Tensor | `Tensor`, `TensorView`, `AsView`, `DType`, `Layout`, `Storage`, `bf16` conversions, constructors, shape operations, `promote_types` | [RFC-0003](../rfcs/RFC-0003-tensor-dtype-and-views.md) |
 | Arithmetic | `add`, `sub`, `mul`, `matmul`, `sum`, `mean` | [RFC-0007](../rfcs/RFC-0007-module-protocol.md) |
 | Services | `Device`, `Autograd`, `Rng`, `HubIO`, `Probe` and their core layers | [RFC-0005](../rfcs/RFC-0005-services-as-effects.md) |
 | Autograd | `requires_grad`, `backward`, `Grads` | [RFC-0006](../rfcs/RFC-0006-autograd-tape.md) |
@@ -38,6 +38,8 @@ Also public and versioned: the [command line](../rfcs/RFC-0012-generation-sampli
 | `loss.backward(); w.grad` | `let g = bt.backward(loss)?; g.wrt(w)` | Gradients are returned |
 | `torch.manual_seed(0)` | `provide { bt.Rng.Replay(0) } { ... }` | No global state; streams differ from PyTorch |
 | `x.reshape(...)` may alias | Always owned | One return type |
+| `F.softmax(scalar, 0)`, `scalar.sum(0)` | `DimOutOfRange` | A scalar has no dimensions |
+| `F.linear` refuses mixed dtypes | Promotes them | Half-precision weights take `f32` activations |
 | Default arguments | Written out | Functions have no default parameters |
 
 ## Example

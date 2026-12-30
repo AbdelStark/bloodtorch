@@ -1,0 +1,116 @@
+namespace bt.nn.functional
+
+priv fn uneven(shape: [u64]) -> bt.Tensor fails { bt.TensorError } {
+    let data: Vec<f32> = []
+    for i in 0..bt.Layout.contiguous(shape)?.numel() { data.push(((i * 7) % 11).to_f32() / 3.0 - 1.5) }
+    bt.tensor(move data, shape)?
+}
+
+priv fn turned(t: bt.Tensor) -> bt.Tensor needs { bt.Autograd } fails { bt.TensorError } {
+    bt.contiguous(t.as_view().transpose(-1, -2)?)
+}
+
+test "non-contiguous inputs give the values of contiguous ones" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad } {
+        let (a, w) = (uneven([4, 5])?, uneven([3, 5])?)
+        let (s, t) = (turned(a)?, turned(w)?)
+        let x = s.as_view().transpose(0, 1)?
+        let v = t.as_view().transpose(0, 1)?
+        assert !bt.is_contiguous(x) && !bt.is_contiguous(v)
+        assert bt.to_vec(linear(x, v, .None)?) == bt.to_vec(linear(a, w, .None)?)
+        assert bt.to_vec(silu(x)?) == bt.to_vec(silu(a)?)
+        for form in [Approximate.None, .Tanh] { assert bt.to_vec(gelu(x, form)?) == bt.to_vec(gelu(a, form)?) }
+        for dim in [0i64, 1] { assert bt.to_vec(softmax(x, dim)?) == bt.to_vec(softmax(a, dim)?) }
+    }
+}
+
+test "API-4: softmax sums to 1 along the first, middle, and last dimension" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad } {
+        let x = uneven([2, 3, 4])?
+        for d in 0..3i64 {
+            let p = softmax(x, d)?
+            assert bt.shape(p) == [2, 3, 4]
+            for total in bt.to_vec(bt.sum(p, .Some(d), false)?) { assert std.f32.abs(total - 1.0) < 1.0e-6 }
+            assert bt.to_vec(softmax(x, d - 3)?) == bt.to_vec(p)
+        }
+        for dim in [3i64, -4, std.i64.MIN] {
+            assert (try softmax(x, dim)).err() == .Some(.DimOutOfRange { op: "softmax", dim, rank: 3 })
+        }
+        assert (try softmax(bt.ones([])?, 0)).err() == .Some(.DimOutOfRange { op: "softmax", dim: 0, rank: 0 })
+        assert bt.shape(softmax(bt.zeros([2, 0])?, 1)?) == [2, 0]
+    }
+}
+
+test "linear equals matmul with the transposed weight, plus the bias" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad } {
+        let (x, w, b) = (uneven([2, 3, 5])?, uneven([7, 5])?, uneven([7])?)
+        let want = bt.add(bt.matmul(x, w.as_view().transpose(0, 1)?)?, b)?
+        let bias = Option<bt.Tensor>.Some(move b)
+        let got = linear(x, w, bias)?
+        assert bt.shape(got) == [2, 3, 7] && bt.to_vec(got) == bt.to_vec(want)
+        let one = linear(bt.arange(5)?, w, bias)?
+        assert bt.shape(one) == [7]
+        // Without input features only the bias is left.
+        assert bt.to_vec(linear(bt.zeros([1, 0])?, bt.zeros([7, 0])?, bias)?) == bt.to_vec(uneven([7])?)
+    }
+}
+
+test "linear refuses shapes that do not fit" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad } {
+        let (x, w) = (bt.zeros([2, 5])?, bt.zeros([7, 5])?)
+        assert (try linear(x, x.as_view().transpose(0, 1)?, .None)).err()
+            == .Some(.ShapeMismatch { op: "linear", lhs: [2, 5], rhs: [5, 2] })
+        assert (try linear(x, w, .Some(bt.zeros([5])?))).err()
+            == .Some(.ShapeMismatch { op: "linear", lhs: [7, 5], rhs: [5] })
+        assert (try linear(x, bt.zeros([5])?, .None)).err() == .Some(.RankMismatch { op: "linear", want: 2, got: 1 })
+        assert (try linear(bt.zeros([])?, w, .None)).err() == .Some(.RankMismatch { op: "linear", want: 1, got: 0 })
+    }
+}
+
+test "functional operations are recorded with what their backward rules read" {
+    provide { bt.Device.CpuHost, bt.Autograd.Record } {
+        let x = bt.requires_grad(uneven([2, 3])?)
+        let w = bt.requires_grad(uneven([4, 3])?)
+        let b = bt.requires_grad(uneven([4])?)
+        let _ = silu(x)?
+        let _ = gelu(x, .Tanh)?
+        let p = softmax(x, 1)?
+        let _ = linear(x, w, .Some(b))?
+        let tape = bt.Autograd.take()
+        let (kinds, saved): (Vec<str>, Vec<f32>) = ([], [])
+        for entry in tape.entries {
+            match entry.op {
+                .Leaf => kinds.push("leaf")
+                .Silu { a_val, .. } => {
+                    kinds.push("silu")
+                    assert bt.to_vec(a_val) == bt.to_vec(x)
+                }
+                .Gelu { kind, .. } => {
+                    kinds.push("gelu")
+                    assert kind == .Tanh
+                }
+                .Softmax { out, .. } => {
+                    kinds.push("softmax")
+                    saved = bt.to_vec(out)
+                }
+                .View { .. } => kinds.push("view")
+                .MatMul { b_val, .. } => {
+                    kinds.push("matmul")
+                    assert bt.shape(b_val) == [3, 4] && entry.shape == [2, 4]
+                }
+                .Add { a, b: offset, .. } => {
+                    kinds.push("add")
+                    assert a.is_some() && offset.is_some()
+                }
+                _ => kinds.push("other")
+            }
+        }
+        assert saved == bt.to_vec(p)
+        assert kinds == ["leaf", "leaf", "leaf", "silu", "gelu", "softmax", "view", "matmul", "add"]
+        // Constants alone record nothing.
+        let c = uneven([2, 3])?
+        let _ = linear(c, c, .None)?
+        let _ = silu(softmax(c, 0)?)?
+        assert bt.Autograd.take().entries.is_empty()
+    }
+}

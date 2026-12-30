@@ -1,0 +1,53 @@
+namespace bt
+
+test "the first use of a view records the way back to its tensor" {
+    provide { Autograd.Record } {
+        let t = requires_grad(arange(24)?)
+        assert tape_input(t.as_view()) == t.node
+        let v = t.as_view().view([2, 3, 4])?.permute([2, 0, 1])?.narrow(0, 1, 2)?.unsqueeze(-1)?
+        assert tape_input(v).is_some()
+        let tape = Autograd.take()
+        assert tape.entries.len() == 2 && tape.entries[1].shape == [2, 2, 3, 1]
+        let .View { a, layout } = tape.entries[1].op else { fail std.NotFound {} }
+        assert a == t.node
+        // Element i of `t` has the value i, so each position is the value there.
+        let values = to_vec(v)
+        let i: u64 = 0
+        layout_each(layout, { at =>
+            assert values[i] == at.to_f32()
+            i += 1
+        })
+        assert i == 12
+    }
+}
+
+test "reshape, contiguous, and cat are recorded" {
+    provide { Autograd.Record } {
+        let t = requires_grad(arange(6)?)
+        let c = contiguous(t.as_view().view([2, 3])?.transpose(0, 1)?)
+        let r = reshape(c, [2, 3])?
+        let constant = ones([1, 3])?
+        let (before, last) = (c.node, r.node)
+        assert cat([move r, move constant], 0)?.node.is_some()
+        let tape = Autograd.take()
+        // The leaf, one view for `contiguous`, one for `reshape`, and the join.
+        assert tape.entries.len() == 4 && tape.entries[3].shape == [3, 3]
+        let .Cat { parts, sizes, dim } = tape.entries[3].op else { fail std.NotFound {} }
+        assert parts == [last, .None] && sizes == [2, 1] && dim == 0
+        let .View { a, layout } = tape.entries[2].op else { fail std.NotFound {} }
+        assert a == before && layout == Layout.contiguous([2, 3])?
+    }
+}
+
+test "nothing is recorded for constants or under NoGrad" {
+    provide { Autograd.Record } {
+        let c = arange(4)?
+        assert reshape(c, [2, 2])?.node.is_none() && contiguous(c.as_view().view([2, 2])?).node.is_none()
+        assert cat([ones([2])?], 0)?.node.is_none()
+        assert Autograd.take().entries.is_empty()
+        let t = requires_grad(move c)
+        provide { Autograd.NoGrad } {
+            assert tape_input(t.as_view()).is_none() && reshape(t, [2, 2])?.node.is_none()
+        }
+    }
+}

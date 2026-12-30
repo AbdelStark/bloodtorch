@@ -12,10 +12,12 @@ pub fn broadcast_shape(a: [u64], b: [u64]) -> Vec<u64> fails { TensorError } {
     broadcast_dims("broadcast_shape", a, b)?
 }
 
-// Dtype of the result of an operation on two dtypes. PyTorch: `torch.promote_types`.
-priv fn promote(a: DType, b: DType) -> DType { if a == b { a } else { .F32 } }
+/// Dtype of the result of an operation on two dtypes. PyTorch: `torch.promote_types`.
+///
+/// Equal dtypes are kept. Any other pair gives `F32`, also `F16` with `Bf16`.
+pub fn promote_types(a: DType, b: DType) -> DType { if a == b { a } else { .F32 } }
 
 // A view of `t` with a larger shape that `broadcast_dims` accepted.
 priv fn expand(t: TensorView, shape: [u64]) -> TensorView {
-    TensorView { storage: t.storage, layout: layout_expand(t.layout, shape), node: t.node }
+    TensorView { storage: t.storage, layout: layout_expand(t.layout, shape), node: t.node, derived: true }
 }

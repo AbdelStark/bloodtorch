@@ -21,7 +21,8 @@ priv fn softmax_row(mut row: [f32]) {
     for i in 0..row.len() { row[i] = row[i] / total }
 }
 
-priv fn sum(x: [f32]) -> f32 { sum_terms(x.len(), { i => std.simd.f32x4.load_slice(x, i) }, { i => x[i] }) }
+/// Sum of the elements in the order of NUM-1.
+pub fn sum(x: [f32]) -> f32 { sum_terms(x.len(), { i => std.simd.f32x4.load_slice(x, i) }, { i => x[i] }) }
 
 /// `x[i] * (1 / sqrt(sum(x * x) / d + eps)) * weight[i]` for each row `x`, evaluated left to right.
 pub fn rms_norm(x: [f32], weight: Row, eps: f32, mut out: [f32], d: u64) -> ()
