@@ -21,7 +21,7 @@ blood lint
 blood test --release
 blood test lib -k softmax                   # one package, tests whose name contains the text
 python3 tools/ci/policy.py                  # layering, documentation comments, links, pinned actions
-blood run --release bt.bench.parity.main -- ops     # also: grads, lean, llm --case tiny, llm
+blood run --release bt.bench.parity.main -- ops     # also: grads, lean, llm --case tiny, llm --case smollm2-135m-instruct
 python3 tools/ci/isolation.py origin/main HEAD      # after you commit
 ```
 

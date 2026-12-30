@@ -72,6 +72,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, `uv run python generate.py ops --check`, `uv run python generate.py grads --check`, `uv run python generate.py tiny --check`, `uv run python generate.py tokenizer --check`, and `uv run python generate.py llm --check` |
 | `wasm` | Linux x86-64 | `python3 tools/fetch_tokenizers.py && node wasm/test/parity.mjs` |
 | `parity` | Linux x86-64, macOS arm64 | `python3 tools/fetch_tokenizers.py`, then `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, `tokenizer`, `llm --case tiny`, and `fingerprint` |
+| `model` | Linux x86-64 | `python3 tools/fetch_models.py`, then `blood run --release bt.bench.parity.main -- llm --case smollm2-135m-instruct`. On `main` and nightly, also `llm --case qwen2.5-0.5b-instruct` |
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 
@@ -91,7 +92,7 @@ blood run --release bt.bench.parity.main -- llm
 blood run --release bt.bench.parity.main -- fingerprint
 ```
 
-`llm` without `--case tiny` also loads the pinned checkpoints from `.cache/models`, compares hidden states and logits at every RFC-0011 probe point, and checks greedy ids for every prompt. `uv run --directory tools python generate.py llm` downloads those files if they are missing. CI runs `llm --case tiny`.
+`llm` without `--case tiny` also loads the pinned checkpoints from `.cache/models`, compares hidden states and logits at every RFC-0011 probe point, and checks greedy ids for every prompt. `python3 tools/fetch_models.py` downloads those files if they are missing and checks each digest. The `parity` gate runs `llm --case tiny`. The `model` gate runs SmolLM2 on every pull request, and Qwen2.5 on `main` and nightly.
 
 `--case` takes `<case>` or `<op>/<case>`. Each output gets a line with its largest error, and each problem a line that starts with `FAIL`:
 

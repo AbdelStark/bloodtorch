@@ -49,6 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Exact tokenizer parity in the native `parity` gate and in the Node `wasm` gate.
 - Checkpoint greedy ids, admission gaps, and hidden-state goldens for SmolLM2 and Qwen2.5.
 - Checkpoint hidden states, logits, and greedy ids compared by `bloodtorch-parity llm`.
+- `model` CI gate: SmolLM2 checkpoint parity on every pull request, and Qwen2.5 on `main` and nightly.
 
 ### Numerics
 
