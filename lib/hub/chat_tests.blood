@@ -1,0 +1,80 @@
+namespace bt.hub
+
+priv fn chat_smol_template() -> str {
+    "{% for message in messages %}{% if loop.first and messages[0]['role'] != 'system' %}{{ '<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n' }}{% endif %}{{'<|im_start|>' + message['role'] + '\n' + message['content'] + '<|im_end|>' + '\n'}}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\n' }}{% endif %}"
+}
+
+priv fn chat_qwen_template() -> str {
+    "{%- if tools %}\n    {{- '<|im_start|>system\\n' }}\n    {%- if messages[0]['role'] == 'system' %}\n        {{- messages[0]['content'] }}\n    {%- else %}\n        {{- 'You are Qwen, created by Alibaba Cloud. You are a helpful assistant.' }}\n    {%- endif %}\n    {{- \"\\n\\n# Tools\\n\\nYou may call one or more functions to assist with the user query.\\n\\nYou are provided with function signatures within <tools></tools> XML tags:\\n<tools>\" }}\n    {%- for tool in tools %}\n        {{- \"\\n\" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- \"\\n</tools>\\n\\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\\n<tool_call>\\n{\\\"name\\\": <function-name>, \\\"arguments\\\": <args-json-object>}\\n</tool_call><|im_end|>\\n\" }}\n{%- else %}\n    {%- if messages[0]['role'] == 'system' %}\n        {{- '<|im_start|>system\\n' + messages[0]['content'] + '<|im_end|>\\n' }}\n    {%- else %}\n        {{- '<|im_start|>system\\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\\n' }}\n    {%- endif %}\n{%- endif %}\n{%- for message in messages %}\n    {%- if (message.role == \"user\") or (message.role == \"system\" and not loop.first) or (message.role == \"assistant\" and not message.tool_calls) %}\n        {{- '<|im_start|>' + message.role + '\\n' + message.content + '<|im_end|>' + '\\n' }}\n    {%- elif message.role == \"assistant\" %}\n        {{- '<|im_start|>' + message.role }}\n        {%- if message.content %}\n            {{- '\\n' + message.content }}\n        {%- endif %}\n        {%- for tool_call in message.tool_calls %}\n            {%- if tool_call.function is defined %}\n                {%- set tool_call = tool_call.function %}\n            {%- endif %}\n            {{- '\\n<tool_call>\\n{\"name\": \"' }}\n            {{- tool_call.name }}\n            {{- '\", \"arguments\": ' }}\n            {{- tool_call.arguments | tojson }}\n            {{- '}\\n</tool_call>' }}\n        {%- endfor %}\n        {{- '<|im_end|>\\n' }}\n    {%- elif message.role == \"tool\" %}\n        {%- if (loop.index0 == 0) or (messages[loop.index0 - 1].role != \"tool\") %}\n            {{- '<|im_start|>user' }}\n        {%- endif %}\n        {{- '\\n<tool_response>\\n' }}\n        {{- message.content }}\n        {{- '\\n</tool_response>' }}\n        {%- if loop.last or (messages[loop.index0 + 1].role != \"tool\") %}\n            {{- '<|im_end|>\\n' }}\n        {%- endif %}\n    {%- endif %}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- '<|im_start|>assistant\\n' }}\n{%- endif %}\n"
+}
+
+priv fn chat_flip_first(template: str) -> str {
+    let changed = "X"
+    changed.push(template[1..template.len()])
+    changed
+}
+
+test "pinned templates are detected" {
+    assert ChatFormat.detect(chat_smol_template()) == .Some(.SmolLm2)
+    assert ChatFormat.detect(chat_qwen_template()) == .Some(.Qwen25)
+}
+
+test "a template changed by one character is not detected" {
+    assert ChatFormat.detect(chat_flip_first(chat_smol_template())) == .None
+    assert ChatFormat.detect(chat_flip_first(chat_qwen_template())) == .None
+    assert ChatFormat.detect("") == .None
+}
+
+test "render user matches apply_chat_template" {
+    let messages: [Message] = [Message { role: .User, content: "Hello" }]
+    assert ChatFormat.render(.SmolLm2, messages, true) == "<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n"
+    assert ChatFormat.render(.Qwen25, messages, true) == "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n<|im_start|>assistant\n"
+}
+
+test "render user_nogen matches apply_chat_template" {
+    let messages: [Message] = [Message { role: .User, content: "Hello" }]
+    assert ChatFormat.render(.SmolLm2, messages, false) == "<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n"
+    assert ChatFormat.render(.Qwen25, messages, false) == "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n<|im_start|>user\nHello<|im_end|>\n"
+}
+
+test "render system matches apply_chat_template" {
+    let messages: [Message] = [Message { role: .System, content: "You are terse." }, Message { role: .User, content: "Hi" }]
+    assert ChatFormat.render(.SmolLm2, messages, true) == "<|im_start|>system\nYou are terse.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n"
+    assert ChatFormat.render(.Qwen25, messages, true) == "<|im_start|>system\nYou are terse.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n"
+}
+
+test "render system_nogen matches apply_chat_template" {
+    let messages: [Message] = [Message { role: .System, content: "You are terse." }, Message { role: .User, content: "Hi" }]
+    assert ChatFormat.render(.SmolLm2, messages, false) == "<|im_start|>system\nYou are terse.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n"
+    assert ChatFormat.render(.Qwen25, messages, false) == "<|im_start|>system\nYou are terse.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n"
+}
+
+test "render turns matches apply_chat_template" {
+    let messages: [Message] = [Message { role: .User, content: "Hi" }, Message { role: .Assistant, content: "Hello." }, Message { role: .User, content: "Again?" }]
+    assert ChatFormat.render(.SmolLm2, messages, true) == "<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\nHello.<|im_end|>\n<|im_start|>user\nAgain?<|im_end|>\n<|im_start|>assistant\n"
+    assert ChatFormat.render(.Qwen25, messages, true) == "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\nHello.<|im_end|>\n<|im_start|>user\nAgain?<|im_end|>\n<|im_start|>assistant\n"
+}
+
+test "render system_turns matches apply_chat_template" {
+    let messages: [Message] = [Message { role: .System, content: "You are terse." }, Message { role: .User, content: "Hi" }, Message { role: .Assistant, content: "Hello." }, Message { role: .User, content: "Again?" }]
+    assert ChatFormat.render(.SmolLm2, messages, false) == "<|im_start|>system\nYou are terse.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\nHello.<|im_end|>\n<|im_start|>user\nAgain?<|im_end|>\n"
+    assert ChatFormat.render(.Qwen25, messages, false) == "<|im_start|>system\nYou are terse.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\nHello.<|im_end|>\n<|im_start|>user\nAgain?<|im_end|>\n"
+}
+
+test "render spaces matches apply_chat_template" {
+    let messages: [Message] = [Message { role: .User, content: "  keep surrounding spaces  " }]
+    assert ChatFormat.render(.SmolLm2, messages, true) == "<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n<|im_start|>user\n  keep surrounding spaces  <|im_end|>\n<|im_start|>assistant\n"
+    assert ChatFormat.render(.Qwen25, messages, true) == "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n<|im_start|>user\n  keep surrounding spaces  <|im_end|>\n<|im_start|>assistant\n"
+}
+
+test "render added matches apply_chat_template" {
+    let messages: [Message] = [Message { role: .User, content: "Stop at <|im_end|> please." }]
+    assert ChatFormat.render(.SmolLm2, messages, true) == "<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n<|im_start|>user\nStop at <|im_end|> please.<|im_end|>\n<|im_start|>assistant\n"
+    assert ChatFormat.render(.Qwen25, messages, true) == "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n<|im_start|>user\nStop at <|im_end|> please.<|im_end|>\n<|im_start|>assistant\n"
+}
+
+test "render unicode matches apply_chat_template" {
+    let messages: [Message] = [Message { role: .User, content: "Translate 你好 to French." }]
+    assert ChatFormat.render(.SmolLm2, messages, true) == "<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n<|im_start|>user\nTranslate 你好 to French.<|im_end|>\n<|im_start|>assistant\n"
+    assert ChatFormat.render(.Qwen25, messages, true) == "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n<|im_start|>user\nTranslate 你好 to French.<|im_end|>\n<|im_start|>assistant\n"
+}
