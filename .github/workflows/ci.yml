@@ -158,13 +158,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-blood
-      - name: Compare operations, gradients, and Lean traces
+      - name: Compare operations, gradients, Lean traces, and tiny models
         run: |
           mkdir -p runs
           status=0
           blood run --release bt.bench.parity.main -- ops --report runs/ops.txt || status=1
           blood run --release bt.bench.parity.main -- grads --report runs/grads.txt || status=1
           blood run --release bt.bench.parity.main -- lean --report runs/lean.txt || status=1
+          blood run --release bt.bench.parity.main -- llm --case tiny --report runs/llm.txt || status=1
           blood run --release bt.bench.parity.main -- fingerprint --report runs/fingerprint.txt || status=1
           cat runs/fingerprint.txt
           exit "$status"

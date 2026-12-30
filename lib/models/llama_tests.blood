@@ -203,6 +203,119 @@ test "kv_shape and scratch_sizes follow the configuration" {
     assert m.scratch_sizes() == [16, 16, 8, 8, 16, 32, 32, 32, 4, 4, 32]
 }
 
+priv fn patterned(shape: Vec<u64>, start: f32) -> bt.Tensor fails { bt.TensorError } {
+    let data: Vec<f32> = []
+    for i in 0..numel(shape) { data.push(start + (i % 7).to_f32() / 8.0 - 0.4) }
+    bt.tensor(move data, shape.view_of())?
+}
+
+priv fn filled_llama(tie: bool, qwen: bool) -> Llama fails { bt.hub.LoadError, bt.nn.ParamError, bt.TensorError } {
+    let m = Llama.new(tiny_config(tie, qwen)?)?
+    let specs = listed(m)
+    for i in 0..specs.len() {
+        m.assign(specs[i].name.clone(), patterned(specs[i].shape.clone(), (i + 1).to_f32() / 16.0)?)?
+    }
+    m
+}
+
+priv fn rows_equal(a: [f32], b: [f32], row: u64, width: u64) -> bool {
+    let from = row * width
+    for i in 0..width {
+        if a[from + i].to_bits() != b[from + i].to_bits() { return false }
+    }
+    true
+}
+
+test "forward returns one logit row per token" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        let m = filled_llama(true, false)?
+        let logits = m.forward([3, 1, 4])?
+        assert bt.shape(logits) == [3, 32]
+        for x in bt.to_vec(logits) { assert std.f32.is_finite(x) }
+    }
+}
+
+test "LM-2: later tokens do not affect earlier rows" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        let m = filled_llama(false, true)?
+        let a = bt.to_vec(m.forward([3, 1, 4, 1, 5])?)
+        let b = bt.to_vec(m.forward([3, 1, 4, 1, 9])?)
+        for t in 0..4 { assert rows_equal(a, b, t, 32) }
+        assert !rows_equal(a, b, 4, 32)
+    }
+}
+
+test "token id out of range gives TokenOutOfRange" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        let m = Llama.new(tiny_config(true, false)?)?
+        let matched = false
+        try { m.forward([3, 32])?; () } catch {
+            ModelError.TokenOutOfRange { id, vocab } => { matched = id == 32 && vocab == 32 }
+            ModelError.PositionOutOfRange { .. } | ModelError.CacheMismatch
+            | ModelError.NonFiniteLogits { .. } => { matched = false }
+            bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+            | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.SizeOverflow { .. } => { matched = false }
+        }
+        assert matched
+    }
+}
+
+test "a sequence longer than the context gives PositionOutOfRange" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        let m = Llama.new(tiny_config(true, false)?)?
+        let ids: Vec<u32> = Vec.filled(33, 1)
+        let matched = false
+        try { m.forward(ids.view_of())?; () } catch {
+            ModelError.PositionOutOfRange { position, max } => { matched = position == 32 && max == 32 }
+            ModelError.TokenOutOfRange { .. } | ModelError.CacheMismatch
+            | ModelError.NonFiniteLogits { .. } => { matched = false }
+            bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+            | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.SizeOverflow { .. } => { matched = false }
+        }
+        assert matched
+    }
+}
+
+test "a non-finite logit gives NonFiniteLogits" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        let m = filled_llama(true, false)?
+        let inf = bt.full([32, 16], std.f32.INFINITY)?
+        m.assign("model.embed_tokens.weight", move inf)?
+        let matched = false
+        try { m.forward([1])?; () } catch {
+            ModelError.NonFiniteLogits { position } => { matched = position == 0 }
+            ModelError.TokenOutOfRange { .. } | ModelError.PositionOutOfRange { .. }
+            | ModelError.CacheMismatch => { matched = false }
+            bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
+            | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
+            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.SizeOverflow { .. } => { matched = false }
+        }
+        assert matched
+    }
+}
+
+test "forward emits every probe point" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Collect } {
+        let m = filled_llama(true, false)?
+        m.forward([3, 1, 4, 1])?
+        let kept = bt.ProbeLog.take()
+        let names = [p.name.clone() for p in kept]
+        assert names == [
+            "embed",
+            "layers.0.input_layernorm", "layers.0.self_attn", "layers.0.mlp", "layers.0",
+            "layers.1.input_layernorm", "layers.1.self_attn", "layers.1.mlp", "layers.1",
+            "norm", "logits"
+        ]
+        assert kept[0].shape == [4, 16]
+        assert kept[kept.len() - 1].shape == [4, 32]
+    }
+}
+
 test "ModelError codes are stable" {
     assert ModelError.TokenOutOfRange { id: 9, vocab: 8 }.code() == "model.token_out_of_range"
     assert ModelError.PositionOutOfRange { position: 4, max: 4 }.code() == "model.position_out_of_range"

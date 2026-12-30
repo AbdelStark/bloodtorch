@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bt.nn.functional.scaled_dot_product_attention` with a fused inference path and a composed recording path.
 - PyTorch gradient goldens, `bloodtorch-parity grads`, and a 50-step SGD smoke test.
 - PyTorch tiny-model goldens covering bias, tying, and one or two KV heads.
+- `Llama.forward` for Llama and Qwen2, with RFC-0011 probe points, and `bloodtorch-parity llm`.
 
 ### Numerics
 

@@ -71,7 +71,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, `uv run python generate.py ops --check`, `uv run python generate.py grads --check`, and `uv run python generate.py tiny --check` |
 | `wasm` | Linux x86-64 | `node wasm/test/parity.mjs` |
-| `parity` | Linux x86-64, macOS arm64 | `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, and `fingerprint` |
+| `parity` | Linux x86-64, macOS arm64 | `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, `llm --case tiny`, and `fingerprint` |
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 
@@ -79,12 +79,13 @@ CI installs the toolchain through `.github/actions/setup-blood`, which accepts o
 
 ### Parity reports
 
-`bloodtorch-parity` runs every trace of a suite through the library and compares the outputs with PyTorch (`ops`), PyTorch gradients and central differences (`grads`), or the Lean specification (`lean`):
+`bloodtorch-parity` runs every trace of a suite through the library and compares the outputs with PyTorch (`ops`), PyTorch gradients and central differences (`grads`), the Lean specification (`lean`), or the tiny Llama and Qwen2 models (`llm`):
 
 ```sh
 blood run --release bt.bench.parity.main -- ops
 blood run --release bt.bench.parity.main -- grads
 blood run --release bt.bench.parity.main -- lean --case linear/2x16x3 --report runs/lean.txt
+blood run --release bt.bench.parity.main -- llm --case tiny
 blood run --release bt.bench.parity.main -- fingerprint
 ```
 

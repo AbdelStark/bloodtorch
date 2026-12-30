@@ -26,10 +26,11 @@ priv fn write_tree(trace: str, pending: [str]) -> () needs { std.sys.Fs } fails 
 }
 
 test "the library agrees with every PyTorch and Lean fixture that is not pending" {
-    provide { std.sys.Host, bt.Device.CpuHost, bt.Autograd.NoGrad } {
+    provide { std.sys.Host, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
         assert run_suite("fixtures", "ops", .None)?.failed == 0
         assert run_suite("fixtures", "grads", .None)?.failed == 0
         assert run_suite("fixtures", "lean", .None)?.failed == 0
+        assert run_suite("fixtures", "llm", .Some("tiny"))?.failed == 0
     }
 }
 
@@ -46,7 +47,7 @@ test "a kernel result shifted by 1e-3 fails T-OP" {
 }
 
 test "one changed bit in an expected value fails and names the index" {
-    provide { std.sys.MemFs, bt.Device.CpuHost, bt.Autograd.NoGrad } {
+    provide { std.sys.MemFs, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
         write_tree(silu_trace("00000000"), ["new"])?
         let good = run_suite("fixtures", "ops", .None)?
         assert good.passed == 1 && good.failed == 0 && good.pending == 1
@@ -63,7 +64,7 @@ test "one changed bit in an expected value fails and names the index" {
 }
 
 test "pending cases must fail and exist" {
-    provide { std.sys.MemFs, bt.Device.CpuHost, bt.Autograd.NoGrad } {
+    provide { std.sys.MemFs, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
         write_tree(silu_trace("00000000"), [])?
         assert run_suite("fixtures", "ops", .None)?.failed == 1
         write_tree(silu_trace("00000000"), ["new", "silu"])?
@@ -75,7 +76,7 @@ test "pending cases must fail and exist" {
 }
 
 test "a damaged fixture stops the run before any comparison" {
-    provide { std.sys.MemFs, bt.Device.CpuHost, bt.Autograd.NoGrad } {
+    provide { std.sys.MemFs, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
         write_tree(silu_trace("00000000"), ["new"])?
         std.sys.write_text("fixtures/ops/a.json", silu_trace("30000000"))?
         let digest = (try run_suite("fixtures", "ops", .None)).err() ?? fail std.NotFound {}
@@ -100,7 +101,7 @@ test "a damaged fixture stops the run before any comparison" {
 }
 
 test "TST-6: the exit code is 2 if no case ran, and 1 if one failed" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, bt.Device.CpuHost, bt.Autograd.NoGrad } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
         write_tree(silu_trace("38000000"), ["new"])?
         assert compare(["ops"])? == 1
         assert compare(["ops", "--case", "absent"])? == 2
