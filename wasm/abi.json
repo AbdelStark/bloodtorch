@@ -5,6 +5,7 @@
     "__wasm_call_ctors:function",
     "blood_alloc:function",
     "blood_free:function",
+    "bt_fingerprint:function",
     "bt_run_case:function",
     "memory:memory"
   ]

@@ -71,7 +71,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, and `uv run python generate.py ops --check` |
 | `wasm` | Linux x86-64 | `node wasm/test/parity.mjs` |
-| `parity` | Linux x86-64, macOS arm64 | `blood run --release bt.bench.parity.main -- ops` and `blood run --release bt.bench.parity.main -- lean` |
+| `parity` | Linux x86-64, macOS arm64 | `blood run --release bt.bench.parity.main -- ops`, `lean`, and `fingerprint` |
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 
@@ -84,6 +84,7 @@ CI installs the toolchain through `.github/actions/setup-blood`, which accepts o
 ```sh
 blood run --release bt.bench.parity.main -- ops
 blood run --release bt.bench.parity.main -- lean --case linear/2x16x3 --report runs/lean.txt
+blood run --release bt.bench.parity.main -- fingerprint
 ```
 
 `--case` takes `<case>` or `<op>/<case>`. Each output gets a line with its largest error, and each problem a line that starts with `FAIL`:
