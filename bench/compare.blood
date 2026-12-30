@@ -1,6 +1,6 @@
 namespace bt.bench
 
-@derive(std.Eq) pub enum Verdict { Regression, Improvement, Unchanged }
+@derive(Copy, std.Eq) pub enum Verdict { Regression, Improvement, Unchanged }
 
 /// What differs between two snapshots that makes a comparison meaningless, or `None`.
 pub fn refusal(base: Snapshot, head: Snapshot) -> Option<str> {
