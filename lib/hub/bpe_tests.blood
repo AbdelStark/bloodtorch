@@ -1,0 +1,237 @@
+namespace bt.hub
+
+priv fn test_byte_direct(b: u8) -> bool {
+    (b >= 33 && b <= 126) || (b >= 161 && b <= 172) || (b >= 174)
+}
+
+priv fn test_byte_scalar(b: u8) -> u32 {
+    if test_byte_direct(b) { return b.to_u32() }
+    let n: u32 = 0
+    for i in 0..b.to_u64() {
+        if !test_byte_direct(i.to_u8()) { n += 1 }
+    }
+    256 + n
+}
+
+priv fn test_byte_token(b: u8) -> str {
+    std.text.from_scalar(test_byte_scalar(b))
+}
+
+priv fn json_escape(s: str) -> str {
+    let out = "\""
+    for c in s.chars() {
+        let u: u32 = c
+        if u == 34 { out.push("\\\"") }
+        else if u == 92 { out.push("\\\\") }
+        else { out.push_char(c) }
+    }
+    out.push("\"")
+    out
+}
+
+priv fn push_vocab_entry(mut json: str, token: str, id: u32, first: bool) -> () {
+    if !first { json.push(",") }
+    json.push(json_escape(token))
+    json.push(":")
+    std.text.push_u64(mut json, id.to_u64())
+}
+
+priv fn alphabet_model(extra: Vec<str>, merges: str) -> str {
+    let json = "{\"type\":\"BPE\",\"vocab\":{"
+    for i in 0..256 {
+        push_vocab_entry(mut json, test_byte_token(i.to_u8()), i.to_u32(), i == 0)
+    }
+    for i in 0..extra.len() {
+        push_vocab_entry(mut json, extra[i].clone(), (256 + i).to_u32(), false)
+    }
+    json.push("},\"merges\":")
+    json.push(merges)
+    json.push("}")
+    json
+}
+
+priv fn tokenizer_json(model: str) -> str {
+    let json = "{\"model\":"
+    json.push(model)
+    json.push("}")
+    json
+}
+
+priv fn load_bpe(text: str) -> BpeModel fails { LoadError } {
+    BpeModel.from_json(text)?
+}
+
+priv fn model_err(text: str) -> Option<LoadError> {
+    (try { BpeModel.from_json(text)? }).err()
+}
+
+priv fn ids_of(m: BpeModel, bytes: [u8]) -> Vec<u32> fails { LoadError } {
+    m.merge(bytes)?
+}
+
+priv fn naive_merge(m: BpeModel, bytes: [u8]) -> Vec<u32> fails { LoadError, std.NotFound } {
+    let ids: Vec<u32> = []
+    for b in bytes { ids.push(byte_id_of(m, b)?) }
+    loop {
+        let found = best_pair(m, ids)
+        let .Some((at, merged)) = found else { break }
+        ids[at] = merged
+        let _ = ids.remove(at + 1)?
+    }
+    ids
+}
+
+priv fn byte_id_of(m: BpeModel, b: u8) -> u32 fails { LoadError } {
+    let ids = m.merge([b])?
+    ids[0]
+}
+
+priv fn best_pair(m: BpeModel, ids: Vec<u32>) -> Option<(u64, u32)> {
+    if ids.len() < 2 { return .None }
+    let best_rank: u32 = std.u32.MAX
+    let best_at: u64 = 0
+    let best_id: u32 = 0
+    let found = false
+    for i in 0..(ids.len() - 1) {
+        let .Some(packed) = rank_of_pair(m, ids[i], ids[i + 1]) else { continue }
+        let rank = (packed >> 32).to_u32()
+        if !found || rank < best_rank {
+            found = true
+            best_rank = rank
+            best_at = i
+            best_id = packed.to_u32()
+        }
+    }
+    if found { .Some((best_at, best_id)) } else { .None }
+}
+
+priv fn rank_of_pair(m: BpeModel, left: u32, right: u32) -> Option<u64> {
+    m.ranks.get_cloned(((left.to_u64() << 32) | right.to_u64()))
+}
+
+priv fn same_ids(a: Vec<u32>, b: Vec<u32>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+priv fn next_rand(mut state: u64) -> u64 {
+    state = state.wrapping_mul(6364136223846793005).wrapping_add(1)
+    state
+}
+
+priv fn sample_merges() -> str {
+    "[\"a a\",\"aa aa\",\"b c\"]"
+}
+
+priv fn sample_extra() -> Vec<str> {
+    ["aa", "aaaa", "bc"]
+}
+
+test "string and array merge formats load to equal tables" {
+    let strings = tokenizer_json(alphabet_model(sample_extra(), sample_merges()))
+    let wrapped = "{\"model\":"
+    wrapped.push(alphabet_model(sample_extra(), sample_merges()))
+    wrapped.push(",\"pre_tokenizer\":{\"type\":\"ByteLevel\"}}")
+    let from_file = load_bpe(wrapped)?
+    assert same_ids(ids_of(from_file, std.bytes.of_str("aaaa").view_of())?, [257])
+    let arrays = tokenizer_json(alphabet_model(sample_extra(), "[[\"a\",\"a\"],[\"aa\",\"aa\"],[\"b\",\"c\"]]"))
+    let left = load_bpe(strings)?
+    let right = load_bpe(arrays)?
+    let samples: [Vec<u8>] = [
+        std.bytes.of_str("aaaa"),
+        std.bytes.of_str("aa"),
+        std.bytes.of_str("bc"),
+        std.bytes.of_str("abc"),
+        std.bytes.of_str("")
+    ]
+    for sample in samples {
+        assert same_ids(ids_of(left, sample.view_of())?, ids_of(right, sample.view_of())?)
+    }
+    assert left.pieces[97].len() == 1 && left.pieces[97][0] == 97
+    assert right.pieces[256] == std.bytes.of_str("aa")
+}
+
+test "a merge naming an unknown token gives BadTokenizer" {
+    let text = tokenizer_json(alphabet_model(sample_extra(), "[\"a missing\"]"))
+    let err = model_err(text)
+    assert err is .Some(.BadTokenizer { detail }) && detail.contains("unknown token")
+}
+
+test "heap merging equals a naive quadratic merger on random bytes" {
+    let model = load_bpe(tokenizer_json(alphabet_model(sample_extra(), sample_merges())))?
+    let state: u64 = 1
+    for _ in 0..40 {
+        state = next_rand(mut state)
+        let n = state % 24
+        let bytes: Vec<u8> = []
+        for _ in 0..n {
+            state = next_rand(mut state)
+            bytes.push((state % 256).to_u8())
+        }
+        assert same_ids(ids_of(model, bytes.view_of())?, naive_merge(model, bytes.view_of())?)
+    }
+    for _ in 0..8 {
+        state = next_rand(mut state)
+        let n = 32 + (state % 33)
+        let bytes: Vec<u8> = []
+        for _ in 0..n {
+            state = next_rand(mut state)
+            bytes.push((state % 256).to_u8())
+        }
+        assert same_ids(ids_of(model, bytes.view_of())?, naive_merge(model, bytes.view_of())?)
+    }
+}
+
+test "dropout and byte fallback are UnsupportedTokenizer" {
+    let dropout = "{\"type\":\"BPE\",\"dropout\":0.1,\"vocab\":{},\"merges\":[]}"
+    let drop_err = model_err(dropout)
+    assert drop_err == .Some(.UnsupportedTokenizer { component: "dropout", value: "set" })
+    let with_flag = "{\"type\":\"BPE\",\"byte_fallback\":true,\"vocab\":{},\"merges\":[]}"
+    let flag_err = model_err(with_flag)
+    assert flag_err == .Some(.UnsupportedTokenizer { component: "byte_fallback", value: "true" })
+}
+
+test "nesting past 64 and a missing byte token are BadTokenizer" {
+    let nest = "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[["
+    let err = model_err(nest)
+    assert err is .Some(.BadTokenizer { detail }) && detail.contains("nesting")
+    let json = "{\"type\":\"BPE\",\"vocab\":{"
+    for i in 1..256 {
+        push_vocab_entry(mut json, test_byte_token(i.to_u8()), i.to_u32(), i == 1)
+    }
+    json.push("},\"merges\":[]}")
+    let missing = model_err(json)
+    assert missing is .Some(.BadTokenizer { detail }) && detail.contains("byte token")
+}
+
+test "one megabyte of one repeated character finishes within budget" {
+    let model = load_bpe(tokenizer_json(alphabet_model(sample_extra(), sample_merges())))?
+    let bytes = Vec.filled(1048576, 97)
+    let ids = ids_of(model, bytes.view_of())?
+    assert ids.len() > 0
+    assert ids.len() < 1048576
+}
+
+test "lowest rank wins and the leftmost pair wins a tie" {
+    let extra: Vec<str> = ["aa", "ab", "ba"]
+    let merges = "[\"a a\",\"a b\",\"b a\"]"
+    let model = load_bpe(tokenizer_json(alphabet_model(extra, merges)))?
+    assert same_ids(ids_of(model, std.bytes.of_str("aaa").view_of())?, [256, 97])
+    assert same_ids(ids_of(model, std.bytes.of_str("aba").view_of())?, [257, 97])
+}
+
+test "a non-BPE model is UnsupportedTokenizer" {
+    let text = "{\"type\":\"Unigram\",\"vocab\":{},\"merges\":[]}"
+    let err = model_err(text)
+    assert err == .Some(.UnsupportedTokenizer { component: "type", value: "Unigram" })
+}
+
+test "trailing bytes after tokenizer JSON are BadTokenizer" {
+    let text = tokenizer_json(alphabet_model(sample_extra(), sample_merges()))
+    text.push(" trailing")
+    let err = model_err(text)
+    assert err is .Some(.BadTokenizer { .. })
+}

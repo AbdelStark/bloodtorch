@@ -67,7 +67,9 @@ priv fn load_cases() -> Vec<bt.hub.LoadError> {
         .UnsafePath { path: "../x" },
         .ShapeMismatch { tensor: "weight", want: [2, 3], got: [3, 2] },
         .BadConfig { field: "hidden_act", detail: "missing" },
-        .UnsupportedConfig { field: "model_type", value: "mistral" }
+        .UnsupportedConfig { field: "model_type", value: "mistral" },
+        .BadTokenizer { detail: "merge names an unknown token" },
+        .UnsupportedTokenizer { component: "type", value: "Unigram" }
     ]
 }
 
@@ -146,6 +148,8 @@ priv fn documented_codes() -> Vec<str> {
         "load.shape_mismatch",
         "load.bad_config",
         "load.unsupported_config",
+        "load.bad_tokenizer",
+        "load.unsupported_tokenizer",
         "generate.empty_prompt",
         "generate.context_overflow",
         "generate.bad_sampling"
@@ -171,7 +175,7 @@ test "each error type added later extends the test" {
     assert param_codes().len() == 2
     assert cache_codes().len() == 2
     assert model_codes().len() == 4
-    assert load_codes().len() == 15
+    assert load_codes().len() == 17
     assert generate_codes().len() == 3
     assert all_codes().len() == documented_codes().len()
 }
@@ -279,6 +283,15 @@ test "ERR-2: messages contain operation, shape, or name data, and never file con
     assert unsupported.message().contains("model_type")
     assert unsupported.message().contains("mistral")
     assert !unsupported.message().contains(contents)
+
+    let bad_tokenizer = bt.hub.LoadError.BadTokenizer { detail: "merge names an unknown token" }
+    assert bad_tokenizer.message().contains("merge names an unknown token")
+    assert !bad_tokenizer.message().contains(contents)
+
+    let unsupported_tokenizer = bt.hub.LoadError.UnsupportedTokenizer { component: "type", value: "Unigram" }
+    assert unsupported_tokenizer.message().contains("type")
+    assert unsupported_tokenizer.message().contains("Unigram")
+    assert !unsupported_tokenizer.message().contains(contents)
 }
 
 test "every current error message includes a remedy" {

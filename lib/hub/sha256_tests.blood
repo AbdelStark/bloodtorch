@@ -65,7 +65,8 @@ test "a missing file gives NotFound" {
             | LoadError.DuplicateTensor { .. } | LoadError.MissingTensor { .. }
             | LoadError.UnexpectedTensor { .. } | LoadError.BadIndex { .. } | LoadError.UnsafePath { .. }
             | LoadError.ShapeMismatch { .. } | LoadError.BadConfig { .. }
-            | LoadError.UnsupportedConfig { .. } => { missing = false }
+            | LoadError.UnsupportedConfig { .. } | LoadError.BadTokenizer { .. }
+            | LoadError.UnsupportedTokenizer { .. } => { missing = false }
         }
     }
     assert missing

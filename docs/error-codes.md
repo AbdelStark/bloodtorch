@@ -202,6 +202,18 @@ A known configuration field has a value this loader does not support.
 
 Remedy: use a Llama or Qwen2 checkpoint whose configuration this loader supports.
 
+## load.bad_tokenizer
+
+The tokenizer vocabulary or merges are invalid.
+
+Remedy: pass a `tokenizer.json` whose vocabulary and merges name known tokens.
+
+## load.unsupported_tokenizer
+
+A tokenizer component or flag is not supported.
+
+Remedy: use a byte-level BPE tokenizer this loader supports.
+
 ## generate.empty_prompt
 
 The prompt contains no tokens.
