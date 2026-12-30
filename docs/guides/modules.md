@@ -51,3 +51,15 @@ impl bt.nn.Module for Block {
 [`Linear.new`](../rfcs/RFC-0007-module-protocol.md#layers) fills `weight` of shape `[out_features, in_features]` with zeros, and `bias` of shape `[out_features]` when requested. `forward` is the allocating path: it checks shapes, writes a new tensor, and records when autograd is enabled. `forward_into` writes into caller-owned buffers, allocates nothing, and never records. Both call the same kernel, so their values are equal in bits.
 
 Half-precision weights stay in storage. `forward` and `forward_into` widen them while they multiply (NUM-5).
+
+## Embedding
+
+[`Embedding.new`](../rfcs/RFC-0007-module-protocol.md#layers) fills `weight` of shape `[num_embeddings, embedding_dim]` with zeros. `forward` takes a slice of ids and returns those rows. An id outside the table fails with `DimOutOfRange`. `forward_into` writes one row into caller-owned memory.
+
+## RMSNorm
+
+[`RMSNorm.new`](../rfcs/RFC-0007-module-protocol.md#layers) fills `weight` of shape `[dim]` with zeros. `forward` normalizes each last-dimension row and scales it by `weight`. `forward_into` writes the same values into caller-owned memory.
+
+## LayerNorm
+
+[`LayerNorm.new`](../rfcs/RFC-0007-module-protocol.md#layers) stores `dim` and `eps`. With affine weights it fills `weight` and `bias` of shape `[dim]` with zeros; without them both are absent. `forward` normalizes each last-dimension row to zero mean and unit biased variance.

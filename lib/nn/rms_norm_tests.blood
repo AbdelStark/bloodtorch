@@ -1,0 +1,135 @@
+namespace bt.nn
+
+priv fn rms_bits(bits: [u32]) -> Vec<f32> {
+    [std.f32.from_bits(b) for b in bits]
+}
+
+priv fn rms_close(got: [f32], want: [f32]) -> bool {
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        if std.f32.abs(got[i] - want[i]) > 1.0e-5 { return false }
+    }
+    true
+}
+
+priv fn rms_counted(shape: [u64], start: f32) -> bt.Tensor fails { bt.TensorError } {
+    let data: Vec<f32> = []
+    for i in 0..bt.Layout.contiguous(shape)?.numel() { data.push(start + i.to_f32() / 8.0) }
+    bt.tensor(move data, shape)?
+}
+
+priv fn rms_filled() -> RMSNorm fails { bt.TensorError, ParamError } {
+    let m = RMSNorm.new(4, 1.0e-5)?
+    m.assign("weight", rms_counted([4], 0.25)?)?
+    m
+}
+
+priv fn rms_half(kind: bt.DType, values: bt.Tensor) -> bt.Tensor fails { bt.TensorError } {
+    let wide = bt.to_vec(values)
+    match kind {
+        .F32 => values
+        .F16 => {
+            let data: Vec<f16> = []
+            for x in wide { data.push(x.to_f16()) }
+            bt.from_storage(.F16(move data), bt.shape(values))?
+        }
+        .Bf16 => {
+            let data: Vec<u16> = []
+            for x in wide { data.push(bt.f32_to_bf16(x)) }
+            bt.from_storage(.Bf16(move data), bt.shape(values))?
+        }
+    }
+}
+
+priv fn rms_snapshot(m: RMSNorm) -> (Vec<f32>, Vec<u64>) {
+    (bt.to_vec(m.weight), bt.shape(m.weight))
+}
+
+@budget(max_heap_allocs: 0) priv fn rms_into_without_heap(m: RMSNorm, x: [f32], mut out: [f32]) -> () {
+    m.forward_into(x, mut out)
+}
+
+test "RMSNorm.new fills zeros of the documented shape" {
+    let m = RMSNorm.new(4, 1.0e-5)?
+    assert bt.shape(m.weight) == [4] && bt.to_vec(m.weight) == [0.0, 0.0, 0.0, 0.0]
+    assert m.eps == 1.0e-5
+}
+
+test "MOD-1: assign accepts exactly the names RMSNorm lists" {
+    let m = RMSNorm.new(3, 1.0e-6)?
+    let specs: Vec<ParamSpec> = []
+    m.named_parameters("", mut specs)
+    assert specs.len() == 1 && specs[0].name == "weight" && specs[0].shape == [3]
+    m.assign("weight", bt.ones([3])?)?
+    assert bt.to_vec(m.weight) == [1.0, 1.0, 1.0]
+    assert (try m.assign("bias", bt.ones([3])?)).err() == .Some(.UnknownName { name: "bias" })
+}
+
+test "MOD-2: assign on a wrong name or shape leaves RMSNorm unchanged" {
+    let m = rms_filled()?
+    let before = rms_snapshot(m)
+    assert (try m.assign("scale", bt.ones([4])?)).err() == .Some(.UnknownName { name: "scale" })
+    assert rms_snapshot(m) == before
+    let wrong = (try m.assign("weight", bt.ones([3])?)).err()
+    assert wrong == .Some(.ShapeMismatch { name: "weight", want: [4], got: [3] })
+    assert rms_snapshot(m) == before
+}
+
+test "RMSNorm.forward equals forward_into in bits for each weight dtype" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad } {
+        let x = rms_counted([2, 3, 4], -0.5)?
+        for kind in [bt.DType.F32, .F16, .Bf16] {
+            let m = rms_filled()?
+            m.weight = rms_half(kind, m.weight)?
+            let y = m.forward(x)?
+            let out: Vec<f32> = Vec.filled(24, 9.0)
+            m.forward_into(bt.to_vec(x), mut out)
+            assert out == bt.to_vec(y)
+        }
+    }
+}
+
+test "RMSNorm.forward matches PyTorch RMSNorm within T-OP" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad } {
+        let m = RMSNorm.new(4, 1.0e-5)?
+        m.assign("weight", bt.tensor(rms_bits([0xbf83cd48, 0xbf0031b4, 0x3e8bf6db, 0xbf6b089a]), [4])?)?
+        let x = bt.tensor(rms_bits([
+            0xbdbf2d5b, 0x3f2fe286, 0xbf569bd6, 0x3a69c925, 0x3f57865f, 0xbeccd154, 0x3f850d17, 0x3eb75fd8,
+            0x3d960206, 0x3f8e8138, 0x3e908556, 0x3ede52d3, 0xbf4d702e, 0xbfa5c8a9, 0xbf400be7, 0xbfa7ee80,
+            0x3e535ecc, 0xbeaab9ae, 0xbedb8f9b, 0x3e6e8221, 0x3f4c00cc, 0xbe3d470b, 0xbebd83ec, 0xbf9aea7f,
+        ]), [2, 3, 4])?
+        let want = rms_bits([
+            0x3e34f273, 0xbf21ea93, 0xbed7b444, 0xbac54b07, 0xbf99f784, 0x3e8e5012, 0x3ec9defd, 0xbee99a27,
+            0xbdfb2488, 0xbf680cea, 0x3e007861, 0xbf25ef93, 0x3f452496, 0x3f1abc2d, 0xbe43b47c, 0x3f8faf50,
+            0xbf2dd138, 0x3f088cf1, 0xbebfbbf7, 0xbf2ee052, 0xbf8b6452, 0x3dfb9482, 0xbe098313, 0x3fbcc20b,
+        ])
+        assert rms_close(bt.to_vec(m.forward(x)?), want)
+    }
+}
+
+test "RMSNorm.forward_into allocates nothing" {
+    let m = rms_filled()?
+    m.weight = rms_half(.F16, m.weight)?
+    let x = bt.to_vec(rms_counted([2, 4], 0.1)?)
+    let out: Vec<f32> = Vec.filled(8, 0.0)
+    rms_into_without_heap(m, x, mut out)
+    assert out.len() == 8
+}
+
+test "RMSNorm.forward refuses an input whose last size is not dim" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad } {
+        let m = RMSNorm.new(4, 1.0e-5)?
+        assert (try m.forward(bt.zeros([2, 3])?)).err()
+            == .Some(.ShapeMismatch { op: "rms_norm", lhs: [2, 3], rhs: [4] })
+        assert (try m.forward(bt.zeros([])?)).err() == .Some(.RankMismatch { op: "rms_norm", want: 1, got: 0 })
+    }
+}
+
+test "RMSNorm.forward records when the input is recorded" {
+    provide { bt.Device.CpuHost, bt.Autograd.Record } {
+        let m = rms_filled()?
+        let x = bt.requires_grad(rms_counted([2, 4], 0.3)?)
+        let _ = m.forward(x)?
+        assert !bt.Autograd.take().entries.is_empty()
+    }
+}

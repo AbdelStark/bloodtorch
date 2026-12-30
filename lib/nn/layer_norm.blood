@@ -1,0 +1,113 @@
+// Layer normalization over the last dimension. See RFC-0007.
+namespace bt.nn
+
+/// `weight` and `bias` are absent, or `[dim]`.
+pub struct LayerNorm {
+    /// Scale of each feature, when the layer is affine.
+    pub weight: Option<bt.Tensor>
+    /// Added to each feature, when the layer is affine.
+    pub bias: Option<bt.Tensor>
+    /// Added under the square root.
+    pub eps: f32
+    dim: u64
+}
+
+/// Affine weights of zeros, or no affine weights. PyTorch: `nn.LayerNorm(dim, eps=eps, elementwise_affine=affine)`.
+///
+/// `LayerNorm.new(4, 1.0e-5, true)?` has a weight and a bias of length 4.
+pub fn LayerNorm.new(dim: u64, eps: f32, affine: bool) -> LayerNorm fails { bt.TensorError } {
+    if affine {
+        return LayerNorm {
+            weight: .Some(bt.zeros([dim])?),
+            bias: .Some(bt.zeros([dim])?),
+            eps,
+            dim,
+        }
+    }
+    LayerNorm { weight: .None, bias: .None, eps, dim }
+}
+
+/// Layer normalization of each last-dimension row. Records when autograd is enabled. PyTorch: `layer(x)`.
+///
+/// `x` has shape `[.., dim]` and the result the same shape. The variance is biased, as in PyTorch.
+pub fn LayerNorm.forward<A: bt.AsView>(m: LayerNorm, x: A) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let input = x.as_view()
+    let shape = bt.shape(input)
+    if shape.len() == 0 { fail .RankMismatch { op: "layer_norm", want: 1, got: 0 } }
+    if m.dim == 0 || shape[shape.len() - 1] != m.dim {
+        fail .ShapeMismatch { op: "layer_norm", lhs: shape, rhs: [m.dim] }
+    }
+    if m.weight is .Some(w) && bt.shape(w) != [m.dim] {
+        fail .ShapeMismatch { op: "layer_norm", lhs: shape, rhs: bt.shape(w) }
+    }
+    if m.bias is .Some(b) && bt.shape(b) != [m.dim] {
+        fail .ShapeMismatch { op: "layer_norm", lhs: shape, rhs: bt.shape(b) }
+    }
+    let out = bt.kernel_buffer("layer_norm", shape)?
+    if !out.is_empty() {
+        let weight_row: Option<bt.ops.Row> = if m.weight is .Some(w) { .Some(bt.kernel_row(w.as_view())) } else { .None }
+        let bias_row: Option<bt.ops.Row> = if m.bias is .Some(b) { .Some(bt.kernel_row(b.as_view())) } else { .None }
+        bt.ops.layer_norm(bt.to_vec(input), weight_row, bias_row, m.eps, mut out, m.dim)
+    }
+    let dtype = layer_dtype(input, m)
+    let node: Option<bt.autograd.NodeId> = .None
+    if bt.Autograd.enabled() {
+        let a = bt.tape_input(input)
+        let recorded_w = if m.weight is .Some(w) { bt.tape_input(w.as_view()) } else { Option<bt.autograd.NodeId>.None }
+        let recorded_b = if m.bias is .Some(b) { bt.tape_input(b.as_view()) } else { Option<bt.autograd.NodeId>.None }
+        if a.is_some() || recorded_w.is_some() || recorded_b.is_some() {
+            let w_val = if m.weight is .Some(w) { bt.tape_copy(w.as_view()) } else { bt.ones([m.dim])? }
+            node = bt.Autograd.record(
+                .LayerNorm {
+                    a,
+                    w: recorded_w,
+                    b: recorded_b,
+                    a_val: bt.tape_copy(input),
+                    w_val,
+                    eps: m.eps,
+                },
+                shape,
+            )
+        }
+    }
+    bt.tape_output("layer_norm", move out, shape, dtype, node)?
+}
+
+impl Module for LayerNorm {
+    fn named_parameters(m: LayerNorm, prefix: str, mut out: Vec<ParamSpec>) -> () {
+        if m.weight is .Some(w) {
+            out.push(ParamSpec { name: "${prefix}weight", shape: bt.shape(w) })
+        }
+        if m.bias is .Some(b) {
+            out.push(ParamSpec { name: "${prefix}bias", shape: bt.shape(b) })
+        }
+    }
+
+    fn assign(mut m: LayerNorm, name: str, move t: bt.Tensor) -> () fails { ParamError } {
+        if name == "weight" && m.weight is .Some(w) {
+            m.weight = .Some(keep_layer(name, bt.shape(w), move t)?)
+            return
+        }
+        if name == "bias" && m.bias is .Some(b) {
+            m.bias = .Some(keep_layer(name, bt.shape(b), move t)?)
+            return
+        }
+        fail .UnknownName { name: name.clone() }
+    }
+}
+
+priv fn keep_layer(name: str, want: Vec<u64>, move t: bt.Tensor) -> bt.Tensor fails { ParamError } {
+    let got = bt.shape(t)
+    if got != want { fail .ShapeMismatch { name: name.clone(), want: want.clone(), got } }
+    t
+}
+
+priv fn layer_dtype(input: bt.TensorView, m: LayerNorm) -> bt.DType {
+    let dtype = bt.dtype(input)
+    if m.weight is .Some(w) { dtype = bt.promote_types(dtype, bt.dtype(w)) }
+    if m.bias is .Some(b) { dtype = bt.promote_types(dtype, bt.dtype(b)) }
+    dtype
+}

@@ -1,0 +1,124 @@
+namespace bt.nn
+
+priv fn ln_bits(bits: [u32]) -> Vec<f32> {
+    [std.f32.from_bits(b) for b in bits]
+}
+
+priv fn ln_close(got: [f32], want: [f32]) -> bool {
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() {
+        if std.f32.abs(got[i] - want[i]) > 1.0e-5 { return false }
+    }
+    true
+}
+
+priv fn ln_counted(shape: [u64], start: f32) -> bt.Tensor fails { bt.TensorError } {
+    let data: Vec<f32> = []
+    for i in 0..bt.Layout.contiguous(shape)?.numel() { data.push(start + i.to_f32() / 8.0) }
+    bt.tensor(move data, shape)?
+}
+
+priv fn ln_filled(affine: bool) -> LayerNorm fails { bt.TensorError, ParamError } {
+    let m = LayerNorm.new(4, 1.0e-5, affine)?
+    if affine {
+        m.assign("weight", ln_counted([4], 0.25)?)?
+        m.assign("bias", ln_counted([4], -0.1)?)?
+    }
+    m
+}
+
+priv fn ln_snapshot(m: LayerNorm) -> (Option<Vec<f32>>, Option<Vec<f32>>, Option<Vec<u64>>, Option<Vec<u64>>) {
+    let weight: Option<Vec<f32>> = if m.weight is .Some(w) { .Some(bt.to_vec(w)) } else { .None }
+    let bias: Option<Vec<f32>> = if m.bias is .Some(b) { .Some(bt.to_vec(b)) } else { .None }
+    let weight_shape: Option<Vec<u64>> = if m.weight is .Some(w) { .Some(bt.shape(w)) } else { .None }
+    let bias_shape: Option<Vec<u64>> = if m.bias is .Some(b) { .Some(bt.shape(b)) } else { .None }
+    (weight, bias, weight_shape, bias_shape)
+}
+
+test "LayerNorm.new fills zeros of the documented shapes" {
+    let plain = LayerNorm.new(4, 1.0e-5, false)?
+    assert plain.weight.is_none() && plain.bias.is_none()
+    let affine = LayerNorm.new(4, 1.0e-6, true)?
+    assert bt.shape(affine.weight ?? bt.zeros([0])?) == [4]
+    assert bt.to_vec(affine.weight ?? bt.zeros([0])?) == [0.0, 0.0, 0.0, 0.0]
+    assert bt.to_vec(affine.bias ?? bt.zeros([0])?) == [0.0, 0.0, 0.0, 0.0]
+}
+
+test "MOD-1: assign accepts exactly the names LayerNorm lists" {
+    for affine in [false, true] {
+        let m = LayerNorm.new(3, 1.0e-5, affine)?
+        let specs: Vec<ParamSpec> = []
+        m.named_parameters("", mut specs)
+        assert specs.len() == if affine { 2 } else { 0 }
+        if affine {
+            assert specs[0].name == "weight" && specs[0].shape == [3]
+            assert specs[1].name == "bias" && specs[1].shape == [3]
+        }
+        for spec in specs { m.assign(spec.name.clone(), bt.ones(spec.shape)?)? }
+        if affine {
+            assert bt.to_vec(m.weight ?? bt.zeros([0])?) == [1.0, 1.0, 1.0]
+            assert bt.to_vec(m.bias ?? bt.zeros([0])?) == [1.0, 1.0, 1.0]
+        }
+        assert (try m.assign("weight", bt.ones([3])?)).err() == if affine { .None } else { .Some(.UnknownName { name: "weight" }) }
+        assert (try m.assign("scale", bt.ones([3])?)).err() == .Some(.UnknownName { name: "scale" })
+    }
+}
+
+test "MOD-2: assign on a wrong name or shape leaves LayerNorm unchanged" {
+    let m = ln_filled(true)?
+    let before = ln_snapshot(m)
+    assert (try m.assign("scale", bt.ones([4])?)).err() == .Some(.UnknownName { name: "scale" })
+    assert ln_snapshot(m) == before
+    let wrong = (try m.assign("weight", bt.ones([3])?)).err()
+    assert wrong == .Some(.ShapeMismatch { name: "weight", want: [4], got: [3] })
+    assert ln_snapshot(m) == before
+    let bias = (try m.assign("bias", bt.ones([5])?)).err()
+    assert bias == .Some(.ShapeMismatch { name: "bias", want: [4], got: [5] })
+    assert ln_snapshot(m) == before
+}
+
+test "LayerNorm.forward matches PyTorch LayerNorm within T-OP, with and without affine weights" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad } {
+        let affine = LayerNorm.new(4, 1.0e-5, true)?
+        affine.assign("weight", bt.tensor(ln_bits([0xbe91dfa2, 0xbe08a4f4, 0x3ff24ae4, 0x40471b59]), [4])?)?
+        affine.assign("bias", bt.tensor(ln_bits([0xbeeab2db, 0xbeac06a1, 0xbfc8f54e, 0x3f9da1ce]), [4])?)?
+        let x = bt.tensor(ln_bits([
+            0x3fb2834b, 0x3f95e6af, 0x3eddf547, 0xbfddfbe9, 0xbfab03a4, 0x3f6318ba, 0x3f4498dc, 0x3d69ef52,
+        ]), [2, 4])?
+        let want = ln_bits([0xbf34fa87, 0xbedb4653, 0xbfb1f93a, 0xc07b76fb, 0x3b121d00, 0xbee94851, 0xbe02dac0, 0x3f8d0338])
+        assert ln_close(bt.to_vec(affine.forward(x)?), want)
+
+        let plain = LayerNorm.new(4, 1.0e-6, false)?
+        let plain_x = bt.tensor(ln_bits([
+            0x3e655559, 0x3f0d4d88, 0xbf142c1b, 0x3c912df9, 0x3e06fd7d, 0x3f8287b8, 0xbee4c811, 0x3ee76f7d,
+            0xbf79d62f, 0x3f3613a4, 0xbf421b21, 0xbf24c1dc,
+        ]), [3, 4])?
+        let plain_want = ln_bits([
+            0x3ed3a04d, 0x3f9ad6c7, 0xbfc48fae, 0xbdb2f2bf, 0xbe97cf4d, 0x3fb03140, 0xbfb18261, 0x3e9d13cd,
+            0xbf584729, 0x3fda118b, 0xbf041872, 0xbeaf86f6,
+        ])
+        assert ln_close(bt.to_vec(plain.forward(plain_x)?), plain_want)
+    }
+}
+
+test "LayerNorm.forward refuses an input whose last size is not dim" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad } {
+        let m = LayerNorm.new(4, 1.0e-5, false)?
+        assert (try m.forward(bt.zeros([2, 3])?)).err()
+            == .Some(.ShapeMismatch { op: "layer_norm", lhs: [2, 3], rhs: [4] })
+        assert (try m.forward(bt.zeros([])?)).err() == .Some(.RankMismatch { op: "layer_norm", want: 1, got: 0 })
+    }
+}
+
+test "LayerNorm.forward records when the input is recorded" {
+    provide { bt.Device.CpuHost, bt.Autograd.Record } {
+        let m = ln_filled(true)?
+        let x = bt.requires_grad(ln_counted([2, 4], 0.3)?)
+        let _ = m.forward(x)?
+        assert !bt.Autograd.take().entries.is_empty()
+        let plain = ln_filled(false)?
+        let y = bt.requires_grad(ln_counted([2, 4], 0.1)?)
+        let _ = plain.forward(y)?
+        assert !bt.Autograd.take().entries.is_empty()
+    }
+}
