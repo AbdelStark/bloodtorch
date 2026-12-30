@@ -2,6 +2,12 @@
 
 `bt.hub.load_into` fills a module from a checkpoint directory. The source is a `bt.HubIO` layer. Every file is untrusted: headers, the shard index, and tensor bytes are checked before a tensor is stored.
 
+## Where models are found
+
+`bt.host.resolve_model` accepts a directory that contains `config.json`, or `org/name` when a snapshot exists in the Hugging Face cache. The cache root is `$HF_HOME/hub`, or `$HOME/.cache/huggingface/hub` when `HF_HOME` is unset. If `refs/main` is present, that revision is used; otherwise a cache entry with exactly one snapshot is used.
+
+`bt.host.HubDir` reads files from the resolved directory. Symlinks are followed. The resolved path must stay inside the model directory, or inside the cache root for a cached model.
+
 `bt.models.llama.Llama.load` reads `config.json` and, when present, `generation_config.json`, builds the skeleton with `Llama.new`, and loads the checkpoint. A tied model omits `lm_head.weight` and keeps one copy of the embedding.
 
 ## Files

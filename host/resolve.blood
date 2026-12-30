@@ -1,0 +1,124 @@
+namespace bt.host
+
+/// Finds `model` as a directory that contains `config.json`, then as `org/name` in the Hugging Face cache.
+/// Honors `HF_HOME`. A missing model fails with `NotFound` and names the searched paths.
+pub fn resolve_model(model: str) -> ModelRoot needs { std.sys.Fs, std.sys.Env } fails { bt.hub.LoadError } {
+    let searched: Vec<str> = []
+    if has_config(model)? {
+        let dir = resolve_dir(model)?
+        return ModelRoot { dir: dir.clone(), contain: dir }
+    }
+    searched.push(std.path.join(model, "config.json"))
+    if repo_id(model) is .Some(id) {
+        if cache_snapshot(id, mut searched)? is .Some(found) { return found }
+    }
+    fail .NotFound { file: searched_paths(searched) }
+}
+
+priv fn has_config(dir: str) -> bool needs { std.sys.Fs } fails { bt.hub.LoadError } {
+    let config = std.path.join(dir, "config.json")
+    let present = std.sys.Fs.exists(config) catch {
+        e => fail .Io { file: dir.clone(), detail: io_detail(e.kind) }
+    }
+    if !present { return false }
+    let st = std.sys.Fs.stat(config) catch {
+        e => fail .Io { file: config.clone(), detail: io_detail(e.kind) }
+    }
+    st.kind == .File || st.kind == .Symlink
+}
+
+priv fn resolve_dir(dir: str) -> str needs { std.sys.Fs } fails { bt.hub.LoadError } {
+    std.path.resolve(dir) catch {
+        e => fail .Io { file: dir.clone(), detail: io_detail(e.kind) }
+    }
+}
+
+priv fn repo_id(model: str) -> Option<str> {
+    let parts = model.split("/")
+    if parts.len() != 2 { return .None }
+    let org = parts.get_cloned(0) ?? ""
+    let name = parts.get_cloned(1) ?? ""
+    if org.is_empty() || name.is_empty() { return .None }
+    if org == "." || org == ".." || name == "." || name == ".." { return .None }
+    if org.contains("\\") || name.contains("\\") { return .None }
+    .Some(model.clone())
+}
+
+priv fn cache_snapshot(id: str, mut searched: Vec<str>) -> Option<ModelRoot> needs { std.sys.Fs, std.sys.Env } fails { bt.hub.LoadError } {
+    let root = cache_root()?
+    let repo = std.path.join(root, repo_folder(id))
+    let snapshots = std.path.join(repo, "snapshots")
+    searched.push(snapshots.clone())
+    let revision = snapshot_revision(repo, snapshots)?
+    if revision is .None { return .None }
+    let snap = std.path.join(snapshots, revision ?? "")
+    if !has_config(snap)? { return .None }
+    let dir = resolve_dir(snap)?
+    let contain = resolve_dir(root)?
+    if !std.path.is_under_in(std.path.host_flavor(), dir, contain) {
+        fail .UnsafePath { path: snap }
+    }
+    .Some(ModelRoot { dir, contain })
+}
+
+priv fn cache_root() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("HF_HOME") is .Some(home) {
+        if !home.is_empty() { return .Some(std.path.join(home, "hub")) }
+    }
+    if std.sys.Env.var("HOME") is .Some(home) {
+        if !home.is_empty() { return .Some(std.path.join(home, ".cache/huggingface/hub")) }
+    }
+    .None
+}
+
+priv fn repo_folder(id: str) -> str {
+    let parts = id.split("/")
+    let org = parts.get_cloned(0) ?? ""
+    let name = parts.get_cloned(1) ?? ""
+    "models--${org}--${name}"
+}
+
+priv fn snapshot_revision(repo: str, snapshots: str) -> Option<str> needs { std.sys.Fs } fails { bt.hub.LoadError } {
+    let refs = std.path.join(repo, "refs/main")
+    let has_refs = std.sys.Fs.exists(refs) catch {
+        e => fail .Io { file: refs.clone(), detail: io_detail(e.kind) }
+    }
+    if has_refs {
+        let text = std.sys.Fs.read_text(refs) catch {
+            std.sys.IoError { .. } => fail .Io { file: refs.clone(), detail: "could not read the revision" }
+            std.Malformed { .. } => fail .Io { file: refs.clone(), detail: "revision is not UTF-8" }
+        }
+        let rev = text.trim()
+        if rev.is_empty() { return .None }
+        if !bare_name(rev) { fail .UnsafePath { path: rev.clone() } }
+        return .Some(rev.clone())
+    }
+    only_snapshot(snapshots)?
+}
+
+priv fn only_snapshot(snapshots: str) -> Option<str> needs { std.sys.Fs } fails { bt.hub.LoadError } {
+    let present = std.sys.Fs.exists(snapshots) catch {
+        e => fail .Io { file: snapshots.clone(), detail: io_detail(e.kind) }
+    }
+    if !present { return .None }
+    let entries = std.sys.Fs.list(snapshots) catch {
+        e => fail .Io { file: snapshots.clone(), detail: io_detail(e.kind) }
+    }
+    let found: Vec<str> = []
+    for entry in entries {
+        if entry.kind == .Dir || entry.kind == .Symlink { found.push(entry.name.clone()) }
+    }
+    if found.len() != 1 { return .None }
+    found.get_cloned(0)
+}
+
+priv fn searched_paths(paths: Vec<str>) -> str {
+    if paths.is_empty() { return "model" }
+    let out = paths.get_cloned(0) ?? "model"
+    for i in 1..paths.len() {
+        let next = paths.get_cloned(i) ?? ""
+        out.push(", ")
+        out.push(next)
+    }
+    out
+}
