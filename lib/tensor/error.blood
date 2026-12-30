@@ -1,0 +1,12 @@
+namespace bt
+
+/// Misuse of a tensor operation. `op` names the public function that was called.
+@derive(Show, Eq) pub enum TensorError {
+    ShapeMismatch { op: str, lhs: Vec<u64>, rhs: Vec<u64> }
+    RankMismatch { op: str, want: u64, got: u64 }
+    DimOutOfRange { op: str, dim: i64, rank: u64 }
+    NumelMismatch { op: str, want: u64, got: u64 }
+    DTypeMismatch { op: str, want: DType, got: DType }
+    RankTooLarge { got: u64 }
+    SizeOverflow { op: str }
+}

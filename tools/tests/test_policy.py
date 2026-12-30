@@ -158,21 +158,29 @@ class Tree(unittest.TestCase):
         other = subprocess.run([check], env=unset | {"BLOOD_TOOLCHAIN": "0.0.27"}, capture_output=True, stdin=subprocess.DEVNULL)
         self.assertNotEqual(other.returncode, 0)
 
-    def test_compiler_refuses_unsafe_code_in_the_core(self):
-        source = policy.ROOT / "tools/ci/negative/unsafe_core"
-        manifest = (source / "package.blood").read_text()
-        core = (policy.ROOT / "lib/package.blood").read_text()
-        self.assertEqual(manifest, core, "the fixture must use the manifest of the core")
+    def refusal(self, package: str) -> str:
+        """Output of `blood check` for a package in tools/ci/negative, which must be refused."""
         workspace = (policy.ROOT / "workspace.blood").read_text()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            shutil.copytree(source, root / "unsafe_core")
+            shutil.copytree(policy.ROOT / "tools/ci/negative" / package, root / package)
+            shutil.copytree(policy.ROOT / "lib", root / "lib")
             shutil.copy(policy.ROOT / "package.lock", root)
             # Keep the toolchain pin, so that the compiler under test is the one the project uses.
-            (root / "workspace.blood").write_text(re.sub(r"members: \[.*?\]", 'members: ["unsafe_core"]', workspace))
+            members = f'members: ["lib", "{package}"]'
+            (root / "workspace.blood").write_text(re.sub(r"members: \[.*?\]", members, workspace))
             run = subprocess.run(["blood", "check"], cwd=root, capture_output=True, text=True)
         self.assertNotEqual(run.returncode, 0)
-        self.assertIn("service_wiring", run.stdout + run.stderr)
+        return run.stdout + run.stderr
+
+    def test_compiler_refuses_unsafe_code_in_the_core(self):
+        manifest = (policy.ROOT / "tools/ci/negative/unsafe_core/package.blood").read_text()
+        core = (policy.ROOT / "lib/package.blood").read_text()
+        self.assertEqual(manifest.replace("unsafe_core", "bloodtorch"), core, "the fixture must use the core manifest")
+        self.assertIn("service_wiring", self.refusal("unsafe_core"))
+
+    def test_compiler_refuses_a_layout_built_elsewhere(self):
+        self.assertIn("privacy_violation", self.refusal("layout_construction"))
 
 
 if __name__ == "__main__":
