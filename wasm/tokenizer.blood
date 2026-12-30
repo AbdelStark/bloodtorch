@@ -1,0 +1,62 @@
+namespace bt.wasm
+
+priv enum EncodeOut {
+    Ids { ids: Vec<u32> }
+    Failed
+}
+
+/// Loads `tokenizer.json`. Returns a handle, or 0 on failure.
+@export("bt_tokenizer_open") pub fn bt_tokenizer_open(json: [u8]) -> u64 {
+    let text = std.text.from_utf8_slice(json) catch {
+        std.Malformed { .. } => { return 0 }
+    }
+    let tokenizer = bt.hub.Tokenizer.from_json(text) catch {
+        bt.hub.LoadError.NotFound { .. } | bt.hub.LoadError.Io { .. } | bt.hub.LoadError.ShortRead { .. }
+        | bt.hub.LoadError.HeaderTooLarge { .. } | bt.hub.LoadError.BadHeader { .. }
+        | bt.hub.LoadError.BadOffsets { .. } | bt.hub.LoadError.UnsupportedDType { .. }
+        | bt.hub.LoadError.DuplicateTensor { .. } | bt.hub.LoadError.MissingTensor { .. }
+        | bt.hub.LoadError.UnexpectedTensor { .. } | bt.hub.LoadError.BadIndex { .. }
+        | bt.hub.LoadError.UnsafePath { .. } | bt.hub.LoadError.ShapeMismatch { .. }
+        | bt.hub.LoadError.BadConfig { .. } | bt.hub.LoadError.UnsupportedConfig { .. }
+        | bt.hub.LoadError.BadTokenizer { .. } | bt.hub.LoadError.UnsupportedTokenizer { .. } => {
+            return 0
+        }
+    }
+    match std.hot.try_box_new(move tokenizer) {
+        .Ok(handle) => handle
+        .Err(_) => 0
+    }
+}
+
+/// Encodes `text` with the tokenizer of `handle`. Writes ids into `ids` and returns the count, or a negative status.
+@export("bt_tokenizer_encode") pub fn bt_tokenizer_encode(handle: u64, text: [u8], mut ids: [u32]) -> i32 {
+    let source = std.text.from_utf8_slice(text) catch {
+        std.Malformed { .. } => { return -1 }
+    }
+    let encoded = std.hot.try_with_box(handle) { tokenizer => encode_ids(tokenizer, source) }
+    if encoded is .None { return -2 }
+    match encoded ?? .Failed {
+        .Failed => -3
+        .Ids { ids: got } => write_ids(got, mut ids)
+    }
+}
+
+/// Releases the tokenizer of `handle`.
+@export("bt_tokenizer_close") pub fn bt_tokenizer_close(handle: u64) -> i32 {
+    if std.hot.try_box_drop<bt.hub.Tokenizer>(handle) { 0 } else { -2 }
+}
+
+priv fn encode_ids(tokenizer: bt.hub.Tokenizer, source: str) -> EncodeOut {
+    let ids = bt.hub.Tokenizer.encode(tokenizer, source) catch {
+        bt.hub.TokenizeError.PatternBudget { .. } | bt.hub.TokenizeError.UnknownId { .. } => {
+            return .Failed
+        }
+    }
+    .Ids { ids }
+}
+
+priv fn write_ids(got: Vec<u32>, mut ids: [u32]) -> i32 {
+    if ids.len() < got.len() { return -4 }
+    for i in 0..got.len() { ids[i] = got[i] }
+    got.len().to_i32()
+}

@@ -7,6 +7,9 @@
     "blood_free:function",
     "bt_fingerprint:function",
     "bt_run_case:function",
+    "bt_tokenizer_close:function",
+    "bt_tokenizer_encode:function",
+    "bt_tokenizer_open:function",
     "memory:memory"
   ]
 }

@@ -45,6 +45,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bt.hub.Tokenizer` for `tokenizer.json`, added tokens, `encode`, `decode`, `token_to_id`, and `StreamDecoder`.
 - Tokenizer suite goldens for SmolLM2 and Qwen2.5, and `bloodtorch-parity tokenizer`.
 - `bt.hub.ChatFormat` for SmolLM2 and Qwen2.5 ChatML, selected by template digest.
+- Exact tokenizer parity in the native `parity` gate and in the Node `wasm` gate.
 
 ### Numerics
 

@@ -30,6 +30,8 @@ The checkpoint names must equal the module's `named_parameters`, except names li
 
 `Tokenizer.decode` concatenates the bytes of each id and replaces invalid UTF-8 with U+FFFD. `skip_special` omits special added tokens. An id outside the vocabulary and the added-token list is `UnknownId`. `StreamDecoder` withholds an incomplete trailing sequence of at most three bytes, so a character split across tokens is emitted once it is complete.
 
+The tokenizer suite agrees exactly with the pinned `tokenizers` 0.23.3 ids for both checkpoints on Linux x86-64, macOS arm64, and WebAssembly in Node.
+
 ## Chat formats
 
 `bt.hub.ChatFormat.detect` hashes `chat_template` with SHA-256 and looks the digest up in a committed table. The supported formats are SmolLM2 and Qwen2.5. Both are ChatML and differ in the default system message. An unknown template is not detected. That case is `UnsupportedTokenizer` with component `chat_template`.

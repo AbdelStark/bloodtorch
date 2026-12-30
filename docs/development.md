@@ -31,7 +31,7 @@ export BLOOD_CC=/opt/homebrew/opt/llvm/bin/clang
 export BLOOD_WASM_LD=/opt/homebrew/bin/wasm-ld
 ```
 
-On Linux, the distribution Clang and `lld` packages provide both. `BLOOD_CC` selects the compiler and `BLOOD_WASM_LD` selects the linker. `node wasm/test/parity.mjs` builds the module, checks the import and export list, and runs the operation cases.
+On Linux, the distribution Clang and `lld` packages provide both. `BLOOD_CC` selects the compiler and `BLOOD_WASM_LD` selects the linker. `python3 tools/fetch_tokenizers.py` downloads the pinned `tokenizer.json` files. `node wasm/test/parity.mjs` builds the module, checks the import and export list, and runs the operation cases and the tokenizer suite.
 
 The scripts in `tools/` need [uv](https://docs.astral.sh/uv/), which installs their pinned Python packages, PyTorch among them. [tools/README.md](../tools/README.md) explains how to regenerate fixtures.
 
@@ -70,8 +70,8 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `spec` | Linux x86-64 | See [spec/README.md](../spec/README.md#checks) |
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, `uv run python generate.py ops --check`, `uv run python generate.py grads --check`, `uv run python generate.py tiny --check`, and `uv run python generate.py tokenizer --check` |
-| `wasm` | Linux x86-64 | `node wasm/test/parity.mjs` |
-| `parity` | Linux x86-64, macOS arm64 | `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, `llm --case tiny`, and `fingerprint` |
+| `wasm` | Linux x86-64 | `python3 tools/fetch_tokenizers.py && node wasm/test/parity.mjs` |
+| `parity` | Linux x86-64, macOS arm64 | `python3 tools/fetch_tokenizers.py`, then `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, `tokenizer`, `llm --case tiny`, and `fingerprint` |
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 

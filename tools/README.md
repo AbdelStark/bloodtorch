@@ -12,6 +12,7 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 | `uv run --directory tools python generate.py tiny --check` | Compare the committed tiny-model files with newly generated ones, and write nothing |
 | `uv run --directory tools python generate.py tokenizer` | Regenerate `fixtures/tokenizer/` from the pinned tokenizers and record it in the manifest |
 | `uv run --directory tools python generate.py tokenizer --check` | Compare the committed tokenizer suite with newly generated ids, and write nothing |
+| `python3 tools/fetch_tokenizers.py` | Download the pinned `tokenizer.json` files into `.cache/models` |
 | `uv run --directory tools python fixtures.py` | Validate every fixture against its schema and digest |
 | `uv run --directory tools python compare_traces.py <expected> <actual>` | Compare two directories of traces |
 | `uv run --directory tools python -m unittest discover tests` | Test the tools |
