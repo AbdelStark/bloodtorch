@@ -41,7 +41,9 @@ priv fn load_cases() -> Vec<bt.hub.LoadError> {
         .UnexpectedTensor { tensor: "bias" },
         .BadIndex { detail: "index needs weight_map" },
         .UnsafePath { path: "../x" },
-        .ShapeMismatch { tensor: "weight", want: [2, 3], got: [3, 2] }
+        .ShapeMismatch { tensor: "weight", want: [2, 3], got: [3, 2] },
+        .BadConfig { field: "hidden_act", detail: "missing" },
+        .UnsupportedConfig { field: "model_type", value: "mistral" }
     ]
 }
 
@@ -96,7 +98,9 @@ priv fn documented_codes() -> Vec<str> {
         "load.unexpected_tensor",
         "load.bad_index",
         "load.unsafe_path",
-        "load.shape_mismatch"
+        "load.shape_mismatch",
+        "load.bad_config",
+        "load.unsupported_config"
     ]
 }
 
@@ -117,7 +121,7 @@ test "each error type added later extends the test" {
     assert tensor_codes().len() == 7
     assert autograd_codes().len() == 3
     assert param_codes().len() == 2
-    assert load_codes().len() == 13
+    assert load_codes().len() == 15
     assert all_codes().len() == documented_codes().len()
 }
 
@@ -214,6 +218,16 @@ test "ERR-2: messages contain operation, shape, or name data, and never file con
     assert shape.message().contains("[2, 3]")
     assert shape.message().contains("[3, 2]")
     assert !shape.message().contains(contents)
+
+    let bad_config = bt.hub.LoadError.BadConfig { field: "hidden_act", detail: "missing" }
+    assert bad_config.message().contains("hidden_act")
+    assert bad_config.message().contains("missing")
+    assert !bad_config.message().contains(contents)
+
+    let unsupported = bt.hub.LoadError.UnsupportedConfig { field: "model_type", value: "mistral" }
+    assert unsupported.message().contains("model_type")
+    assert unsupported.message().contains("mistral")
+    assert !unsupported.message().contains(contents)
 }
 
 test "every current error message includes a remedy" {

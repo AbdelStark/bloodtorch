@@ -1,0 +1,444 @@
+// Llama and Qwen2 configuration. See RFC-0009.
+namespace bt.hub
+
+priv const CONFIG_LIMIT: u64 = 1000000
+priv const CONFIG_NESTING: u64 = 64
+
+/// Architecture named by `model_type`.
+@derive(Copy, Eq, Show) pub enum Arch { Llama, Qwen2 }
+
+/// Parsed Llama or Qwen2 configuration. Shapes and biases are resolved.
+pub struct ModelConfig {
+    pub arch: Arch
+    pub vocab_size: u64
+    pub hidden_size: u64
+    pub intermediate_size: u64
+    pub num_layers: u64
+    pub num_heads: u64
+    pub num_kv_heads: u64
+    pub head_dim: u64
+    pub max_positions: u64
+    pub rms_norm_eps: f64
+    pub rope_theta: f64
+    pub tie_word_embeddings: bool
+    pub qkv_bias: bool
+    pub o_bias: bool
+    pub mlp_bias: bool
+    pub eos_token_ids: Vec<u32>
+}
+
+priv struct RawConfig {
+    model_type: Option<str>
+    vocab_size: Option<u64>
+    hidden_size: Option<u64>
+    intermediate_size: Option<u64>
+    num_layers: Option<u64>
+    num_heads: Option<u64>
+    num_kv_heads: Option<u64>
+    head_dim: Option<u64>
+    max_positions: Option<u64>
+    rms_norm_eps: Option<f64>
+    hidden_act: Option<str>
+    rope_theta: Option<f64>
+    rope_theta_nested: Option<f64>
+    seen_rope_scaling: bool
+    seen_rope_parameters: bool
+    seen_rope_type: bool
+    use_sliding_window: Option<bool>
+    attention_bias: Option<bool>
+    mlp_bias: Option<bool>
+    tie_word_embeddings: Option<bool>
+    rope_interleaved: Option<bool>
+    eos_token_ids: Option<Vec<u32>>
+}
+
+/// `generation` is the text of generation_config.json, when the file exists.
+pub fn parse_config(config: str, generation: Option<str>) -> ModelConfig fails { LoadError } {
+    let raw = read_config(config)?
+    let arch = parse_arch(need_str(raw.model_type, "model_type")?)?
+    check_hidden_act(raw.hidden_act)?
+    check_sliding(raw.use_sliding_window)?
+    check_interleaved(raw.rope_interleaved)?
+    let vocab_size = need_positive(raw.vocab_size, "vocab_size")?
+    let hidden_size = need_positive(raw.hidden_size, "hidden_size")?
+    let intermediate_size = need_positive(raw.intermediate_size, "intermediate_size")?
+    let num_layers = need_positive(raw.num_layers, "num_hidden_layers")?
+    let num_heads = need_positive(raw.num_heads, "num_attention_heads")?
+    let max_positions = need_positive(raw.max_positions, "max_position_embeddings")?
+    let rms_norm_eps = need_eps(raw.rms_norm_eps)?
+    let num_kv_heads = kv_heads(raw.num_kv_heads, num_heads)?
+    let head_dim = resolve_head_dim(raw.head_dim, hidden_size, num_heads)?
+    let rope_theta = resolve_theta(raw.rope_theta, raw.rope_theta_nested)?
+    let bias = attention_bias(arch, raw.attention_bias)
+    let mlp_bias = resolve_mlp_bias(arch, raw.mlp_bias)?
+    let eos_token_ids = resolve_eos(raw.eos_token_ids, generation)?
+    ModelConfig {
+        arch,
+        vocab_size,
+        hidden_size,
+        intermediate_size,
+        num_layers,
+        num_heads,
+        num_kv_heads,
+        head_dim,
+        max_positions,
+        rms_norm_eps,
+        rope_theta,
+        tie_word_embeddings: raw.tie_word_embeddings ?? false,
+        qkv_bias: bias.0,
+        o_bias: bias.1,
+        mlp_bias,
+        eos_token_ids
+    }
+}
+
+priv fn read_config(config: str) -> RawConfig fails { LoadError } {
+    let bytes = std.bytes.of_str(config)
+    check_config_bytes("config.json", bytes.view_of())?
+    let root = object_root("config.json", bytes.view_of())?
+    let raw = empty_raw()
+    let fields = root
+    while (config_field(mut fields)?) is .Some(field) {
+        take_config_field(mut raw, field)?
+    }
+    check_config_trailing(bytes.view_of(), fields.offset())?
+    raw
+}
+
+priv fn empty_raw() -> RawConfig {
+    RawConfig {
+        model_type: .None,
+        vocab_size: .None,
+        hidden_size: .None,
+        intermediate_size: .None,
+        num_layers: .None,
+        num_heads: .None,
+        num_kv_heads: .None,
+        head_dim: .None,
+        max_positions: .None,
+        rms_norm_eps: .None,
+        hidden_act: .None,
+        rope_theta: .None,
+        rope_theta_nested: .None,
+        seen_rope_scaling: false,
+        seen_rope_parameters: false,
+        seen_rope_type: false,
+        use_sliding_window: .None,
+        attention_bias: .None,
+        mlp_bias: .None,
+        tie_word_embeddings: .None,
+        rope_interleaved: .None,
+        eos_token_ids: .None
+    }
+}
+
+priv fn take_config_field(mut raw: RawConfig, field: std.json.Field) -> () fails { LoadError } {
+    if field.key_eq("model_type") {
+        set_str(mut raw.model_type, "model_type", field.value)?
+    } else if field.key_eq("vocab_size") {
+        set_u64(mut raw.vocab_size, "vocab_size", field.value)?
+    } else if field.key_eq("hidden_size") {
+        set_u64(mut raw.hidden_size, "hidden_size", field.value)?
+    } else if field.key_eq("intermediate_size") {
+        set_u64(mut raw.intermediate_size, "intermediate_size", field.value)?
+    } else if field.key_eq("num_hidden_layers") {
+        set_u64(mut raw.num_layers, "num_hidden_layers", field.value)?
+    } else if field.key_eq("num_attention_heads") {
+        set_u64(mut raw.num_heads, "num_attention_heads", field.value)?
+    } else if field.key_eq("num_key_value_heads") {
+        set_u64(mut raw.num_kv_heads, "num_key_value_heads", field.value)?
+    } else if field.key_eq("head_dim") {
+        set_u64(mut raw.head_dim, "head_dim", field.value)?
+    } else if field.key_eq("max_position_embeddings") {
+        set_u64(mut raw.max_positions, "max_position_embeddings", field.value)?
+    } else if field.key_eq("rms_norm_eps") {
+        set_f64(mut raw.rms_norm_eps, "rms_norm_eps", field.value)?
+    } else if field.key_eq("hidden_act") {
+        set_str(mut raw.hidden_act, "hidden_act", field.value)?
+    } else if field.key_eq("rope_theta") {
+        set_f64(mut raw.rope_theta, "rope_theta", field.value)?
+    } else if field.key_eq("rope_parameters") {
+        if raw.seen_rope_parameters { fail .BadConfig { field: "rope_parameters", detail: "duplicate field" } }
+        raw.seen_rope_parameters = true
+        read_rope_parameters(mut raw, field.value)?
+    } else if field.key_eq("rope_scaling") {
+        if raw.seen_rope_scaling { fail .BadConfig { field: "rope_scaling", detail: "duplicate field" } }
+        raw.seen_rope_scaling = true
+        check_rope_form(field.value, "rope_scaling")?
+    } else if field.key_eq("use_sliding_window") {
+        set_bool(mut raw.use_sliding_window, "use_sliding_window", field.value)?
+    } else if field.key_eq("attention_bias") {
+        set_bool(mut raw.attention_bias, "attention_bias", field.value)?
+    } else if field.key_eq("mlp_bias") {
+        set_bool(mut raw.mlp_bias, "mlp_bias", field.value)?
+    } else if field.key_eq("tie_word_embeddings") {
+        set_bool(mut raw.tie_word_embeddings, "tie_word_embeddings", field.value)?
+    } else if field.key_eq("rope_interleaved") {
+        set_bool(mut raw.rope_interleaved, "rope_interleaved", field.value)?
+    } else if field.key_eq("eos_token_id") {
+        set_eos(mut raw.eos_token_ids, field.value)?
+    }
+}
+
+priv fn read_rope_parameters(mut raw: RawConfig, value: std.json.Cursor) -> () fails { LoadError } {
+    if config_kind(value)? == .Null { return }
+    if config_kind(value)? != .Object {
+        fail .BadConfig { field: "rope_parameters", detail: "must be an object or null" }
+    }
+    let fields = value
+    while (config_field(mut fields)?) is .Some(field) {
+        if field.key_eq("rope_theta") {
+            set_f64(mut raw.rope_theta_nested, "rope_parameters.rope_theta", field.value)?
+        } else if field.key_eq("rope_type") {
+            if raw.seen_rope_type { fail .BadConfig { field: "rope_parameters.rope_type", detail: "duplicate field" } }
+            raw.seen_rope_type = true
+            check_rope_form(field.value, "rope_parameters.rope_type")?
+        }
+    }
+}
+
+priv fn parse_arch(model_type: str) -> Arch fails { LoadError } {
+    if model_type == "llama" { return .Llama }
+    if model_type == "qwen2" { return .Qwen2 }
+    fail .UnsupportedConfig { field: "model_type", value: model_type.clone() }
+}
+
+priv fn check_hidden_act(act: Option<str>) -> () fails { LoadError } {
+    let .Some(value) = act else { fail .BadConfig { field: "hidden_act", detail: "missing" } }
+    if value != "silu" { fail .UnsupportedConfig { field: "hidden_act", value: value.clone() } }
+}
+
+priv fn check_rope_form(cursor: std.json.Cursor, field: str) -> () fails { LoadError } {
+    let kind = config_kind(cursor)?
+    if kind == .Null { return }
+    if kind == .Str {
+        let text = config_str(cursor)?
+        if text == "default" { return }
+        fail .UnsupportedConfig { field: field.clone(), value: text }
+    }
+    fail .UnsupportedConfig { field: field.clone(), value: raw_text(cursor)? }
+}
+
+priv fn check_sliding(flag: Option<bool>) -> () fails { LoadError } {
+    if flag is .Some(true) {
+        fail .UnsupportedConfig { field: "use_sliding_window", value: "true" }
+    }
+}
+
+priv fn check_interleaved(flag: Option<bool>) -> () fails { LoadError } {
+    if flag is .Some(true) {
+        fail .UnsupportedConfig { field: "rope_interleaved", value: "true" }
+    }
+}
+
+priv fn kv_heads(given: Option<u64>, num_heads: u64) -> u64 fails { LoadError } {
+    let heads = given ?? num_heads
+    if heads == 0 { fail .BadConfig { field: "num_key_value_heads", detail: "must be positive" } }
+    if num_heads % heads != 0 {
+        fail .BadConfig { field: "num_key_value_heads", detail: "must divide num_attention_heads" }
+    }
+    heads
+}
+
+priv fn resolve_head_dim(given: Option<u64>, hidden_size: u64, num_heads: u64) -> u64 fails { LoadError } {
+    let dim = if given is .Some(value) { value } else {
+        if hidden_size % num_heads != 0 {
+            fail .BadConfig { field: "head_dim", detail: "hidden_size must divide by num_attention_heads" }
+        }
+        hidden_size / num_heads
+    }
+    if dim == 0 { fail .BadConfig { field: "head_dim", detail: "must be positive" } }
+    if dim % 2 != 0 { fail .BadConfig { field: "head_dim", detail: "must be even" } }
+    dim
+}
+
+priv fn resolve_theta(top: Option<f64>, nested: Option<f64>) -> f64 fails { LoadError } {
+    if top is .Some(a) && nested is .Some(b) && a != b {
+        fail .BadConfig { field: "rope_theta", detail: "top-level value disagrees with rope_parameters.rope_theta" }
+    }
+    let theta = top ?? nested ?? 10000.0
+    if !(theta > 0.0) { fail .BadConfig { field: "rope_theta", detail: "must be positive" } }
+    theta
+}
+
+priv fn attention_bias(arch: Arch, flag: Option<bool>) -> (bool, bool) {
+    match arch {
+        .Llama => {
+            let on = flag ?? false
+            (on, on)
+        }
+        .Qwen2 => (true, false)
+    }
+}
+
+priv fn resolve_mlp_bias(arch: Arch, flag: Option<bool>) -> bool fails { LoadError } {
+    match arch {
+        .Llama => flag ?? false
+        .Qwen2 => {
+            if flag is .Some(true) {
+                fail .UnsupportedConfig { field: "mlp_bias", value: "true" }
+            }
+            false
+        }
+    }
+}
+
+priv fn resolve_eos(from_config: Option<Vec<u32>>, generation: Option<str>) -> Vec<u32> fails { LoadError } {
+    if generation is .Some(text) {
+        if read_generation_eos(text)? is .Some(ids) { return ids }
+    }
+    let .Some(ids) = from_config else {
+        fail .BadConfig { field: "eos_token_id", detail: "missing" }
+    }
+    ids.clone()
+}
+
+priv fn read_generation_eos(generation: str) -> Option<Vec<u32>> fails { LoadError } {
+    let bytes = std.bytes.of_str(generation)
+    check_config_bytes("generation_config.json", bytes.view_of())?
+    let root = object_root("generation_config.json", bytes.view_of())?
+    let found: Option<Vec<u32>> = .None
+    let fields = root
+    while (config_field(mut fields)?) is .Some(field) {
+        if field.key_eq("eos_token_id") { set_eos(mut found, field.value)? }
+    }
+    check_config_trailing(bytes.view_of(), fields.offset())?
+    found
+}
+
+priv fn check_config_bytes(file: str, bytes: [u8]) -> () fails { LoadError } {
+    if bytes.len() > CONFIG_LIMIT {
+        fail .BadConfig { field: file.clone(), detail: "configuration file exceeds 1 MB" }
+    }
+    check_config_nesting(file, bytes)?
+}
+
+priv fn check_config_trailing(json: [u8], at: u64) -> () fails { LoadError } {
+    for i in at..json.len() {
+        let b = json[i]
+        if b != ' ' && b != '\t' && b != '\n' && b != '\r' {
+            fail .BadConfig { field: "json", detail: "trailing bytes after the configuration object" }
+        }
+    }
+}
+
+priv fn object_root(file: str, bytes: [u8]) -> std.json.Cursor fails { LoadError } {
+    let cursor = std.json.Cursor.new(bytes)
+    if config_kind(cursor)? != .Object {
+        fail .BadConfig { field: file.clone(), detail: "root is not an object" }
+    }
+    cursor
+}
+
+priv fn check_config_nesting(file: str, json: [u8]) -> () fails { LoadError } {
+    let depth: u64 = 0
+    let in_str = false
+    let escape = false
+    for i in 0..json.len() {
+        let b = json[i]
+        if in_str {
+            if escape { escape = false }
+            else if b == '\\' { escape = true }
+            else if b == '"' { in_str = false }
+        } else if b == '"' { in_str = true }
+        else if b == '{' || b == '[' {
+            depth += 1
+            if depth > CONFIG_NESTING {
+                fail .BadConfig { field: file.clone(), detail: "nesting exceeds 64" }
+            }
+        } else if (b == '}' || b == ']') && depth > 0 { depth -= 1 }
+    }
+}
+
+priv fn config_kind(cursor: std.json.Cursor) -> std.json.Kind fails { LoadError } {
+    cursor.kind() catch { e => fail .BadConfig { field: "json", detail: "configuration is not valid JSON" } }
+}
+
+priv fn config_field(mut cursor: std.json.Cursor) -> Option<std.json.Field> fails { LoadError } {
+    cursor.next_field() catch { e => fail .BadConfig { field: "json", detail: "configuration is not valid JSON" } }
+}
+
+priv fn config_elem(mut cursor: std.json.Cursor) -> Option<std.json.Cursor> fails { LoadError } {
+    cursor.next_elem() catch { e => fail .BadConfig { field: "json", detail: "configuration is not valid JSON" } }
+}
+
+priv fn config_str(cursor: std.json.Cursor) -> str fails { LoadError } {
+    cursor.as_str() catch { e => fail .BadConfig { field: "json", detail: "expected a string" } }
+}
+
+priv fn config_u64(field: str, cursor: std.json.Cursor) -> u64 fails { LoadError } {
+    cursor.as_u64() catch { e => fail .BadConfig { field: field.clone(), detail: "expected a non-negative integer" } }
+}
+
+priv fn config_f64(field: str, cursor: std.json.Cursor) -> f64 fails { LoadError } {
+    cursor.as_f64() catch { e => fail .BadConfig { field: field.clone(), detail: "expected a number" } }
+}
+
+priv fn config_bool(field: str, cursor: std.json.Cursor) -> bool fails { LoadError } {
+    cursor.as_bool() catch { e => fail .BadConfig { field: field.clone(), detail: "expected a boolean" } }
+}
+
+priv fn set_str(mut slot: Option<str>, field: str, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadConfig { field: field.clone(), detail: "duplicate field" } }
+    if config_kind(value)? != .Str { fail .BadConfig { field: field.clone(), detail: "expected a string" } }
+    slot = .Some(config_str(value)?)
+}
+
+priv fn set_u64(mut slot: Option<u64>, field: str, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadConfig { field: field.clone(), detail: "duplicate field" } }
+    slot = .Some(config_u64(field, value)?)
+}
+
+priv fn set_f64(mut slot: Option<f64>, field: str, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadConfig { field: field.clone(), detail: "duplicate field" } }
+    slot = .Some(config_f64(field, value)?)
+}
+
+priv fn set_bool(mut slot: Option<bool>, field: str, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadConfig { field: field.clone(), detail: "duplicate field" } }
+    slot = .Some(config_bool(field, value)?)
+}
+
+priv fn set_eos(mut slot: Option<Vec<u32>>, value: std.json.Cursor) -> () fails { LoadError } {
+    if slot is .Some(_) { fail .BadConfig { field: "eos_token_id", detail: "duplicate field" } }
+    slot = .Some(read_eos(value)?)
+}
+
+priv fn read_eos(value: std.json.Cursor) -> Vec<u32> fails { LoadError } {
+    let kind = config_kind(value)?
+    if kind == .Number { return [eos_id(value)?] }
+    if kind != .Array { fail .BadConfig { field: "eos_token_id", detail: "expected an integer or a list" } }
+    let ids: Vec<u32> = []
+    let elems = value
+    while (config_elem(mut elems)?) is .Some(elem) { ids.push(eos_id(elem)?) }
+    if ids.len() == 0 { fail .BadConfig { field: "eos_token_id", detail: "list is empty" } }
+    ids
+}
+
+priv fn eos_id(value: std.json.Cursor) -> u32 fails { LoadError } {
+    let n = config_u64("eos_token_id", value)?
+    if n > std.u32.MAX.to_u64() { fail .BadConfig { field: "eos_token_id", detail: "id does not fit in u32" } }
+    n.to_u32()
+}
+
+priv fn need_str(slot: Option<str>, field: str) -> str fails { LoadError } {
+    let .Some(value) = slot else { fail .BadConfig { field: field.clone(), detail: "missing" } }
+    value.clone()
+}
+
+priv fn need_positive(slot: Option<u64>, field: str) -> u64 fails { LoadError } {
+    let .Some(value) = slot else { fail .BadConfig { field: field.clone(), detail: "missing" } }
+    if value == 0 { fail .BadConfig { field: field.clone(), detail: "must be positive" } }
+    value
+}
+
+priv fn need_eps(slot: Option<f64>) -> f64 fails { LoadError } {
+    let .Some(value) = slot else { fail .BadConfig { field: "rms_norm_eps", detail: "missing" } }
+    if !(value > 0.0) { fail .BadConfig { field: "rms_norm_eps", detail: "must be positive" } }
+    value
+}
+
+priv fn raw_text(cursor: std.json.Cursor) -> str fails { LoadError } {
+    let bytes = cursor.raw() catch { e => fail .BadConfig { field: "json", detail: "configuration is not valid JSON" } }
+    std.text.from_utf8_slice(bytes) catch { e => fail .BadConfig { field: "json", detail: "configuration is not valid JSON" } }
+}
