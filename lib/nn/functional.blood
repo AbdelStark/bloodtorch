@@ -121,6 +121,98 @@ pub fn silu<A: bt.AsView>(x: A) -> bt.Tensor needs { bt.Device, bt.Autograd } fa
     bt.tape_output("silu", move out, shape, bt.dtype(input), node)?
 }
 
+/// Attention of `q` over `k` and `v`. PyTorch: `F.scaled_dot_product_attention(q, k, v, is_causal=is_causal)`.
+///
+/// `q` has shape `[.., t, d]`, and `k` and `v` have shape `[.., s, d]`. The result has the shape of `q`.
+/// Ranks are 2 to 4, the leading dimensions match, and `k` and `v` have the same shape. `is_causal`
+/// requires `t == s` and lets position `i` see only keys `0..i`. Otherwise every query sees every key.
+/// Under `Autograd.NoGrad` the fused kernel runs. Under `Autograd.Record` the result is the composition
+/// of `matmul`, scale, mask, and `softmax`, and those operations are recorded.
+///
+/// `bt.nn.functional.scaled_dot_product_attention(bt.ones([1, 4])?, bt.ones([1, 4])?, bt.tensor([0.0, 1.0, 2.0, 3.0], [1, 4])?, false)?`
+/// holds 0, 1, 2, and 3.
+pub fn scaled_dot_product_attention<Q: bt.AsView, K: bt.AsView, V: bt.AsView>(
+    q: Q,
+    k: K,
+    v: V,
+    is_causal: bool,
+) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let query = q.as_view()
+    let key = k.as_view()
+    let value = v.as_view()
+    let (qs, ks, vs) = (bt.shape(query), bt.shape(key), bt.shape(value))
+    attention_shapes(qs, ks, vs, is_causal)?
+    if bt.Autograd.enabled() { return composed_attention(query, key, value, is_causal)? }
+    fused_attention(query, key, value, is_causal)?
+}
+
+priv fn attention_shapes(qs: Vec<u64>, ks: Vec<u64>, vs: Vec<u64>, is_causal: bool) -> () fails { bt.TensorError } {
+    let op = "scaled_dot_product_attention"
+    let rank = qs.len()
+    if rank < 2 { fail .RankMismatch { op, want: 2, got: rank } }
+    if rank > 4 { fail .RankMismatch { op, want: 4, got: rank } }
+    if ks.len() != rank { fail .RankMismatch { op, want: rank, got: ks.len() } }
+    if vs.len() != rank { fail .RankMismatch { op, want: rank, got: vs.len() } }
+    if ks != vs { fail .ShapeMismatch { op, lhs: ks.clone(), rhs: vs.clone() } }
+    if qs[rank - 1] != ks[rank - 1] { fail .ShapeMismatch { op, lhs: qs.clone(), rhs: ks.clone() } }
+    for i in 0..rank - 2 {
+        if qs[i] != ks[i] { fail .ShapeMismatch { op, lhs: qs.clone(), rhs: ks.clone() } }
+    }
+    if is_causal && qs[rank - 2] != ks[rank - 2] { fail .ShapeMismatch { op, lhs: qs.clone(), rhs: ks.clone() } }
+    if qs[rank - 1] == 0 { fail .ShapeMismatch { op, lhs: qs.clone(), rhs: ks.clone() } }
+    if ks[rank - 2] == 0 && qs[rank - 2] > 0 { fail .ShapeMismatch { op, lhs: qs.clone(), rhs: ks.clone() } }
+}
+
+priv fn composed_attention(q: bt.TensorView, k: bt.TensorView, v: bt.TensorView, is_causal: bool) -> bt.Tensor
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError }
+{
+    let qs = bt.shape(q)
+    let d = qs[qs.len() - 1]
+    let scores = bt.matmul(q, k.transpose(-1, -2)?)?
+    let scale = bt.full([], 1.0 / std.f32.sqrt(d.to_f32()))?
+    let scaled = bt.mul(scores, scale)?
+    let masked = if is_causal { bt.add(scaled, causal_mask(qs[qs.len() - 2])?)? } else { scaled }
+    let weights = softmax(masked, -1)?
+    bt.matmul(weights, v)?
+}
+
+priv fn causal_mask(length: u64) -> bt.Tensor fails { bt.TensorError } {
+    let data: Vec<f32> = []
+    for i in 0..length {
+        for j in 0..length { data.push(if j > i { std.f32.NEG_INFINITY } else { 0.0 }) }
+    }
+    bt.tensor(move data, [length, length])?
+}
+
+priv fn fused_attention(q: bt.TensorView, k: bt.TensorView, v: bt.TensorView, is_causal: bool) -> bt.Tensor
+    fails { bt.TensorError }
+{
+    let qs = bt.shape(q)
+    let ks = bt.shape(k)
+    let rank = qs.len()
+    let (queries, rows, d) = (qs[rank - 2], ks[rank - 2], qs[rank - 1])
+    let dtype = bt.promote_types(bt.promote_types(bt.dtype(q), bt.dtype(k)), bt.dtype(v))
+    let out = bt.kernel_buffer("scaled_dot_product_attention", qs)?
+    if !out.is_empty() {
+        let query = bt.to_vec(q)
+        let key = bt.to_vec(k)
+        let value = bt.to_vec(v)
+        let weights: Vec<f32> = Vec.filled(rows, 0.0)
+        for i in 0..query.len() / d {
+            let from = i / queries * rows * d
+            let to = from + rows * d
+            let visible = if is_causal { i % queries + 1 } else { rows }
+            let at = i * d
+            bt.ops.attend(query[at..at + d], key[from..to], value[from..to], visible, d, mut weights, mut out[at..at + d])
+        }
+    }
+    bt.tape_output("scaled_dot_product_attention", move out, qs, dtype, .None)?
+}
+
 /// `x` times the probability that a standard normal variable is below `x`, for each element. PyTorch:
 /// `F.gelu(x, approximate=...)`.
 ///

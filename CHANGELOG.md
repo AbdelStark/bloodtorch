@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Native `parity` CI gate on Linux x86-64 and macOS arm64.
 - Kernel fingerprint compared across arm64, x86-64, and WebAssembly.
 - `bt.backward` for arithmetic, reductions, and shape operations.
+- `bt.nn.functional.scaled_dot_product_attention` with a fused inference path and a composed recording path.
 
 ### Numerics
 

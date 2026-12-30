@@ -40,6 +40,7 @@ Also public and versioned: the [command line](../rfcs/RFC-0012-generation-sampli
 | `x.reshape(...)` may alias | Always owned | One return type |
 | `F.softmax(scalar, 0)`, `scalar.sum(0)` | `DimOutOfRange` | A scalar has no dimensions |
 | `F.linear` refuses mixed dtypes | Promotes them | Half-precision weights take `f32` activations |
+| `F.scaled_dot_product_attention` broadcasts batch dimensions | Leading dimensions must match | The fused kernel walks one batch index |
 | Default arguments | Written out | Functions have no default parameters |
 
 ## Example
