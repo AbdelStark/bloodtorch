@@ -142,6 +142,8 @@ def write_workspace(root: Path) -> Path:
         "    ]\n"
         "}\n"
     )
+    # The other members are gone, and so are their dependencies.
+    subprocess.run(["blood", "pkg", "lock", "--offline"], cwd=root, check=True, stdout=subprocess.DEVNULL)
     return snippet
 
 

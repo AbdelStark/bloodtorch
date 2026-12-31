@@ -8,6 +8,24 @@
 
 `bt.host.HubDir` reads files from the resolved directory. Symlinks are followed. The resolved path must stay inside the model directory, or inside the cache root for a cached model.
 
+## Download
+
+`bloodtorch run org/name --download` fetches the files that are missing. In the library, `bt.host.find_remote` finds the commit and the folder of a model, and the layer `bt.host.HubHttp` fetches each file before `HubDir` reads it. Both need `bt.host.Dial`, which `bt.host.HttpsDial` provides. Nothing else opens a connection.
+
+Files go to the Hugging Face cache, under the commit that the revision names. The commit of a revision is asked for once and then read from the cache, so `main` does not move later. To use a newer commit, pass its id as the revision.
+
+A file is written to a name that ends in `.part`, and gets its final name when it is complete. An interrupted download is continued at most twice, then the run fails with `Io`. The partial file stays, and the next run continues it. No other failure is tried again.
+
+Limits:
+
+- The TLS implementation is not audited. For the checkpoints in `fixtures/models.json`, the length and SHA-256 of each file are recorded, and a file that differs is deleted (`DigestMismatch`). Any other file gives a warning.
+- Only TLS 1.3, port 443, and redirects to HTTPS servers are accepted. Proxies are not supported.
+- Access tokens are not read, so private and gated repositories do not work.
+
+To avoid these limits, fetch the files with another tool and pass their directory.
+
+## Loading a model
+
 `bt.models.llama.Llama.load` reads `config.json` and, when present, `generation_config.json`, builds a skeleton of one-element `bf16` placeholders, and loads the checkpoint. Parameter shapes come from the configuration, so load does not hold a full weight and its replacement at the same time. A tied model omits `lm_head.weight` and keeps one copy of the embedding. `Llama.new` still builds a model of `f32` zeros.
 
 ## Files

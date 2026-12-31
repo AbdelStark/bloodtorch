@@ -1,0 +1,239 @@
+namespace bt.host
+
+priv const HUB: str = "huggingface.co"
+priv const ATTEMPTS: u64 = 3
+
+/// A model on the Hugging Face hub, at one commit.
+@derive(Show, Eq) pub struct Remote {
+    /// `org/name`.
+    pub repo: str
+    /// The full commit id.
+    pub commit: str
+    /// The folder of this commit in the local cache. Files are stored there.
+    pub root: ModelRoot
+}
+
+/// Finds the commit of `model` in the cache, or on the hub if the cache does not know it. Without a
+/// `revision`, this is the cached commit that a run without a download would use, else `main`. Returns
+/// nothing if `model` is a local directory or is not of the form `org/name`.
+pub fn find_remote(model: str, revision: Option<str>) -> Option<Remote>
+    needs { std.sys.Fs, std.sys.Env, Dial }
+    fails { bt.hub.LoadError }
+{
+    if has_config(model)? { return .None }
+    let .Some(repo) = repo_id(model) else { return .None }
+    let .Some(cache) = cache_root() else {
+        fail .Io { file: model.clone(), detail: "HOME and HF_HOME are not set, so there is no place for the files" }
+    }
+    let folder = std.path.join(cache, repo_folder(repo))
+    let snapshots = std.path.join(folder, "snapshots")
+    let known = match revision {
+        .Some(name) => known_commit(folder, name)?
+        .None => snapshot_revision(folder, snapshots)?
+    }
+    let commit = match known {
+        .Some(found) => found.clone()
+        .None => ask_commit(repo, folder, revision ?? "main")?
+    }
+    let snap = std.path.join(snapshots, commit)
+    std.sys.Fs.make_dir_all(snap) catch { e => fail io_error(snap, e) }
+    let (dir, contain) = (resolve_dir(snap)?, resolve_dir(cache)?)
+    if !std.path.is_under_in(std.path.host_flavor(), dir, contain) { fail .UnsafePath { path: snap } }
+    .Some(Remote { repo, commit, root: ModelRoot { dir, contain } })
+}
+
+/// Fetches the files that are missing in `remote.root`, then reads them through the inner layer, which
+/// must be `HubDir(remote.root)`. A file has its final name only once it is complete and its digest, if
+/// one is recorded, is right.
+pub layer HubHttp(remote: Remote): bt.HubIO needs { bt.HubIO, std.sys.Fs, std.Log, Dial } {
+    fn size(file: str) -> u64 fails { bt.hub.LoadError } {
+        ensure(remote, file)?
+        bt.HubIO.size(file)?
+    }
+    fn read_at(file: str, at: u64, mut into: [u8]) -> () fails { bt.hub.LoadError } {
+        ensure(remote, file)?
+        bt.HubIO.read_at(file, at, mut into)?
+    }
+}
+
+priv fn is_commit(text: str) -> bool {
+    if text.len() != 40 { return false }
+    for i in 0..40 {
+        let b = text.byte(i)
+        if !((b >= 48 && b <= 57) || (b >= 97 && b <= 102)) { return false }
+    }
+    true
+}
+
+priv fn known_commit(folder: str, revision: str) -> Option<str> needs { std.sys.Fs } fails { bt.hub.LoadError } {
+    if !bare_name(revision) { fail .UnsafePath { path: revision.clone() } }
+    if is_commit(revision) { return .Some(revision.clone()) }
+    let path = std.path.join(std.path.join(folder, "refs"), revision)
+    let text: Option<str> = try { std.sys.Fs.read_text(path)? }
+    let commit = (text ?? "").trim()
+    if is_commit(commit) { .Some(commit.clone()) } else { .None }
+}
+
+priv fn ask_commit(repo: str, folder: str, revision: str) -> str
+    needs { std.sys.Fs, Dial }
+    fails { bt.hub.LoadError }
+{
+    let reply = get(file_url(repo, revision, "config.json"), 0) catch { e => fail refusal("config.json", e) }
+    check_status("config.json", reply.head.status)?
+    let commit = reply.commit ?? ""
+    if !is_commit(commit) { fail .Io { file: "config.json", detail: "the server names no commit" } }
+    let refs = std.path.join(folder, "refs")
+    std.sys.Fs.make_dir_all(refs) catch { e => fail io_error(refs, e) }
+    let path = std.path.join(refs, revision)
+    std.sys.Fs.write(path, std.bytes.of_str(commit)) catch { e => fail io_error(path, e) }
+    commit
+}
+
+priv fn file_url(repo: str, revision: str, file: str) -> Url {
+    let parts = repo.split("/")
+    let path = "/${encode_segment(parts[0])}/${encode_segment(parts[1])}/resolve/${encode_segment(revision)}/${encode_segment(file)}"
+    Url { host: HUB, path }
+}
+
+priv fn refusal(file: str, e: Refused) -> bt.hub.LoadError {
+    match e {
+        .Lost(broken) => .Io { file: file.clone(), detail: broken.detail.clone() }
+        .Invalid { detail } => .Io { file: file.clone(), detail: detail.clone() }
+    }
+}
+
+priv fn check_status(file: str, status: u64) -> () fails { bt.hub.LoadError } {
+    match status {
+        200 | 206 => ()
+        404 => fail .NotFound { file: file.clone() }
+        401 | 403 => fail .Io { file: file.clone(), detail: "the repository does not exist or needs an access token, which is not supported" }
+        _ => fail .Io { file: file.clone(), detail: "the server answered with status $status" }
+    }
+}
+
+priv fn ensure(remote: Remote, file: str) -> () needs { std.sys.Fs, std.Log, Dial } fails { bt.hub.LoadError } {
+    if !bare_name(file) { fail .UnsafePath { path: file.clone() } }
+    let path = std.path.join(remote.root.dir, file)
+    if present(path)? { return }
+    let part = "$path.part"
+    let fd = std.sys.Fs.open(part, .ReadWriteCreateNoFollow) catch { e => fail io_error(file, e) }
+    defer std.sys.Fs.close_quiet(move fd)
+    // Another process may be fetching the same file.
+    std.sys.Fs.lock(fd, .Exclusive) catch { e => fail io_error(file, e) }
+    if present(path)? { return }
+    // It may also have deleted the file that is now locked. The name would then belong to a third one.
+    let mine: Option<bool> = try { std.sys.Fs.stat_fd(fd)?.inode == std.sys.Fs.stat(part)?.inode }
+    if mine != .Some(true) { fail .Io { file: file.clone(), detail: "another process deleted the partial file" } }
+    download(remote, file, fd, part)?
+    std.sys.Fs.rename(part, path) catch { e => fail io_error(file, e) }
+}
+
+priv fn present(path: str) -> bool needs { std.sys.Fs } fails { bt.hub.LoadError } {
+    std.sys.Fs.exists(path) catch { e => fail io_error(path, e) }
+}
+
+/// Completes the partial file and checks it. Only an interrupted transfer is tried again (ERR-5), and
+/// what has arrived stays in the partial file.
+priv fn download(remote: Remote, file: str, fd: std.os.Fd, part: str) -> ()
+    needs { std.sys.Fs, std.Log, Dial }
+    fails { bt.hub.LoadError }
+{
+    let want = pin(remote.repo, remote.commit, file)
+    let url = file_url(remote.repo, remote.commit, file)
+    let have = std.sys.Fs.size(fd) catch { e => fail io_error(file, e) }
+    for attempt in 1..ATTEMPTS + 1 {
+        let reply = get(url, have) catch {
+            e => {
+                // A first connection that fails is not an interrupted transfer.
+                if attempt > 1 && attempt < ATTEMPTS && e is .Lost(_) { continue }
+                fail refusal(file, e)
+            }
+        }
+        let .Some(broken) = transfer(reply, file, want, fd, mut have)? else { break }
+        if attempt == ATTEMPTS { fail refusal(file, .Lost(broken)) }
+    }
+    if want is .Some(p) {
+        if digest(fd, have, file)? != p.sha256 {
+            std.sys.Fs.remove(part) catch { e => fail io_error(file, e) }
+            fail .DigestMismatch { file: file.clone() }
+        }
+    } else {
+        note(.Warn, "${bt.escape_name(file)} was not verified: its digest is not recorded, and the TLS implementation is not audited")
+    }
+    std.sys.Fs.sync(fd, .Stable) catch { e => fail io_error(file, e) }
+}
+
+/// Writes the body of `reply` at `have`. Returns why it stopped early, or nothing if the file is complete.
+priv fn transfer(reply: Reply, file: str, want: Option<Pin>, fd: std.os.Fd, mut have: u64) -> Option<Broken>
+    needs { std.sys.Fs, std.Log, Dial }
+    fails { bt.hub.LoadError }
+{
+    if reply.head.status == 416 {
+        // The partial file is not the beginning of this file.
+        restart(file, fd, mut have)?
+        return .Some(Broken { detail: "the server refused to resume" })
+    }
+    check_status(file, reply.head.status)?
+    let total = if reply.head.status == 206 {
+        let .Some((from, whole)) = reply.head.range else {
+            fail .Io { file: file.clone(), detail: "the server sent no range" }
+        }
+        if from != have { fail .Io { file: file.clone(), detail: "the server sent another range" } }
+        whole
+    } else {
+        if have > 0 { restart(file, fd, mut have)? }
+        let .Some(length) = reply.head.length else {
+            fail .Io { file: file.clone(), detail: "the server sent no length" }
+        }
+        length
+    }
+    // Checked before the body, so that a wrong file does not fill the disk.
+    if want is .Some(p) {
+        if total != p.bytes { fail .Io { file: file.clone(), detail: "the server offers a file of another length" } }
+    }
+    note(.Info, "downloading ${bt.escape_name(file)}, ${total - have} of $total bytes")
+    let chunk = std.bytes.Bytes.new()
+    chunk.push_bytes(reply.rest)
+    loop {
+        let left = total - have
+        let n = if chunk.len() < left { chunk.len() } else { left }
+        write_fully(file, fd, have, chunk.view_of()[0..n])?
+        have += n
+        if have == total { return .None }
+        chunk.clear()
+        let got = Dial.read(mut chunk) catch { e => return .Some(e) }
+        if got == 0 { return .Some(Broken { detail: "the connection ended early" }) }
+    }
+}
+
+priv fn note(level: std.log.Level, text: str) -> () needs { std.Log } {
+    std.Log.emit(level, "bloodtorch", .None, text, [])
+}
+
+priv fn restart(file: str, fd: std.os.Fd, mut have: u64) -> () needs { std.sys.Fs } fails { bt.hub.LoadError } {
+    std.sys.Fs.truncate(fd, 0) catch { e => fail io_error(file, e) }
+    have = 0
+}
+
+priv fn write_fully(file: str, fd: std.os.Fd, at: u64, bytes: [u8]) -> ()
+    needs { std.sys.Fs }
+    fails { bt.hub.LoadError }
+{
+    let done: u64 = 0
+    while done < bytes.len() {
+        done += std.sys.Fs.write_at(fd, at + done, bytes[done..bytes.len()]) catch { e => fail io_error(file, e) }
+    }
+}
+
+priv fn digest(fd: std.os.Fd, len: u64, file: str) -> str needs { std.sys.Fs } fails { bt.hub.LoadError } {
+    let hash = std.crypto.Sha256.new()
+    let at: u64 = 0
+    while at < len {
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Fs.read_at(fd, at, 1048576, mut chunk) catch { e => fail io_error(file, e) }
+        if n == 0 { fail .ShortRead { file: file.clone(), at, want: len - at } }
+        hash.update(chunk.view_of())
+        at += n
+    }
+    std.enc.hex_str(hash.finish())
+}

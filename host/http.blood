@@ -1,0 +1,174 @@
+// The part of HTTP/1.1 (RFC 9112) that a download needs: one GET per connection, a body with a known
+// length, byte ranges and redirects. Every byte of a response is untrusted.
+namespace bt.host
+
+priv const HEAD_LIMIT: u64 = 65536
+priv const REDIRECT_LIMIT: u64 = 5
+
+priv struct Url { host: str, path: str }
+
+/// Why there is no response to read.
+priv enum Refused {
+    /// The connection failed.
+    Lost(Broken)
+    /// The server answered, and asking again would not help.
+    Invalid { detail: str }
+}
+
+/// The fields of a response that a download uses.
+@derive(Show, Eq) priv struct Head {
+    status: u64
+    length: Option<u64>
+    /// The first byte and the size of the whole file, from `Content-Range`.
+    range: Option<(u64, u64)>
+    location: Option<str>
+    commit: Option<str>
+}
+
+/// A response whose body has not been read. `rest` holds the bytes that arrived with the head.
+priv struct Reply {
+    head: Head
+    rest: Vec<u8>
+    /// `X-Repo-Commit` of the first server, before any redirect.
+    commit: Option<str>
+}
+
+/// Requests `url` from byte `at` on, and follows redirects to HTTPS servers only.
+priv fn get(url: Url, at: u64) -> Reply needs { Dial } fails { Refused } {
+    let here = Url { host: url.host.clone(), path: url.path.clone() }
+    let commit: Option<str> = .None
+    for hop in 0..REDIRECT_LIMIT + 1 {
+        let reply = ask(here, at)?
+        if hop == 0 { commit = reply.head.commit.clone() }
+        let moved = reply.head.status >= 301 && reply.head.status <= 308 && reply.head.status != 304
+        if !moved {
+            reply.commit = commit
+            return reply
+        }
+        let .Some(location) = reply.head.location else { fail .Invalid { detail: "a redirect has no location" } }
+        let .Some(next) = redirect(here, location) else {
+            fail .Invalid { detail: "a redirect leaves HTTPS" }
+        }
+        here = next
+    }
+    fail .Invalid { detail: "too many redirects" }
+}
+
+priv fn ask(url: Url, at: u64) -> Reply needs { Dial } fails { Refused } {
+    let request = "GET ${url.path} HTTP/1.1\r\nHost: ${url.host}\r\nAccept-Encoding: identity\r\nConnection: close\r\n"
+    if at > 0 { request.push("Range: bytes=$at-\r\n") }
+    request.push("\r\n")
+    Dial.open(url.host, request) catch { e => fail .Lost(e) }
+    let seen = std.bytes.Bytes.new()
+    loop {
+        if head_end(seen.view_of()) is .Some(end) {
+            let .Some(head) = parse_head(seen.view_of()[0..end]) else {
+                fail .Invalid { detail: "the response is not HTTP/1.1" }
+            }
+            return Reply { head, rest: seen.view_of()[end..seen.len()].to_vec(), commit: .None }
+        }
+        if seen.len() > HEAD_LIMIT { fail .Invalid { detail: "the response header is too long" } }
+        let n = Dial.read(mut seen) catch { e => fail .Lost(e) }
+        if n == 0 { fail .Lost(Broken { detail: "the connection ended early" }) }
+    }
+}
+
+/// The length of the head, with the empty line that ends it.
+priv fn head_end(bytes: [u8]) -> Option<u64> {
+    for i in 3..bytes.len() {
+        if bytes[i] == 10 && bytes[i - 1] == 13 && bytes[i - 2] == 10 && bytes[i - 3] == 13 { return .Some(i + 1) }
+    }
+    .None
+}
+
+priv fn parse_head(bytes: [u8]) -> Option<Head> {
+    let text = std.text.from_utf8_lossy(bytes)
+    let lines = text.split("\r\n")
+    let first = lines[0].split(" ")
+    if first.len() < 2 || !lines[0].starts_with("HTTP/1.") || first[1].len() != 3 { return .None }
+    let head = Head { status: number(first[1])?, length: .None, range: .None, location: .None, commit: .None }
+    let chunked = false
+    for i in 1..lines.len() {
+        let split = try lines[i].split_once(":")
+        let .Ok(pair) = split else { continue }
+        let value = pair.after.trim()
+        match std.text.ascii_lower_str(pair.before) {
+            "content-length" => { head.length = .Some(number(value)?) }
+            // The range of a refusal, `bytes */10`, names no part.
+            "content-range" => { head.range = content_range(value) }
+            "location" => { head.location = .Some(value.clone()) }
+            "x-repo-commit" => { head.commit = .Some(value.clone()) }
+            "transfer-encoding" => { chunked = true }
+            _ => ()
+        }
+    }
+    // The length of such a body is unknown, so it can be a refusal but not a file.
+    if chunked { head.length = .None }
+    .Some(head)
+}
+
+/// `bytes 5-9/10` becomes `(5, 10)`.
+priv fn content_range(value: str) -> Option<(u64, u64)> {
+    if !value.starts_with("bytes ") { return .None }
+    let rest = value[6..value.len()].clone()
+    let parts = rest.split("/")
+    if parts.len() != 2 { return .None }
+    let ends = parts[0].split("-")
+    if ends.len() != 2 { return .None }
+    let (from, last, total) = (number(ends[0])?, number(ends[1])?, number(parts[1])?)
+    if from > last || last + 1 != total { return .None }
+    .Some((from, total))
+}
+
+/// Digits only. Fifteen are enough for any file, and cannot overflow.
+priv fn number(text: str) -> Option<u64> {
+    if text.is_empty() || text.len() > 15 { return .None }
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < 48 || b > 57 { return .None }
+        n = n * 10 + (b - 48).to_u64()
+    }
+    .Some(n)
+}
+
+/// The target of a redirect, or nothing unless it is an HTTPS server on the standard port.
+priv fn redirect(from: Url, location: str) -> Option<Url> {
+    for i in 0..location.len() {
+        if location.byte(i) <= 32 || location.byte(i) >= 127 { return .None }
+    }
+    if location.starts_with("/") && !location.starts_with("//") {
+        return .Some(Url { host: from.host.clone(), path: location.clone() })
+    }
+    if !location.starts_with("https://") { return .None }
+    let rest = location[8..location.len()]
+    let slash = rest.find("/") ?? rest.len()
+    let host = rest[0..slash]
+    if host.is_empty() { return .None }
+    for i in 0..host.len() {
+        // A user name, a port or an address in brackets is refused too.
+        if !is_host_byte(host.byte(i)) { return .None }
+    }
+    .Some(Url { host: host.clone(), path: if slash == rest.len() { "/" } else { rest[slash..rest.len()].clone() } })
+}
+
+priv fn is_host_byte(b: u8) -> bool {
+    b == 45 || b == 46 || (b >= 48 && b <= 57) || ((b | 32) >= 97 && (b | 32) <= 122)
+}
+
+/// Percent-encodes everything but letters, digits, `-`, `.` and `_`.
+priv fn encode_segment(text: str) -> str {
+    let hex = "0123456789ABCDEF"
+    let out: Vec<u8> = []
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if is_host_byte(b) || b == 95 {
+            out.push(b)
+        } else {
+            out.push(37)
+            out.push(hex.byte((b >> 4).to_u64()))
+            out.push(hex.byte((b & 15).to_u64()))
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}

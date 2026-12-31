@@ -2,5 +2,9 @@ Package {
     name: "bloodtorch_host"
     version: "0.1.0"
     caps: [.Fs, .Net, .Clock, .Random, .Env]
-    deps: [Dep { name: "bt", source: .Path { path: "../lib" } }]
+    deps: [
+        Dep { name: "bt", source: .Path { path: "../lib" } }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] }
+    ]
 }

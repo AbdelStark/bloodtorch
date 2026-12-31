@@ -65,6 +65,8 @@ def symbols(entry: str) -> str:
         shutil.copy(ROOT / "package.lock", root)
         workspace = (ROOT / "workspace.blood").read_text()
         (root / "workspace.blood").write_text(re.sub(r"members: \[.*?\]", 'members: ["lib", "no_tape"]', workspace))
+        # The other members are gone, and so are their dependencies.
+        subprocess.run(["blood", "pkg", "lock", "--offline"], cwd=root, check=True, stdout=subprocess.DEVNULL)
         build = ["blood", "build", f"no_tape.{entry}", "--release", "--symbols", "-o", "program"]
         subprocess.run(build, cwd=root, check=True, stdout=subprocess.DEVNULL)
         return subprocess.run(["nm", "program"], cwd=root, check=True, capture_output=True, text=True).stdout

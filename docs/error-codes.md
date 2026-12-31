@@ -122,13 +122,19 @@ Remedy: pass a path to an existing checkpoint file.
 
 The host failed to read the file.
 
-Remedy: check that the file is readable.
+Remedy: check that the file is readable, or the connection if it was being downloaded.
 
 ## load.short_read
 
 The file ended before the requested bytes were read.
 
 Remedy: pass a complete checkpoint file.
+
+## load.digest_mismatch
+
+A downloaded file of a pinned checkpoint does not have the recorded SHA-256. The file was deleted.
+
+Remedy: try again, or download the checkpoint with another tool and pass its directory.
 
 ## load.header_too_large
 

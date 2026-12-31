@@ -8,7 +8,7 @@ pub fn compare_llm_case(c: TraceCase, tolerance: Tolerance, mut lines: Vec<str>)
             return .Some("an input or attribute is missing or malformed")
         }
         bt.hub.LoadError.NotFound { .. } | bt.hub.LoadError.Io { .. } | bt.hub.LoadError.ShortRead { .. }
-        | bt.hub.LoadError.HeaderTooLarge { .. } | bt.hub.LoadError.BadHeader { .. }
+        | bt.hub.LoadError.DigestMismatch { .. } | bt.hub.LoadError.HeaderTooLarge { .. } | bt.hub.LoadError.BadHeader { .. }
         | bt.hub.LoadError.BadOffsets { .. } | bt.hub.LoadError.UnsupportedDType { .. }
         | bt.hub.LoadError.DuplicateTensor { .. } | bt.hub.LoadError.MissingTensor { .. }
         | bt.hub.LoadError.UnexpectedTensor { .. } | bt.hub.LoadError.BadIndex { .. }

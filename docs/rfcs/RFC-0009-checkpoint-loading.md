@@ -135,9 +135,9 @@ Unknown fields are ignored. Known fields with unsupported values are errors, bec
 
 - **Local directory.** `<model>` is a path containing `config.json`.
 - **Hugging Face cache.** `<model>` is `org/name` and a snapshot exists under the standard cache directory, honoring `HF_HOME`. Symlinks inside a snapshot are followed; the resolved path must stay within the cache root.
-- **HTTPS.** `bt_host.HubHttp` issues range requests to `https://huggingface.co/{repo}/resolve/{revision}/{file}` and follows redirects to HTTPS hosts only. It is used only with `--download`. Files are streamed to a temporary name, checked, and renamed. For the two reference checkpoints, `fixtures/models.json` pins revision and SHA-256, and a mismatch fails with `DigestMismatch`.
+- **HTTPS.** `bt_host.HubHttp` issues range requests to `https://huggingface.co/{repo}/resolve/{revision}/{file}` and follows redirects to HTTPS hosts only. It is used only with `--download`. Files are streamed to a temporary name, checked, and renamed. They are stored in the Hugging Face cache, in the snapshot of the commit that `{revision}` names. A missing file is fetched whole, because the loader reads every tensor; a range request resumes an interrupted one. For the two reference checkpoints, `fixtures/models.json` pins revision and SHA-256, and a mismatch fails with `DigestMismatch`.
 
-The upstream TLS implementation is unaudited. The pinned digests protect the reference checkpoints. Other downloads print a warning naming this limitation.
+The upstream TLS implementation is unaudited. The pinned digests protect the reference checkpoints. Every file without a recorded digest gives a warning naming this limitation.
 
 ### Failure modes
 
@@ -148,6 +148,7 @@ Every rule above maps to one `LoadError` variant. On any failure the partially f
 - **Memory-map the file** with `std.sys.Fs.mmap_ro_os`. Loads instantly and shares pages. Rejected for v0.1: tensors would borrow from a linear mapping that must outlive the model, the browser has no equivalent, and truncation by another process would crash. Revisit if load time becomes a problem.
 - **Skip unexpected tensors with a warning.** Friendlier. Rejected: an unexpected tensor usually means an unsupported architecture variant.
 - **Allow gaps between tensors.** Rejected: the reference safetensors implementation rejects them.
+- **The upstream `http` package.** A full client. Rejected: it requires a process and a scheduler capability, which `host` does not hold. One GET with a range and redirects is small.
 - **Shell out to `curl`.** Uses an audited TLS stack. Rejected: it adds a process capability and platform dependence. Users who prefer it can download separately and pass a directory.
 
 ## Drawbacks

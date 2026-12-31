@@ -1,0 +1,169 @@
+namespace bt.host
+
+/// Why a connection failed or ended early.
+@derive(Show, Eq) pub struct Broken { pub detail: str }
+
+/// One connection to an HTTPS server at a time, the only use of the network. A run without
+/// `--download` opens none (OBS-6).
+pub service Dial {
+    /// Connects to port 443 of `host` and sends `request`. Ends the connection before it.
+    fn open(host: str, request: str) -> () fails { Broken }
+    /// Appends received bytes to `into`. Returns 0 at the end of the connection.
+    fn read(mut into: std.bytes.Bytes) -> u64 fails { Broken }
+}
+
+/// Refuses every connection.
+pub layer NoDial: Dial {
+    fn open(host: str, _request: str) -> () fails { Broken } { fail Broken { detail: "no connection to $host is allowed" } }
+    fn read(mut _into: std.bytes.Bytes) -> u64 fails { Broken } { 0 }
+}
+
+/// TLS 1.3 with the trust roots of the system. The implementation is not audited, see
+/// docs/spec/06-security.md.
+pub layer HttpsDial = { tls.Unaudited, TlsDial }
+
+// Longest wait for the other side, in nanoseconds.
+priv const TIMEOUT_NS: u64 = 30000000000
+
+priv layer TlsDial: Dial
+    needs {
+        std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, tls.Tls
+    }
+{
+    let held: Shared<Mutex<Option<tls.io.Stream>>> = Shared.new_mutex<Option<tls.io.Stream>>(.None)
+    defer release(move held)
+
+    fn open(host: str, request: str) -> () fails { Broken } {
+        hang_up(swap(held, .None))
+        let roots = tls.TrustStore.system() catch { _ => fail Broken { detail: "the system has no trust roots" } }
+        let stream = send_all(handshake(connect(host)?, host, roots)?, std.bytes.of_str(request))?
+        hang_up(swap(held, .Some(stream)))
+    }
+
+    fn read(mut into: std.bytes.Bytes) -> u64 fails { Broken } {
+        match move swap(held, .None) {
+            .None => 0
+            .Some(stream) => {
+                let (kept, n) = receive(move stream, mut into)?
+                hang_up(swap(held, .Some(kept)))
+                n
+            }
+        }
+    }
+}
+
+priv fn release(move held: Shared<Mutex<Option<tls.io.Stream>>>) -> () needs { std.sys.Net, tls.Tls } {
+    hang_up(swap(held, .None))
+    Shared.release_mutex_with<Option<tls.io.Stream>>(move held) { move last => hang_up(move last) }
+}
+
+priv fn swap(held: Shared<Mutex<Option<tls.io.Stream>>>, move next: Option<tls.io.Stream>) -> Option<tls.io.Stream> {
+    Shared.with_mutex<Option<tls.io.Stream>, Option<tls.io.Stream>>(held, |mut s: Option<tls.io.Stream>| {
+        std.mem.replace(mut s, move next)
+    })
+}
+
+priv fn hang_up(move held: Option<tls.io.Stream>) -> () needs { std.sys.Net, tls.Tls } {
+    match move held {
+        .Some(stream) => stream.close()
+        .None => ()
+    }
+}
+
+priv fn connect(host: str) -> std.os.Fd needs { std.sys.Dns, std.sys.Net } fails { Broken } {
+    let names = std.sys.Dns.resolve(host) catch { _ => fail Broken { detail: "$host has no address" } }
+    let addrs = std.sys.SocketAddr.from_dns(names, 443) catch { _ => fail Broken { detail: "$host has a bad address" } }
+    for addr in addrs {
+        let tried = try std.sys.Net.connect(addr, .Some(std.os.Timespec { sec: 10, nsec: 0 }))
+        match move tried {
+            .Ok(fd) => return fd
+            .Err(_) => ()
+        }
+    }
+    fail Broken { detail: "could not connect to $host" }
+}
+
+priv fn handshake(move fd: std.os.Fd, host: str, roots: tls.TrustStore) -> tls.io.Stream
+    needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, tls.Tls }
+    fails { Broken }
+{
+    let seed: [u8; 32] = [0; 32]
+    let ready: Option<()> = try {
+        std.sys.Net.set_nonblocking(fd, true)?
+        let bytes = std.sys.Random.bytes(32)?
+        for i in 0..32 { seed[i] = bytes[i] }
+    }
+    if ready is .None {
+        std.sys.Net.close(move fd) ?? ()
+        fail Broken { detail: "the socket could not be prepared" }
+    }
+    let config = tls.ClientConfig { server_name: .Dns { name: host.clone() }, roots: roots.clone() }
+    let start = tls.io.Handshake.client_manual(move config, move fd, seed, std.sys.Clock.wall()) catch {
+        e => fail Broken { detail: "TLS with $host: $e" }
+    }
+    loop (hs: tls.io.Handshake = start) {
+        match hs.advance() catch { e => fail Broken { detail: "TLS with $host: $e" } } {
+            .Open { stream } => break stream
+            .Waiting { hs } => {
+                if !wait(hs.borrow_fd(), hs.wants_write()) {
+                    hs.close()
+                    fail Broken { detail: "$host did not answer" }
+                }
+                continue(hs)
+            }
+        }
+    }
+}
+
+priv fn send_all(move stream: tls.io.Stream, bytes: Vec<u8>) -> tls.io.Stream
+    needs { std.sys.Net, std.sys.Poll, tls.Tls } fails { Broken }
+{
+    let at: u64 = 0
+    loop (s: tls.io.Stream = stream) {
+        if at == bytes.len() && !s.wants_write() { break s }
+        let (next, flow) = s.write(bytes[at..bytes.len()])
+        match flow {
+            .Moved { n } => { at += n }
+            _ => {
+                if flow != .Blocked || !wait(next.borrow_fd(), true) {
+                    next.close()
+                    fail Broken { detail: "sending the request failed" }
+                }
+            }
+        }
+        continue(next)
+    }
+}
+
+priv fn receive(move stream: tls.io.Stream, mut into: std.bytes.Bytes) -> (tls.io.Stream, u64)
+    needs { std.sys.Net, std.sys.Poll, tls.Tls } fails { Broken }
+{
+    loop (s: tls.io.Stream = stream) {
+        let (next, flow) = s.read(mut into)
+        match flow {
+            .Moved { n } => break (next, n)
+            .Ended => break (next, 0)
+            .Blocked => {
+                if !wait(next.borrow_fd(), next.wants_write()) {
+                    next.close()
+                    fail Broken { detail: "the server stopped sending" }
+                }
+                continue(next)
+            }
+            .Failed { error } => { next.close(); fail Broken { detail: "$error" } }
+        }
+    }
+}
+
+/// Whether the socket became ready in time.
+priv fn wait(fd: std.os.BorrowedFd, write: bool) -> bool needs { std.sys.Poll } {
+    let ready: Option<u64> = try {
+        let p = std.sys.Poll.open()?
+        defer std.sys.Poll.close(mut p)?
+        let interest = std.sys.Interest.of(if write { .Writable } else { .Readable })
+        std.sys.Poll.register_fd(mut p, fd, std.sys.Token { raw: 0 }, interest)?
+        let out: Vec<std.sys.PollEvent> = []
+        std.sys.Poll.wait(mut p, mut out, .Some(TIMEOUT_NS))?
+    }
+    (ready ?? 0) > 0
+}

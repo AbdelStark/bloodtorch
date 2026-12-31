@@ -20,6 +20,8 @@ class BufferPoolTraps(unittest.TestCase):
             shutil.copy(ROOT / "package.lock", root)
             members = setup(root)
             (root / "workspace.blood").write_text(re.sub(r"members: \[.*?\]", members, workspace))
+            # The other members are gone, and so are their dependencies.
+            subprocess.run(["blood", "pkg", "lock", "--offline"], cwd=root, check=True, stdout=subprocess.DEVNULL)
             return subprocess.run(
                 ["blood", "test", "--release", "-k", name],
                 cwd=root,

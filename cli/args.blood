@@ -44,7 +44,7 @@ pub struct Run {
     @cli.Command(help: "allow fetching missing files over HTTPS")
     pub download: bool
     /// Hub revision. Requires `--download`.
-    @cli.Command(help: "hub revision; default main; requires --download")
+    @cli.Command(help: "hub revision; default the cached commit, else main; requires --download")
     pub revision: Option<str>
     /// Write metrics and the time of each part of the model to standard error.
     @cli.Command(help: "timing summary on standard error")

@@ -94,7 +94,7 @@ priv fn io_failed(e: std.sys.IoError) -> Stop {
 
 priv fn load_failed(e: bt.hub.LoadError) -> Stop {
     let exit: u8 = match e {
-        .NotFound { .. } | .Io { .. } | .ShortRead { .. } => 1
+        .NotFound { .. } | .Io { .. } | .ShortRead { .. } | .DigestMismatch { .. } => 1
         _ => 3
     }
     .Failed(Failure { exit, code: e.code(), message: e.message() })
