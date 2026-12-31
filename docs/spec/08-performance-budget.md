@@ -46,10 +46,12 @@ For context, the tolerance of the browser user is the binding constraint: 150 ms
 
 1. Lane-structured kernels (NUM-1) replace scalar reference loops.
 2. Row tiling in `linear`, so one input row is multiplied by several weight rows per pass.
-3. Fused loops for the SwiGLU block and normalization, as PRD section 6 suggests, provided bits do not change.
+3. Fused loops for the SwiGLU block and normalization, as PRD section 6 suggests, provided bits do not change. Not done, see below.
 4. Blocked prefill, so weights are read once for several positions.
 
 Each step is a separate change with before and after snapshots. Steps that do not improve the decode or prefill median by at least 5 percent on the reference machine are not merged, because they add code without a measurable benefit.
+
+Step 3 cannot reach 5 percent. On the reference machine with SmolLM2-135M-Instruct, `bench/snapshots/kernels-vectorized.json` gives 0.0059 ms for `silu` of one row and 0.00013 ms for `rms_norm` of one row. A token needs 30 of the first and 61 of the second, 0.19 ms together, and a decode step takes at least 13.9 ms. Removing both would save 1.4 percent, and fusion removes less, because the calls of `exp` remain. In a sampled profile of 128 decoded tokens, `linear` has 91 percent of the samples and `exp` 1.2 percent.
 
 ## Profiling procedure
 
