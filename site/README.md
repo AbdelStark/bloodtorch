@@ -14,7 +14,7 @@ The first command builds what the front page runs. The second builds the playgro
 node site/test.mjs
 ```
 
-That command rebuilds the site, checks that a missing generated input fails the build, and checks that the proof section says the theorems are about the Lean model. `node --test site/test` checks the inference worker. `node site/test/storage.browser.mjs` checks download and local files in headless Chrome. `node site/test/playground.browser.mjs` checks the playground page.
+That command rebuilds the site, checks that a missing generated input fails the build, and checks that the proof section says the theorems are about the Lean model. `uv run --locked --directory tools python snippets.py` compiles every Blood snippet in the migration guide and runs the Python snippet beside it. `node --test site/test` checks the inference worker. `node site/test/storage.browser.mjs` checks download and local files in headless Chrome. `node site/test/playground.browser.mjs` checks the playground page.
 
 | Path | Content |
 |---|---|

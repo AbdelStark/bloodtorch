@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Migration guide from PyTorch, with snippet pairs checked by `tools/snippets.py`.
 - Website with a landing page, a live attention mask and guides, published from `main`.
 - Blood workspace with packages `bt`, `bloodtorch_host`, `bloodtorch_wasm`, `bloodtorch_cli`, and `bloodtorch_bench`, pinned to Blood 0.0.28.
 - JSON schemas `trace.v1`, `fixtures.v1`, `tolerances.v1`, `models.v1`, `tokenizer.v1`, and `llm.v1`.

@@ -77,6 +77,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `parity` | Linux x86-64, macOS arm64 | `python3 tools/fetch_tokenizers.py`, then `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, `tokenizer`, `llm --case tiny`, and `fingerprint` |
 | `model` | Linux x86-64 | `python3 tools/fetch_models.py`, then `blood run --release bt.bench.parity.main -- llm --case smollm2-135m-instruct`. On `main` and nightly, also `llm --case qwen2.5-0.5b-instruct` |
 | `bench` | Linux x86-64, macOS arm64 | `python3 tools/fetch_models.py`, then `blood run --release bt.bench.main -- run --out runs/native.json` and `uv run --locked --directory tools python ci/bench_gate.py check ../runs/native.json --native-allocs` |
+| `pages` | Linux x86-64 | `uv run --locked --directory tools python snippets.py`, then `site/demo/build.sh` and `node site/test.mjs` |
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 

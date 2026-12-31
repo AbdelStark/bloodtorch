@@ -72,7 +72,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
 [2.0, 4.0, 6.0]
 ```
 
-Two things differ from PyTorch on purpose. A wrong shape is a value that you handle with `?`, not an exception. And gradients are recorded only where you `provide` recording, so inference code cannot build a graph by accident. [From PyTorch](site/docs/from-pytorch.md) maps the names you know.
+Two things differ from PyTorch on purpose. A wrong shape is a value that you handle with `?`, not an exception. And gradients are recorded only where you `provide` recording, so inference code cannot build a graph by accident. [Migration from PyTorch](docs/guides/migration.md) maps the names you know.
 
 To run the example, make a `hello/` directory with that file as `main.blood` and this `package.blood`:
 
