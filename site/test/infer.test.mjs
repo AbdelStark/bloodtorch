@@ -10,6 +10,7 @@ import { writeTiny } from './tiny.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..')
 const workerFile = join(root, 'site/js/infer.mjs')
+const stoppingWorkerFile = join(root, 'site/test/stopping-worker.mjs')
 const moduleFile = join(root, 'wasm/bloodtorch.wasm')
 
 function ensureModule() {
@@ -34,8 +35,8 @@ function filesFrom(dir) {
   }))
 }
 
-function startWorker() {
-  const worker = new Worker(workerFile, { type: 'module' })
+function startWorker(file = workerFile) {
+  const worker = new Worker(file, { type: 'module' })
   const inbox = []
   const waiters = []
   worker.on('message', (msg) => {
@@ -114,26 +115,19 @@ test('stop takes effect within one token', async () => {
   ensureModule()
   const dir = mkdtempSync(join(tmpdir(), 'bt-tiny-'))
   writeTiny(dir)
-  const session = startWorker()
+  // The main thread cannot time a `stop`: the tiny model is faster than a message between threads.
+  const session = startWorker(stoppingWorkerFile)
   try {
     const loaded = await loadTiny(session, dir)
     assert.equal(loaded.type, 'ready', loaded.message)
     session.send({
       v: 1, type: 'generate', id: 'gen', prompt: 'x', raw: true, maxNew: 64, temperature: 0, topP: 1, seed: 1,
     })
-    const first = await session.next()
-    assert.equal(first.type, 'token')
-    session.send({ v: 1, type: 'stop', id: 'stop' })
-    const rest = []
-    while (true) {
-      const msg = await session.next()
-      rest.push(msg)
-      if (msg.type === 'done' || msg.type === 'error') break
-    }
-    const done = rest.at(-1)
+    const messages = await session.collect('gen')
+    const done = messages.at(-1)
     assert.equal(done.type, 'done')
     assert.equal(done.reason, 'stop')
-    assert.ok(done.tokens <= 2, `stop produced ${done.tokens} tokens`)
+    assert.equal(done.tokens, 1)
   } finally {
     await session.close()
   }
