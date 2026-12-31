@@ -20,4 +20,4 @@ Clear cache removes every stored model file.
 
 ## Tests
 
-`node site/test/playground.browser.mjs` builds the site, serves a tiny checkpoint from this origin, and checks text insertion, keyboard use, seed replay, and a browser accessibility pass.
+`node site/test/playground.browser.mjs` builds the site, serves a tiny checkpoint from this origin, and checks text insertion, keyboard use, seed replay, and a browser accessibility pass. `node site/test/engines.browser.mjs` generates from that tiny checkpoint in headless Chromium, Firefox, and WebKit, through download and local files, and checks that the ids equal a native run. A content security policy violation fails the test. Nightly, `node site/test/engines.browser.mjs --reference` generates eight greedy tokens of SmolLM2-135M-Instruct in Chromium.

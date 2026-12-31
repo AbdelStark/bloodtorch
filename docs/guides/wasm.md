@@ -89,4 +89,4 @@ A `"hub"` load downloads the pinned SmolLM2-135M-Instruct files from `fixtures/m
 
 If the browser has no origin private file system, or the quota is exceeded, the worker reports a recoverable error and asks for local files. A digest mismatch deletes the file. `clear-cache` removes every stored model file and replies with `done` and `reason` `"cleared"`.
 
-`node site/test/storage.browser.mjs` runs the tiny model in headless Chrome through both sources. It also checks resume, a wrong digest, and a quota failure. `node site/test/playground.browser.mjs` drives the playground page against a tiny checkpoint on the same origin.
+`node site/test/storage.browser.mjs` runs the tiny model in headless Chrome through both sources. It also checks resume, a wrong digest, and a quota failure. `node site/test/playground.browser.mjs` drives the playground page against a tiny checkpoint on the same origin. `node site/test/engines.browser.mjs` repeats the tiny model in Chromium, Firefox, and WebKit.
