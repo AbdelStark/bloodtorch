@@ -44,7 +44,7 @@ blood run --release bt.bench.main -- compare runs/base.json runs/head.json
 
 Each result is reported as `regression`, `improvement`, or `unchanged`. A change counts when the medians differ by more than 10 percent and the interquartile ranges do not overlap. Rates such as GFLOP/s are better when larger, and durations and sizes when smaller.
 
-The command refuses, with exit code 1, snapshots whose protocol, target, CPU, `cpu_target`, or model differ, or that share no result. A regression does not change the exit code, because timing never fails a gate.
+The command refuses, with exit code 1, snapshots whose protocol, target, CPU, `cpu_target`, or model differ, or that share no result. A regression does not change the exit code, because timing never fails a gate. CI publishes one snapshot per target as an artifact and annotates a regression as a warning. See [development](../docs/development.md#benchmark-warnings).
 
 Snapshots of the reference machine are committed under `bench/snapshots/` and must come from a clean tree:
 

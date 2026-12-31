@@ -30,7 +30,7 @@ One decode step of SmolLM2-135M-Instruct multiplies each of its 134.5 million pa
 | PB-9 | `bloodtorch.wasm`, gzip -9 | | <= 1.5 MiB | hard |
 | PB-10 | Encoding, 1 MB of English text | <= 1 s | <= 4 s | warning |
 
-The release build of `bloodtorch.wasm` is 1,265,425 bytes raw and 470,227 bytes after gzip -9, under the 1.5 MiB PB-9 budget. Section sizes of that build: type 2,106; import 70; function 1,315; table 5; memory 3; global 9; export 347; element 64; code 1,127,520; data 133,951. `node bench/wasm/run.mjs --only bundle` reprints the breakdown. If a later build exceeds the budget, dead tables are removed before the budget is reconsidered.
+The release build of `bloodtorch.wasm` is 1,259,842 bytes raw and 469,559 bytes after gzip -9, under the 1.5 MiB PB-9 budget. Section sizes of that build: type 2,136; import 70; function 1,307; table 5; memory 3; global 9; export 347; element 64; code 1,121,787; data 134,079. `node bench/wasm/run.mjs --only bundle` reprints the breakdown. If a later build exceeds the budget, dead tables are removed before the budget is reconsidered.
 
 For context, the tolerance of the browser user is the binding constraint: 150 ms per token is about seven tokens per second.
 

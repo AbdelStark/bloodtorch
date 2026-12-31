@@ -77,6 +77,13 @@ priv fn u64_le(n: u64) -> Vec<u8> {
     out
 }
 
+priv fn prefix_of(json: str) -> Vec<u8> {
+    let header = std.bytes.of_str(json)
+    let out = u64_le(header.len())
+    for b in header.view_of() { out.push(b) }
+    out
+}
+
 priv fn f32_bytes(values: [f32]) -> Vec<u8> {
     let out: Vec<u8> = []
     for x in values {
@@ -201,6 +208,27 @@ test "an untied model lists and loads lm_head.weight" {
     assert has_name(specs, "lm_head.weight")
     if loaded.lm_head is .Own(head) {
         assert bt.to_vec(head.weight)[0] == specs.len().to_f32()
+    }
+}
+
+test "a qwen2 model loads query, key, and value bias" {
+    let config = tiny_config(true, true)?
+    let built = Llama.new(config)?
+    assert has_name(listed(built), "model.layers.0.self_attn.q_proj.bias")
+    assert !has_name(listed(built), "model.layers.0.self_attn.o_proj.bias")
+    let weights = pack_checkpoint(built)
+    let text = "{\"model_type\":\"qwen2\",\"vocab_size\":32,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":4,\"num_key_value_heads\":2,\"max_position_embeddings\":32,\"rms_norm_eps\":1e-5,\"hidden_act\":\"silu\",\"tie_word_embeddings\":true,\"eos_token_id\":2}"
+    let files = load_files(text, weights)
+    let loaded = provide { bt.HubIO.Mem(move files) } { Llama.load()? }
+    let specs = listed(loaded)
+    assert has_name(specs, "model.layers.0.self_attn.q_proj.bias")
+    assert shape_of(specs, "model.layers.0.self_attn.q_proj.weight") == [16, 16]
+    assert shape_of(specs, "model.layers.0.self_attn.q_proj.bias") == [16]
+    assert bt.shape(loaded.model.layers[0].self_attn.q_proj.weight) == [16, 16]
+    if loaded.model.layers[0].self_attn.q_proj.bias is .Some(bias) {
+        assert bt.shape(bias) == [16]
+    } else {
+        assert false
     }
 }
 
@@ -530,4 +558,78 @@ test "ModelError codes are stable" {
     assert ModelError.PositionOutOfRange { position: 4, max: 4 }.code() == "model.position_out_of_range"
     assert ModelError.CacheMismatch.code() == "model.cache_mismatch"
     assert ModelError.NonFiniteLogits { position: 1 }.code() == "model.non_finite_logits"
+}
+
+priv fn bf16_header(specs: Vec<bt.nn.ParamSpec>) -> (Vec<u8>, u64, u64) {
+    let json = "{"
+    let offset: u64 = 0
+    let weights: u64 = 0
+    for i in 0..specs.len() {
+        if i > 0 { json.push(",") }
+        let count = numel(specs[i].shape)
+        let nbytes = count * 2
+        let end = offset + nbytes
+        json.push("\"${specs[i].name}\":{\"dtype\":\"BF16\",\"shape\":${specs[i].shape},\"data_offsets\":[${offset},${end}]}")
+        offset = end
+        weights += nbytes
+    }
+    json.push("}")
+    let prefix = prefix_of(json)
+    (prefix, prefix.len() + offset, weights)
+}
+
+priv fn load_specs() -> Vec<bt.nn.ParamSpec> {
+    let specs: Vec<bt.nn.ParamSpec> = []
+    specs.push(bt.nn.ParamSpec { name: "model.embed_tokens.weight", shape: [16384, 512] })
+    specs.push(bt.nn.ParamSpec { name: "model.layers.0.self_attn.q_proj.weight", shape: [512, 512] })
+    specs.push(bt.nn.ParamSpec { name: "model.layers.0.self_attn.k_proj.weight", shape: [512, 512] })
+    specs.push(bt.nn.ParamSpec { name: "model.layers.0.self_attn.v_proj.weight", shape: [512, 512] })
+    specs.push(bt.nn.ParamSpec { name: "model.layers.0.self_attn.o_proj.weight", shape: [512, 512] })
+    specs.push(bt.nn.ParamSpec { name: "model.layers.0.mlp.gate_proj.weight", shape: [512, 512] })
+    specs.push(bt.nn.ParamSpec { name: "model.layers.0.mlp.up_proj.weight", shape: [512, 512] })
+    specs.push(bt.nn.ParamSpec { name: "model.layers.0.mlp.down_proj.weight", shape: [512, 512] })
+    specs.push(bt.nn.ParamSpec { name: "model.layers.0.input_layernorm.weight", shape: [512] })
+    specs.push(bt.nn.ParamSpec { name: "model.layers.0.post_attention_layernorm.weight", shape: [512] })
+    specs.push(bt.nn.ParamSpec { name: "model.norm.weight", shape: [512] })
+    specs
+}
+
+priv layer HubIO.LoadZeros(move config: Vec<u8>, move prefix: Vec<u8>, size: u64): bt.HubIO {
+    fn size(file: str) -> u64 fails { bt.hub.LoadError } {
+        if file == "config.json" { return config.len() }
+        if file == "model.safetensors" { return size }
+        fail .NotFound { file: file.clone() }
+    }
+    fn read_at(file: str, at: u64, mut into: [u8]) -> () fails { bt.hub.LoadError } {
+        let want = into.len()
+        if file == "config.json" {
+            if at > config.len() || config.len() - at < want {
+                fail .ShortRead { file: file.clone(), at, want }
+            }
+            for i in 0..want { into[i] = config[at + i] }
+            return
+        }
+        if file != "model.safetensors" { fail .NotFound { file: file.clone() } }
+        if at > size || size - at < want { fail .ShortRead { file: file.clone(), at, want } }
+        let z: u8 = 0
+        for i in 0..want {
+            let pos = at + i
+            into[i] = if pos < prefix.len() { prefix[pos] } else { z }
+        }
+    }
+}
+
+test "loading a model allocates less than two copies of the weights" {
+    let text = "{\"model_type\":\"llama\",\"vocab_size\":16384,\"hidden_size\":512,\"intermediate_size\":512,\"num_hidden_layers\":1,\"num_attention_heads\":8,\"num_key_value_heads\":8,\"max_position_embeddings\":32,\"rms_norm_eps\":1e-5,\"hidden_act\":\"silu\",\"tie_word_embeddings\":true,\"eos_token_id\":2}"
+    let packed = bf16_header(load_specs())
+    let prefix = packed.0
+    let size = packed.1
+    let weights = packed.2
+    let before = std.perf.heap_bytes()
+    provide { HubIO.LoadZeros(std.bytes.of_str(text), move prefix, size) } {
+        let loaded = Llama.load()?
+        assert bt.numel(loaded.model.embed_tokens.weight) == 16384 * 512
+        assert bt.dtype(loaded.model.embed_tokens.weight) == .Bf16
+        assert std.perf.heap_bytes() - before < 2 * weights
+    }
 }

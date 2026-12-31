@@ -8,7 +8,7 @@ import json
 import os
 import sys
 
-ACTIVE = {"isolation", "policy", "spec", "core", "wasm", "parity", "model"}
+ACTIVE = {"isolation", "policy", "spec", "core", "wasm", "parity", "model", "bench"}
 # Move a gate to ACTIVE in the change that adds its job.
 NOT_YET_ACTIVE = {"site": "v0.1-M5"}
 

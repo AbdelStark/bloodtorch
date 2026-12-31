@@ -123,6 +123,9 @@ jobs:
   wasm:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -163,12 +166,30 @@ jobs:
           BLOOD_CC: clang
           BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld
           BLOOD_WASM_LD_REAL: /usr/bin/wasm-ld
+      - run: |
+          node bench/wasm/run.mjs --out runs/wasm.json
+          uv run --locked --directory tools python ci/bench_gate.py check ../runs/wasm.json --module ../wasm/bloodtorch.wasm
+          uv run --locked --directory tools python ci/bench_gate.py previous --artifact bench-wasm --out ../runs/wasm-base.json
+          if [ -f runs/wasm-base.json ]; then
+            uv run --locked --directory tools python ci/bench_gate.py warn ../runs/wasm-base.json ../runs/wasm.json
+          fi
+        env:
+          BLOOD_CC: clang
+          BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld
+          BLOOD_WASM_LD_REAL: /usr/bin/wasm-ld
+          GITHUB_TOKEN: ${{ github.token }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fingerprint-wasm
           path: runs/fingerprint.txt
           if-no-files-found: warn
+      - if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-wasm
+          path: runs/wasm.json
+          if-no-files-found: error
 
   parity:
     strategy:
@@ -239,10 +260,55 @@ jobs:
           path: runs/
           if-no-files-found: warn
 
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+      - uses: ./.github/actions/setup-blood
+      - id: models
+        run: |
+          mkdir -p .cache/models
+          echo "key=$(python3 tools/ci/model_cache.py)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/models
+          key: ${{ steps.models.outputs.key }}
+      - run: python3 tools/fetch_models.py
+      - run: |
+          mkdir -p runs
+          blood run --release bt.bench.main -- run --out runs/native.json
+          uv run --locked --directory tools python ci/bench_gate.py check ../runs/native.json --native-allocs
+      - run: |
+          uv run --locked --directory tools python ci/bench_gate.py previous --artifact "bench-${{ matrix.os }}" --out ../runs/base.json
+          if [ -f runs/base.json ]; then
+            uv run --locked --directory tools python ci/bench_gate.py warn ../runs/base.json ../runs/native.json
+          fi
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-${{ matrix.os }}
+          path: runs/native.json
+          if-no-files-found: warn
+
   # Branch protection requires this job only. It fails when a gate failed, was cancelled, or was skipped.
   required:
     if: always()
-    needs: [isolation, policy, spec, core, wasm, parity, model]
+    needs: [isolation, policy, spec, core, wasm, parity, model, bench]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

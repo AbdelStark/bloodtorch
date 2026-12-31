@@ -73,11 +73,18 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `spec` | Linux x86-64 | See [spec/README.md](../spec/README.md#checks) |
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, `uv run python generate.py ops --check`, `uv run python generate.py grads --check`, `uv run python generate.py tiny --check`, `uv run python generate.py tokenizer --check`, and `uv run python generate.py llm --check` |
-| `wasm` | Linux x86-64 | `python3 tools/fetch_tokenizers.py && python3 tools/fetch_models.py && node wasm/test/parity.mjs && node wasm/test/abi.mjs && node --test site/test && node site/test/storage.browser.mjs && node site/test/playground.browser.mjs && node bench/wasm/test.mjs` |
+| `wasm` | Linux x86-64 | `python3 tools/fetch_tokenizers.py && python3 tools/fetch_models.py && node wasm/test/parity.mjs && node wasm/test/abi.mjs && node --test site/test && node site/test/storage.browser.mjs && node site/test/playground.browser.mjs && node bench/wasm/test.mjs && node bench/wasm/run.mjs --out runs/wasm.json` |
 | `parity` | Linux x86-64, macOS arm64 | `python3 tools/fetch_tokenizers.py`, then `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, `tokenizer`, `llm --case tiny`, and `fingerprint` |
 | `model` | Linux x86-64 | `python3 tools/fetch_models.py`, then `blood run --release bt.bench.parity.main -- llm --case smollm2-135m-instruct`. On `main` and nightly, also `llm --case qwen2.5-0.5b-instruct` |
+| `bench` | Linux x86-64, macOS arm64 | `python3 tools/fetch_models.py`, then `blood run --release bt.bench.main -- run --out runs/native.json` and `uv run --locked --directory tools python ci/bench_gate.py check ../runs/native.json --native-allocs` |
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
+
+### Benchmark warnings
+
+CI writes one `bench.v1` snapshot per target and uploads it as an artifact. It does not commit the snapshot. `tools/ci/bench_gate.py check` fails the job when the snapshot is missing or malformed, when peak memory exceeds PB-7, when decode allocates after warmup (PB-8), or when `bloodtorch.wasm` gzip size exceeds PB-9.
+
+When a previous snapshot of the same target is available, `bench_gate.py warn` runs `bloodtorch-bench compare`. A timing regression prints a line that starts with `regression:` and a GitHub warning annotation. The job still passes. A refusal, such as a different CPU, skips the comparison. Read the annotation on the pull request checks page; it names the benchmark, the two medians, and the unit.
 
 CI installs the toolchain through `.github/actions/setup-blood`, which accepts only the archives listed in its `SHA256SUMS`. A pin change updates that file. Tests run without a network connection. Nothing is retried: a flaky test is a defect.
 
