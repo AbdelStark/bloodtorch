@@ -8,7 +8,7 @@
 
 `bt.host.HubDir` reads files from the resolved directory. Symlinks are followed. The resolved path must stay inside the model directory, or inside the cache root for a cached model.
 
-`bt.models.llama.Llama.load` reads `config.json` and, when present, `generation_config.json`, builds a `bf16` skeleton with the shapes of `Llama.new`, and loads the checkpoint. A tied model omits `lm_head.weight` and keeps one copy of the embedding. `Llama.new` still builds a model of `f32` zeros.
+`bt.models.llama.Llama.load` reads `config.json` and, when present, `generation_config.json`, builds a skeleton of one-element `bf16` placeholders, and loads the checkpoint. Parameter shapes come from the configuration, so load does not hold a full weight and its replacement at the same time. A tied model omits `lm_head.weight` and keeps one copy of the embedding. `Llama.new` still builds a model of `f32` zeros.
 
 ## Files
 

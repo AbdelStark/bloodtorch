@@ -35,7 +35,7 @@ The rule is acyclic except for two declared pairs, in which `tensor` names plain
 ```text
 source (directory, HTTPS, browser)
   -> HubIO.size / read_at
-  -> parse_config        -> ModelConfig  -> bf16 skeleton (all shapes known)
+  -> parse_config        -> ModelConfig  -> bf16 placeholders (shapes from config)
   -> parse_header(s)     -> Header       -> match names and shapes against named_parameters
   -> read tensors        -> Storage      -> Module.assign
   -> Tokenizer.from_json -> Tokenizer

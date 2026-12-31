@@ -136,7 +136,8 @@ pub fn Llama.new(move config: bt.hub.ModelConfig) -> Llama fails { bt.TensorErro
 
 /// Builds the skeleton from `config.json`, then loads the checkpoint into it.
 ///
-/// The skeleton stores `bf16` zeros, so load does not allocate a second `f32` copy of every weight.
+/// Parameter shapes come from the configuration. The skeleton keeps one-element placeholders so
+/// load does not hold a full weight and its replacement at the same time.
 pub fn Llama.load() -> Llama needs { bt.HubIO } fails { bt.hub.LoadError, bt.TensorError } {
     let config_text = read_text("config.json")?
     let generation = read_optional("generation_config.json")?
@@ -149,40 +150,39 @@ pub fn Llama.load() -> Llama needs { bt.HubIO } fails { bt.hub.LoadError, bt.Ten
 }
 
 priv fn skeleton(move config: bt.hub.ModelConfig) -> Llama fails { bt.TensorError } {
-    let hidden = config.hidden_size
-    let q_out = checked_product("llama", config.num_heads, config.head_dim)?
-    let kv_out = checked_product("llama", config.num_kv_heads, config.head_dim)?
+    let _ = checked_product("llama", config.num_heads, config.head_dim)?
+    let _ = checked_product("llama", config.num_kv_heads, config.head_dim)?
     let eps = config.rms_norm_eps.to_f32()
     let layers: Vec<DecoderLayer> = []
     for _ in 0..config.num_layers {
         layers.push(DecoderLayer {
             self_attn: Attention {
-                q_proj: linear_bf16(hidden, q_out, config.qkv_bias)?,
-                k_proj: linear_bf16(hidden, kv_out, config.qkv_bias)?,
-                v_proj: linear_bf16(hidden, kv_out, config.qkv_bias)?,
-                o_proj: linear_bf16(q_out, hidden, config.o_bias)?
+                q_proj: linear_placeholder(config.qkv_bias)?,
+                k_proj: linear_placeholder(config.qkv_bias)?,
+                v_proj: linear_placeholder(config.qkv_bias)?,
+                o_proj: linear_placeholder(config.o_bias)?
             },
             mlp: Mlp {
-                gate_proj: linear_bf16(hidden, config.intermediate_size, config.mlp_bias)?,
-                up_proj: linear_bf16(hidden, config.intermediate_size, config.mlp_bias)?,
-                down_proj: linear_bf16(config.intermediate_size, hidden, config.mlp_bias)?
+                gate_proj: linear_placeholder(config.mlp_bias)?,
+                up_proj: linear_placeholder(config.mlp_bias)?,
+                down_proj: linear_placeholder(config.mlp_bias)?
             },
-            input_layernorm: bt.nn.RMSNorm { weight: zeros_bf16([hidden])?, eps },
-            post_attention_layernorm: bt.nn.RMSNorm { weight: zeros_bf16([hidden])?, eps }
+            input_layernorm: bt.nn.RMSNorm { weight: placeholder()?, eps },
+            post_attention_layernorm: bt.nn.RMSNorm { weight: placeholder()?, eps }
         })
     }
     let lm_head = if config.tie_word_embeddings {
         LmHead.Tied
     } else {
-        LmHead.Own(linear_bf16(hidden, config.vocab_size, false)?)
+        LmHead.Own(linear_placeholder(false)?)
     }
     let probes = layer_probes(config.num_layers)
     Llama {
         rope: bt.nn.RotaryEmbedding.new(config.head_dim, config.rope_theta),
         model: Model {
-            embed_tokens: bt.nn.Embedding { weight: zeros_bf16([config.vocab_size, hidden])? },
+            embed_tokens: bt.nn.Embedding { weight: placeholder()? },
             layers,
-            norm: bt.nn.RMSNorm { weight: zeros_bf16([hidden])?, eps }
+            norm: bt.nn.RMSNorm { weight: placeholder()?, eps }
         },
         lm_head,
         probes,
@@ -190,16 +190,15 @@ priv fn skeleton(move config: bt.hub.ModelConfig) -> Llama fails { bt.TensorErro
     }
 }
 
-priv fn linear_bf16(in_features: u64, out_features: u64, bias: bool) -> bt.nn.Linear fails { bt.TensorError } {
-    let weight = zeros_bf16([out_features, in_features])?
-    if bias { return bt.nn.Linear { weight, bias: .Some(zeros_bf16([out_features])?) } }
+priv fn linear_placeholder(bias: bool) -> bt.nn.Linear fails { bt.TensorError } {
+    let weight = placeholder()?
+    if bias { return bt.nn.Linear { weight, bias: .Some(placeholder()?) } }
     bt.nn.Linear { weight, bias: .None }
 }
 
-priv fn zeros_bf16(shape: [u64]) -> bt.Tensor fails { bt.TensorError } {
-    let layout = bt.Layout.contiguous(shape)?
+priv fn placeholder() -> bt.Tensor fails { bt.TensorError } {
     let z: u16 = 0
-    bt.from_storage(.Bf16(Vec.filled(layout.numel(), z)), shape)?
+    bt.from_storage(.Bf16(Vec.filled(1, z)), [1])?
 }
 
 /// Cache shape for this model and a maximum sequence length.
@@ -463,15 +462,193 @@ impl bt.nn.Module for LmHead {
 
 impl bt.nn.Module for Llama {
     fn named_parameters(m: Llama, prefix: str, mut out: Vec<bt.nn.ParamSpec>) -> () {
-        bt.nn.child_parameters(m.model, prefix, "model", mut out)
-        bt.nn.child_parameters(m.lm_head, prefix, "lm_head", mut out)
+        list_parameters(m.config, prefix, mut out)
     }
 
     fn assign(mut m: Llama, name: str, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
-        if bt.nn.strip_field(name, "model") is .Some(rest) { m.model.assign(rest, move t)?; return }
-        if bt.nn.strip_field(name, "lm_head") is .Some(rest) { m.lm_head.assign(rest, move t)?; return }
-        fail .UnknownName { name: name.clone() }
+        assign_parameter(mut m, name, move t)?
     }
+}
+
+priv fn list_parameters(config: bt.hub.ModelConfig, prefix: str, mut out: Vec<bt.nn.ParamSpec>) -> () {
+    let hidden = config.hidden_size
+    let q_out = config.num_heads * config.head_dim
+    let kv_out = config.num_kv_heads * config.head_dim
+    push_spec(mut out, prefix, "model.embed_tokens.weight", [config.vocab_size, hidden])
+    for i in 0..config.num_layers {
+        let layer = "model.layers.$i"
+        list_linear(mut out, prefix, "${layer}.self_attn.q_proj", q_out, hidden, config.qkv_bias)
+        list_linear(mut out, prefix, "${layer}.self_attn.k_proj", kv_out, hidden, config.qkv_bias)
+        list_linear(mut out, prefix, "${layer}.self_attn.v_proj", kv_out, hidden, config.qkv_bias)
+        list_linear(mut out, prefix, "${layer}.self_attn.o_proj", hidden, q_out, config.o_bias)
+        list_linear(mut out, prefix, "${layer}.mlp.gate_proj", config.intermediate_size, hidden, config.mlp_bias)
+        list_linear(mut out, prefix, "${layer}.mlp.up_proj", config.intermediate_size, hidden, config.mlp_bias)
+        list_linear(mut out, prefix, "${layer}.mlp.down_proj", hidden, config.intermediate_size, config.mlp_bias)
+        push_spec(mut out, prefix, "${layer}.input_layernorm.weight", [hidden])
+        push_spec(mut out, prefix, "${layer}.post_attention_layernorm.weight", [hidden])
+    }
+    push_spec(mut out, prefix, "model.norm.weight", [hidden])
+    if !config.tie_word_embeddings {
+        list_linear(mut out, prefix, "lm_head", config.vocab_size, hidden, false)
+    }
+}
+
+priv fn list_linear(mut out: Vec<bt.nn.ParamSpec>, prefix: str, name: str, out_features: u64, in_features: u64, bias: bool) -> () {
+    push_spec(mut out, prefix, "${name}.weight", [out_features, in_features])
+    if bias { push_spec(mut out, prefix, "${name}.bias", [out_features]) }
+}
+
+priv fn push_spec(mut out: Vec<bt.nn.ParamSpec>, prefix: str, name: str, shape: [u64]) -> () {
+    out.push(bt.nn.ParamSpec { name: "${prefix}${name}", shape: shape.to_vec() })
+}
+
+priv fn assign_parameter(mut m: Llama, name: str, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
+    if bt.nn.strip_field(name, "model") is .Some(rest) {
+        assign_model(mut m.model, m.config, rest, move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "lm_head") is .Some(rest) {
+        if m.config.tie_word_embeddings { fail .UnknownName { name: rest.clone() } }
+        let head = std.mem.replace(mut m.lm_head, LmHead.Tied)
+        match move head {
+            .Own(linear) => {
+                assign_linear(mut linear, rest, m.config.vocab_size, m.config.hidden_size, false, move t) catch {
+                    e => { m.lm_head = .Own(linear); fail e }
+                }
+                m.lm_head = .Own(linear)
+            }
+            .Tied => fail .UnknownName { name: rest.clone() }
+        }
+        return
+    }
+    fail .UnknownName { name: name.clone() }
+}
+
+priv fn assign_model(mut model: Model, config: bt.hub.ModelConfig, name: str, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
+    let hidden = config.hidden_size
+    let q_out = config.num_heads * config.head_dim
+    let kv_out = config.num_kv_heads * config.head_dim
+    if bt.nn.strip_field(name, "embed_tokens") is .Some(rest) {
+        if rest != "weight" { fail .UnknownName { name: rest.clone() } }
+        model.embed_tokens.weight = take_param("weight", [config.vocab_size, hidden], move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "norm") is .Some(rest) {
+        if rest != "weight" { fail .UnknownName { name: rest.clone() } }
+        model.norm.weight = take_param("weight", [hidden], move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "layers") is .Some(rest) {
+        let parts = rest.split_once(".") catch {
+            NotFound => fail .UnknownName { name: name.clone() }
+        }
+        let i = std.num.parse_u64(parts.before) catch {
+            std.Malformed | std.Overflow => fail .UnknownName { name: name.clone() }
+        }
+        if i >= model.layers.len() { fail .UnknownName { name: name.clone() } }
+        assign_layer(mut model.layers[i], config, parts.after, q_out, kv_out, hidden, move t)?
+        return
+    }
+    fail .UnknownName { name: name.clone() }
+}
+
+priv fn assign_layer(
+    mut layer: DecoderLayer,
+    config: bt.hub.ModelConfig,
+    name: str,
+    q_out: u64,
+    kv_out: u64,
+    hidden: u64,
+    move t: bt.Tensor,
+) -> () fails { bt.nn.ParamError } {
+    if bt.nn.strip_field(name, "self_attn") is .Some(rest) {
+        assign_attention(mut layer.self_attn, config, rest, q_out, kv_out, hidden, move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "mlp") is .Some(rest) {
+        assign_mlp(mut layer.mlp, config, rest, hidden, move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "input_layernorm") is .Some(rest) {
+        if rest != "weight" { fail .UnknownName { name: rest.clone() } }
+        layer.input_layernorm.weight = take_param("weight", [hidden], move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "post_attention_layernorm") is .Some(rest) {
+        if rest != "weight" { fail .UnknownName { name: rest.clone() } }
+        layer.post_attention_layernorm.weight = take_param("weight", [hidden], move t)?
+        return
+    }
+    fail .UnknownName { name: name.clone() }
+}
+
+priv fn assign_attention(
+    mut attn: Attention,
+    config: bt.hub.ModelConfig,
+    name: str,
+    q_out: u64,
+    kv_out: u64,
+    hidden: u64,
+    move t: bt.Tensor,
+) -> () fails { bt.nn.ParamError } {
+    if bt.nn.strip_field(name, "q_proj") is .Some(rest) {
+        assign_linear(mut attn.q_proj, rest, q_out, hidden, config.qkv_bias, move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "k_proj") is .Some(rest) {
+        assign_linear(mut attn.k_proj, rest, kv_out, hidden, config.qkv_bias, move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "v_proj") is .Some(rest) {
+        assign_linear(mut attn.v_proj, rest, kv_out, hidden, config.qkv_bias, move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "o_proj") is .Some(rest) {
+        assign_linear(mut attn.o_proj, rest, hidden, q_out, config.o_bias, move t)?
+        return
+    }
+    fail .UnknownName { name: name.clone() }
+}
+
+priv fn assign_mlp(mut mlp: Mlp, config: bt.hub.ModelConfig, name: str, hidden: u64, move t: bt.Tensor) -> () fails { bt.nn.ParamError } {
+    if bt.nn.strip_field(name, "gate_proj") is .Some(rest) {
+        assign_linear(mut mlp.gate_proj, rest, config.intermediate_size, hidden, config.mlp_bias, move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "up_proj") is .Some(rest) {
+        assign_linear(mut mlp.up_proj, rest, config.intermediate_size, hidden, config.mlp_bias, move t)?
+        return
+    }
+    if bt.nn.strip_field(name, "down_proj") is .Some(rest) {
+        assign_linear(mut mlp.down_proj, rest, hidden, config.intermediate_size, config.mlp_bias, move t)?
+        return
+    }
+    fail .UnknownName { name: name.clone() }
+}
+
+priv fn assign_linear(
+    mut linear: bt.nn.Linear,
+    name: str,
+    out_features: u64,
+    in_features: u64,
+    bias: bool,
+    move t: bt.Tensor,
+) -> () fails { bt.nn.ParamError } {
+    if name == "weight" {
+        linear.weight = take_param("weight", [out_features, in_features], move t)?
+        return
+    }
+    if name == "bias" && bias {
+        linear.bias = .Some(take_param("bias", [out_features], move t)?)
+        return
+    }
+    fail .UnknownName { name: name.clone() }
+}
+
+priv fn take_param(name: str, want: [u64], move t: bt.Tensor) -> bt.Tensor fails { bt.nn.ParamError } {
+    let got = bt.shape(t)
+    if got != want.to_vec() { fail .ShapeMismatch { name: name.clone(), want: want.to_vec(), got } }
+    t
 }
 
 priv enum StepFail {
