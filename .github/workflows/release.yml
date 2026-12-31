@@ -39,10 +39,6 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends musl-dev
       - run: tools/release.sh "${VERSION#v}"
-      # TEMPORARY CONTROL
-      - run: |
-          mkdir -p runs/home
-          HOME=$PWD/runs/home dist/bloodtorch-*/bloodtorch run HuggingFaceTB/SmolLM2-135M-Instruct --download --prompt "What is the capital of France?"
       - if: github.event_name == 'push'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
