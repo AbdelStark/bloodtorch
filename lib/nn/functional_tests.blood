@@ -114,3 +114,35 @@ test "functional operations are recorded with what their backward rules read" {
         assert bt.Autograd.take().entries.is_empty()
     }
 }
+
+/// `silu` without its recording block.
+priv fn silu_without_tape(x: bt.Tensor) -> bt.Tensor fails { bt.TensorError } {
+    let input = x.as_view()
+    let shape = bt.shape(input)
+    let out = bt.kernel_buffer("silu", shape)?
+    bt.ops.silu(bt.to_vec(input), mut out)
+    bt.tape_output("silu", move out, shape, bt.dtype(input), .None)?
+}
+
+test "NoGrad records nothing and adds no allocation" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad } {
+        let x = bt.requires_grad(uneven([4, 5])?)
+        let start = std.perf.heap_allocs()
+        let plain = silu_without_tape(x)?
+        let middle = std.perf.heap_allocs()
+        let got = silu(x)?
+        assert std.perf.heap_allocs() - middle == middle - start
+        assert bt.to_vec(got) == bt.to_vec(plain) && got.node.is_none()
+        assert bt.Autograd.take().entries.is_empty()
+    }
+    provide { bt.Device.CpuHost, bt.Autograd.Record } {
+        // The count would show a recorded operation.
+        let x = bt.requires_grad(uneven([4, 5])?)
+        let start = std.perf.heap_allocs()
+        let _plain = silu_without_tape(x)?
+        let middle = std.perf.heap_allocs()
+        let _got = silu(x)?
+        assert std.perf.heap_allocs() - middle > middle - start
+        assert bt.Autograd.take().entries.len() == 2
+    }
+}

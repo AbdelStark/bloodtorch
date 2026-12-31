@@ -30,7 +30,7 @@ export default {
     { title: 'Specification', folder: 'docs/spec', out: 'spec' },
     { title: 'Design records', folder: 'docs/rfcs', out: 'rfcs' },
     { title: 'Reference', pages: [
-      ['docs/error-codes.md', 'error-codes'], ['spec/README.md', 'lean-specification'], ['fixtures/README.md', 'fixtures'],
+      ['docs/error-codes.md', 'error-codes'], ['docs/effects.md', 'effects'], ['spec/README.md', 'lean-specification'], ['fixtures/README.md', 'fixtures'],
       ['bench/README.md', 'bench'], ['CHANGELOG.md', 'changelog'],
     ] },
   ],

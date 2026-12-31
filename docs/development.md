@@ -73,7 +73,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `core` | Linux x86-64, macOS arm64 | `tools/ci/check_toolchain.sh && blood check && blood lint && blood test --release` |
 | `spec` | Linux x86-64 | See [spec/README.md](../spec/README.md#checks) |
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
-| `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, `python3 tools/ci/compile_fail.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, `uv run python generate.py ops --check`, `uv run python generate.py grads --check`, `uv run python generate.py tiny --check`, `uv run python generate.py tokenizer --check`, and `uv run python generate.py llm --check` |
+| `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, `python3 tools/ci/compile_fail.py`, `python3 tools/ci/effects.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, `uv run python generate.py ops --check`, `uv run python generate.py grads --check`, `uv run python generate.py tiny --check`, `uv run python generate.py tokenizer --check`, and `uv run python generate.py llm --check` |
 | `wasm` | Linux x86-64 | `python3 tools/fetch_tokenizers.py && python3 tools/fetch_models.py && node wasm/test/parity.mjs && node wasm/test/abi.mjs && node --test site/test && node bench/wasm/test.mjs && node bench/wasm/run.mjs --out runs/wasm.json` |
 | `parity` | Linux x86-64, macOS arm64 | `python3 tools/fetch_tokenizers.py`, then `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, `tokenizer`, `tokenizer --case codepoints`, `llm --case tiny`, and `fingerprint` |
 | `model` | Linux x86-64 | `python3 tools/fetch_models.py`, then `blood run --release bt.bench.parity.main -- llm --case smollm2-135m-instruct`. On `main` and nightly, also `llm --case qwen2.5-0.5b-instruct` |
@@ -91,6 +91,10 @@ Part of the specification is enforced by the compiler. `tools/ci/compile_fail.py
 
 - `refused.blood`: the program. Its first line says what is wrong, and starts with the identifier of the invariant if there is one. Its second line is `// Must be refused with <code>.`
 - `accepted.blood`: the same program with only the mistake corrected. It must compile, so the first program is refused for the stated reason and no other.
+
+### Effects
+
+[effects.md](effects.md) lists the `needs` clause of every public function. `python3 tools/ci/effects.py` fails when the code differs from it, so a new effect is visible in review. After an intended change, run it with `--write` and commit the table. The script also builds one program under `Autograd.NoGrad` and one under `Autograd.Record`, and fails if the first contains tape code.
 
 ### Benchmark warnings
 
