@@ -14,7 +14,6 @@ namespace bt.wasm
                 | bt.TensorError.RankMismatch { .. }
                 | bt.TensorError.DimOutOfRange { .. }
                 | bt.TensorError.NumelMismatch { .. }
-                | bt.TensorError.DTypeMismatch { .. }
                 | bt.TensorError.RankTooLarge { .. }
                 | bt.TensorError.SizeOverflow { .. } => -3
             RunError.BufferSmall => -4

@@ -172,13 +172,7 @@ def check_error_codes(files: dict[str, str]):
             yield f"lib tests: missing {code}"
 
 
-# Variants that no code raises, so no test can trigger them.
-UNRAISED = {
-    # RFC-0003 declares it. Every operation promotes or converts instead of refusing a dtype.
-    "TensorError.DTypeMismatch",
-}
 ERROR_ENUM = re.compile(r"\bpub enum (\w*Error)\s*\{(.*?)^\}", re.DOTALL | re.MULTILINE)
-FAIL = re.compile(r"(.*?)\bfail\b(.*)")
 # Lines that name a variant without expecting it: alternatives, codes, a fake that fails, and arms that reject.
 NOT_EXPECTED = re.compile(r"(?<!\|)\|(?!\|)|\.code\(\)|\bfail\b|=> false|= false")
 
@@ -186,23 +180,19 @@ NOT_EXPECTED = re.compile(r"(?<!\|)\|(?!\|)|\.code\(\)|\bfail\b|=> false|= false
 def check_error_variants(files: dict[str, str]):
     """TST-1. It reads names only, so it does not see which of two equally named variants a test expects."""
     code = {path: code_only(text) for path, text in files.items() if in_packages(path, PACKAGES)}
-    expected, raised = [], []
-    for path, text in code.items():
-        if not is_test(path):
-            raised += [m for m in map(FAIL.match, text.splitlines()) if m]
-        elif path != "lib/error_codes_tests.blood":
-            expected += [line for line in text.splitlines() if not NOT_EXPECTED.search(line)]
+    expected = [
+        line
+        for path, text in code.items()
+        if is_test(path) and path != "lib/error_codes_tests.blood"
+        for line in text.splitlines()
+        if not NOT_EXPECTED.search(line)
+    ]
     for path, text in code.items():
         if not path.startswith("lib/") or is_test(path):
             continue
         for error, body in ERROR_ENUM.findall(text):
             for variant in re.findall(r"\b[A-Z]\w*", re.sub(r"\{[^}]*\}", "", body)):
-                named = re.compile(rf"\.{variant}\b")
-                if f"{error}.{variant}" in UNRAISED:
-                    # An arm that catches the variant and passes it on does not raise it.
-                    if any(named.search(m[2]) and not named.search(m[1]) for m in raised):
-                        yield f"{path}: TST-1: {error}.{variant} is raised now, so remove it from UNRAISED and test it"
-                elif not any(map(named.search, expected)):
+                if not any(map(re.compile(rf"\.{variant}\b").search, expected)):
                     yield f"{path}: TST-1: no test triggers {error}.{variant}"
 
 

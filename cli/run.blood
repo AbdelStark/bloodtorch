@@ -260,7 +260,6 @@ priv fn load_model() -> bt.models.llama.Llama needs { bt.HubIO } fails { Stop } 
         bt.TensorError.RankMismatch { op, want, got } => fail tensor_failed(.RankMismatch { op, want, got })
         bt.TensorError.DimOutOfRange { op, dim, rank } => fail tensor_failed(.DimOutOfRange { op, dim, rank })
         bt.TensorError.NumelMismatch { op, want, got } => fail tensor_failed(.NumelMismatch { op, want, got })
-        bt.TensorError.DTypeMismatch { op, want, got } => fail tensor_failed(.DTypeMismatch { op, want, got })
         bt.TensorError.RankTooLarge { got } => fail tensor_failed(.RankTooLarge { got })
         bt.TensorError.SizeOverflow { op } => fail tensor_failed(.SizeOverflow { op })
     }
