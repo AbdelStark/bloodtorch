@@ -47,6 +47,7 @@ Run from the repository root:
 | `blood test` | All tests, unoptimized |
 | `blood test --release` | All tests, optimized, as shipped |
 | `blood test lib -k <text>` | Tests of one package whose name contains the text |
+| `blood test lib/hub --fuzz 60s` | Mutation fuzz of the header, index, configuration, and tokenizer parsers |
 | `blood test cli --release` | Command-line tests |
 | `blood run --release bt.cli.main -- run <model> --prompt <text>` | Generate text from a local checkpoint |
 | `blood pkg lock` | Regenerate `package.lock` after a manifest or pin change |
@@ -81,6 +82,8 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `pages` | Linux x86-64 | `uv run --locked --directory tools python snippets.py`, then `site/demo/build.sh` and `node site/test.mjs` |
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
+
+The scheduled workflow also runs `blood test lib/hub --fuzz 60s` on Linux x86-64.
 
 ### Benchmark warnings
 
