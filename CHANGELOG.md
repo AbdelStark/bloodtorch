@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Mutation fuzzing of the header, index, configuration, and tokenizer JSON parsers, with a scheduled CI run.
 - Migration guide from PyTorch, with snippet pairs checked by `tools/snippets.py`.
 - Site gate that runs the playground in headless Chromium, Firefox, and WebKit.
 - OQ-4 resolved: headless WebKit gates the playground storage path.
