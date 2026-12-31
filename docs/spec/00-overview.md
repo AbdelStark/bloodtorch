@@ -65,7 +65,7 @@ Evidence for v0.1.0. The [full run](https://github.com/AbdelStark/bloodtorch/act
 | SC-2 | Met | 199 operation, 60 Lean and 51 gradient cases on arm64 and x86-64, none pending. The same cases in WebAssembly since [#237](https://github.com/AbdelStark/bloodtorch/pull/237) |
 | SC-3 | Met | 500 texts with equal ids for both checkpoints on arm64, x86-64 and in WebAssembly |
 | SC-4 | Met | The `model` gate, with SmolLM2-135M-Instruct on each change and Qwen2.5-0.5B-Instruct on `main` and at night |
-| SC-5 | Open | The `site` gate passes in Chromium, Firefox and WebKit. The check in Safari by hand is not done yet |
+| SC-5 | Met | The `site` gate passes in Chromium, Firefox and WebKit. The check in Safari by hand is recorded in [#102](https://github.com/AbdelStark/bloodtorch/issues/102) |
 | SC-6 | Met | [The published module and snapshots are those of the gates](https://github.com/AbdelStark/bloodtorch/issues/100#issuecomment-8260190200) |
 
 ## Deviations from the PRD

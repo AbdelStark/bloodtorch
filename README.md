@@ -31,11 +31,11 @@
 An open model is a file of numbers and a modest amount of arithmetic. bloodtorch writes that arithmetic so that you can read all of it: no C++ underneath, no Python on top, no unsafe code in the library. PyTorch is the reference it is tested against, and a Lean 4 model settles what the indices should do.
 
 > [!IMPORTANT]
-> bloodtorch is pre-alpha. It generates text from two small models, on one CPU thread or in a browser. No interface is stable, and there are no binaries to download yet. [Limits](#limits) has the rest.
+> bloodtorch is pre-alpha. It generates text from two small models, on one CPU thread or in a browser. No interface is stable. [Limits](#limits) has the rest.
 
 ## Quick start
 
-You need [Blood](https://github.com/anomalyco/blood) and a C compiler (Clang 16 or later on Linux), on Linux or an Apple Silicon Mac.
+The [release](https://github.com/AbdelStark/bloodtorch/releases/tag/v0.1.0) has the command for Linux x86-64 and Apple Silicon. [Installation](docs/guides/installation.md) shows how to use it. To build it yourself, you need [Blood](https://github.com/anomalyco/blood) and a C compiler (Clang 16 or later on Linux), on Linux or an Apple Silicon Mac.
 
 ```sh
 git clone https://github.com/AbdelStark/bloodtorch && cd bloodtorch
@@ -97,11 +97,11 @@ Package {
 }
 ```
 
-Then add the [first pre-alpha version](https://github.com/AbdelStark/bloodtorch/releases/tag/v0.1.0-alpha.0), whose package is called `bt`, and run it. Any interface can still change.
+Then add [version 0.1.0](https://github.com/AbdelStark/bloodtorch/releases/tag/v0.1.0), whose package is called `bt`, and run it. Any interface can still change.
 
 ```sh
 cd hello
-blood pkg add github:AbdelStark/bloodtorch@v0.1.0-alpha.0 --path lib --name bt
+blood pkg add github:AbdelStark/bloodtorch@v0.1.0 --path lib --name bt
 blood run
 ```
 
@@ -126,7 +126,7 @@ CI on `main` loads both, and compares hidden states, logits and generated token 
 | Checkpoints | Validation and loading of safetensors, download over HTTPS |
 | Text | Byte-level BPE, ChatML templates, greedy and top-p sampling |
 | Programs | `bloodtorch run`, and the playground in WebAssembly |
-| Missing for 0.1 | Release binaries, a stable interface |
+| Missing | A stable interface, threads, quantization |
 
 The [issues](https://github.com/AbdelStark/bloodtorch/issues) are newer than this table.
 

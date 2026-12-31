@@ -4,6 +4,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-31
+
+The first release. It generates text from SmolLM2-135M-Instruct and Qwen2.5-0.5B-Instruct on the command line, and from SmolLM2 in a browser. Any interface can change in 0.2.
+
+### Known limits
+
+- The kernels are tested against PyTorch and a Lean model, on the inputs in `fixtures/`. The theorems are about the Lean model, not about the kernels.
+- The TLS implementation behind `--download` is not audited. The files of the two checkpoints are checked against recorded digests, other files are not (R-6).
+- The compiler is young. The version is pinned to Blood 0.0.28, and another version can break or miscompile the code (R-5).
+- One CPU thread, one prompt at a time, no quantization. Other checkpoints of the same architectures may load, and none is tested.
+- The macOS binary needs macOS 15 on Apple Silicon and is not notarized.
+
 ### Changed
 
 - The library package is called `bt`, like its namespace, and no longer `bloodtorch`. Blood refuses a fetched package that declares names outside its own, so the library could not be used from another repository. A manifest that depends on it now says `Dep { name: "bt" }`.
@@ -22,6 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Release archives for macOS arm64 and Linux x86-64 with build provenance, `bloodtorch.wasm`, snapshots and `SHA256SUMS`, built and tested from a tag.
 - `bloodtorch-bench` measures `load` and `encode`, also in WebAssembly, and `matmul` in WebAssembly through the export `bt_run_linear`. The schema `bench.v1` has the two new names. `decode` no longer counts the last call, which only selects a token.
 - `bloodtorch run --download` and `--revision` fetch a model from the Hugging Face hub, resume, and check pinned digests. `LoadError.DigestMismatch` with code `load.digest_mismatch`.
 - `bloodtorch run --stats`, `--json` and `--trace`, `BLOODTORCH_LOG=debug`, and the JSON schema `events.v1`.
