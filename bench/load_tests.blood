@@ -1,0 +1,7 @@
+namespace bt.bench
+
+test "the encoded text has the length of the protocol" {
+    assert repeated("abc", 7) == "abcabca"
+    assert repeated("abc", 6) == "abcabc"
+    assert repeated("abc", 2) == "ab"
+}

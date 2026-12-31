@@ -1,0 +1,276 @@
+{
+  "schema": "bloodtorch.bench.v1",
+  "protocol": "v0.1",
+  "created": "2026-12-31T15:14:35Z",
+  "source": {
+    "commit": "02c53fa760c694ace545c96161ae5b4880ddd887",
+    "dirty": false
+  },
+  "toolchain": {
+    "blood": "0.0.28",
+    "cpu_target": "default",
+    "flags": [
+      "--release"
+    ]
+  },
+  "target": "wasm32-unknown-unknown",
+  "host": {
+    "cpu": "Apple M4 Max",
+    "cores": 16,
+    "memory_bytes": 51539607552,
+    "os": "Darwin 25.6.0",
+    "runner": "local",
+    "js_engine": "Node 24.22.1"
+  },
+  "model": {
+    "repo": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "dtype": "bf16"
+  },
+  "results": [
+    {
+      "name": "memory",
+      "params": {
+        "stage": "load"
+      },
+      "unit": "bytes",
+      "iterations": 1,
+      "warmup": 0,
+      "batch": 1,
+      "samples": 1,
+      "median": 298319872,
+      "q1": 298319872,
+      "q3": 298319872,
+      "min": 298319872,
+      "max": 298319872
+    },
+    {
+      "name": "prefill",
+      "params": {
+        "prompt_tokens": 32
+      },
+      "unit": "tokens/s",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 115.85560951590911,
+      "q1": 115.83684199809503,
+      "q3": 115.9609356597996,
+      "min": 115.32913403137493,
+      "max": 116.20389108584047
+    },
+    {
+      "name": "prefill",
+      "params": {
+        "prompt_tokens": 128
+      },
+      "unit": "tokens/s",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 114.60672393333657,
+      "q1": 114.59267173149863,
+      "q3": 114.66134536501107,
+      "min": 114.55320112432177,
+      "max": 114.6849613072652
+    },
+    {
+      "name": "prefill",
+      "params": {
+        "prompt_tokens": 512
+      },
+      "unit": "tokens/s",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 104.04252806775244,
+      "q1": 104.02192546514131,
+      "q3": 104.04270247071713,
+      "min": 103.88802894186406,
+      "max": 104.06359266473775
+    },
+    {
+      "name": "decode",
+      "params": {
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      },
+      "unit": "ms/token",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 310,
+      "median": 24.321687,
+      "q1": 24.25743775,
+      "q3": 24.393062,
+      "min": 24.123542,
+      "max": 24.668166,
+      "p95": 24.480140249999998
+    },
+    {
+      "name": "memory",
+      "params": {
+        "stage": "decode"
+      },
+      "unit": "bytes",
+      "iterations": 1,
+      "warmup": 0,
+      "batch": 1,
+      "samples": 1,
+      "median": 345505792,
+      "q1": 345505792,
+      "q3": 345505792,
+      "min": 345505792,
+      "max": 345505792
+    },
+    {
+      "name": "memory",
+      "params": {
+        "stage": "kv"
+      },
+      "unit": "bytes",
+      "iterations": 1,
+      "warmup": 0,
+      "batch": 1,
+      "samples": 1,
+      "median": 47185920,
+      "q1": 47185920,
+      "q3": 47185920,
+      "min": 47185920,
+      "max": 47185920
+    },
+    {
+      "name": "encode",
+      "params": {
+        "length": 1000000
+      },
+      "unit": "ms",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 437.278667,
+      "q1": 436.650459,
+      "q3": 438.67325,
+      "min": 434.598292,
+      "max": 439.14725
+    },
+    {
+      "name": "load",
+      "params": {},
+      "unit": "ms",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 301.877459,
+      "q1": 301.413791,
+      "q3": 301.888667,
+      "min": 301.156291,
+      "max": 302.016583
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 1,
+        "weight_dtype": "f32"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16,
+      "samples": 100,
+      "median": 26.486722841464363,
+      "q1": 26.365466810098987,
+      "q3": 26.54753469648873,
+      "min": 25.95804031665056,
+      "max": 26.611727881565034
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 32,
+        "weight_dtype": "f32"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 1,
+      "samples": 100,
+      "median": 28.70231973524358,
+      "q1": 28.616192872633178,
+      "q3": 28.746493637776485,
+      "min": 25.363558300510782,
+      "max": 28.83539011451534
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 1,
+        "weight_dtype": "bf16"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 8,
+      "samples": 100,
+      "median": 12.789678472962823,
+      "q1": 12.734071096656399,
+      "q3": 12.804984582694978,
+      "min": 12.32276474428727,
+      "max": 12.842618280789294
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 32,
+        "weight_dtype": "bf16"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 1,
+      "samples": 100,
+      "median": 27.87112550979549,
+      "q1": 27.798867905937044,
+      "q3": 27.90633461587948,
+      "min": 27.54265740456545,
+      "max": 27.995441472612
+    },
+    {
+      "name": "bundle",
+      "params": {
+        "stage": "raw"
+      },
+      "unit": "bytes",
+      "iterations": 1,
+      "warmup": 0,
+      "batch": 1,
+      "samples": 1,
+      "median": 1267076,
+      "q1": 1267076,
+      "q3": 1267076,
+      "min": 1267076,
+      "max": 1267076
+    },
+    {
+      "name": "bundle",
+      "params": {
+        "stage": "gzip"
+      },
+      "unit": "bytes",
+      "iterations": 1,
+      "warmup": 0,
+      "batch": 1,
+      "samples": 1,
+      "median": 472362,
+      "q1": 472362,
+      "q3": 472362,
+      "min": 472362,
+      "max": 472362
+    }
+  ]
+}

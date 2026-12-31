@@ -17,10 +17,10 @@ class BenchTest(unittest.TestCase):
             subprocess.run([*command, "run", "--out", out], cwd=ROOT, check=True)
             snapshot = load(out)
             self.assertEqual(check_document(snapshot), [])
-            self.assertEqual(len(snapshot["results"]), 19)
+            self.assertEqual(len(snapshot["results"]), 21)
             self.assertEqual(snapshot["model"]["repo"], "HuggingFaceTB/SmolLM2-135M-Instruct")
             decode = next(result for result in snapshot["results"] if result["name"] == "decode")
-            self.assertEqual(decode["samples"], 315)
+            self.assertEqual(decode["samples"], 310)
             self.assertIn("p95", decode)
             for result in snapshot["results"]:
                 if "skipped" in result:
@@ -33,7 +33,7 @@ class BenchTest(unittest.TestCase):
             self.assertIn(f'toolchain: "{snapshot["toolchain"]["blood"]}"', pin)
 
             compare = subprocess.run([*command, "compare", out, out], cwd=ROOT, capture_output=True, text=True)
-            self.assertEqual((compare.returncode, compare.stdout.count("unchanged: ")), (0, 19))
+            self.assertEqual((compare.returncode, compare.stdout.count("unchanged: ")), (0, 21))
             for wrong in (["--only", "bundle"], ["--out"], ["--fast", "1"]):
                 usage = subprocess.run([*command, "run", *wrong], cwd=ROOT, capture_output=True, text=True)
                 self.assertEqual((usage.returncode, usage.stdout), (2, ""))

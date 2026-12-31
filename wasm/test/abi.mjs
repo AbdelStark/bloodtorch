@@ -287,6 +287,10 @@ function expect(name, condition, detail) {
 function testNativeIds(dir) {
   const files = loadFiles(dir);
   const { exports, view } = instantiate(files);
+  const buffer = alloc(exports, 32);
+  const linear = (inputs) => exports.bt_run_linear(buffer, inputs, buffer, 2, buffer, 0, buffer + 16, 1, 2, 1);
+  expect("linear refuses a wrong length", linear(3) === -3 && linear(2) === 0, `got ${linear(3)} and ${linear(2)}`);
+  exports.blood_free(buffer, 32);
   expect("abi version", exports.bt_abi_version() === 1, `got ${exports.bt_abi_version()}`);
   const handle = exports.bt_model_open(64);
   expect("tiny open", handle !== 0n, lastError(exports, view));

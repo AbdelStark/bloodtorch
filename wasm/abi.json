@@ -18,6 +18,7 @@
     "bt_model_close:function",
     "bt_model_open:function",
     "bt_run_case:function",
+    "bt_run_linear:function",
     "bt_timings:function",
     "bt_tokenizer_close:function",
     "bt_tokenizer_decode:function",

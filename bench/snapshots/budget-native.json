@@ -1,0 +1,380 @@
+{
+  "schema": "bloodtorch.bench.v1",
+  "protocol": "v0.1",
+  "created": "2026-12-31T15:13:31.04257Z",
+  "source": {
+    "commit": "02c53fa760c694ace545c96161ae5b4880ddd887",
+    "dirty": false
+  },
+  "toolchain": {
+    "blood": "0.0.28",
+    "cpu_target": "default",
+    "flags": [
+      "--release"
+    ]
+  },
+  "target": "aarch64-apple-darwin",
+  "host": {
+    "cpu": "Apple M4 Max",
+    "cores": 16,
+    "memory_bytes": 51539607552,
+    "os": "Darwin 25.6.0",
+    "runner": "local",
+    "js_engine": null
+  },
+  "model": {
+    "repo": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "dtype": "bf16"
+  },
+  "results": [
+    {
+      "name": "memory",
+      "params": {
+        "stage": "load"
+      },
+      "unit": "bytes",
+      "iterations": 1,
+      "warmup": 0,
+      "batch": 1,
+      "samples": 1,
+      "median": 289259520.0,
+      "q1": 289259520.0,
+      "q3": 289259520.0,
+      "min": 289259520.0,
+      "max": 289259520.0
+    },
+    {
+      "name": "prefill",
+      "params": {
+        "prompt_tokens": 32
+      },
+      "unit": "tokens/s",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 112.89732914025596,
+      "q1": 112.60521536614851,
+      "q3": 113.35289766562742,
+      "min": 111.45623495565047,
+      "max": 113.58979101530169
+    },
+    {
+      "name": "prefill",
+      "params": {
+        "prompt_tokens": 128
+      },
+      "unit": "tokens/s",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 109.95611055459479,
+      "q1": 109.92215633208595,
+      "q3": 109.98195823306251,
+      "min": 109.7748814174639,
+      "max": 110.37596997583218
+    },
+    {
+      "name": "prefill",
+      "params": {
+        "prompt_tokens": 512
+      },
+      "unit": "tokens/s",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 96.98910245012179,
+      "q1": 96.94920007264253,
+      "q3": 97.05820129200413,
+      "min": 96.85467516405647,
+      "max": 97.09644260179476
+    },
+    {
+      "name": "decode",
+      "params": {
+        "prompt_tokens": 128,
+        "new_tokens": 64
+      },
+      "unit": "ms/token",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 310,
+      "median": 18.9789375,
+      "q1": 18.89097925,
+      "q3": 19.07314625,
+      "min": 18.757208,
+      "max": 19.537333,
+      "p95": 19.1641061
+    },
+    {
+      "name": "memory",
+      "params": {
+        "stage": "decode"
+      },
+      "unit": "bytes",
+      "iterations": 1,
+      "warmup": 0,
+      "batch": 1,
+      "samples": 1,
+      "median": 336756736.0,
+      "q1": 336756736.0,
+      "q3": 336756736.0,
+      "min": 336756736.0,
+      "max": 336756736.0
+    },
+    {
+      "name": "memory",
+      "params": {
+        "stage": "kv"
+      },
+      "unit": "bytes",
+      "iterations": 1,
+      "warmup": 0,
+      "batch": 1,
+      "samples": 1,
+      "median": 47185920.0,
+      "q1": 47185920.0,
+      "q3": 47185920.0,
+      "min": 47185920.0,
+      "max": 47185920.0
+    },
+    {
+      "name": "load",
+      "params": {},
+      "unit": "ms",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 229.910291,
+      "q1": 227.591958,
+      "q3": 230.635458,
+      "min": 226.105833,
+      "max": 231.503709
+    },
+    {
+      "name": "encode",
+      "params": {
+        "length": 1000000
+      },
+      "unit": "ms",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 325.432,
+      "q1": 324.856542,
+      "q3": 326.112666,
+      "min": 324.411875,
+      "max": 326.160916
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 1,
+        "weight_dtype": "f32"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16,
+      "samples": 100,
+      "median": 26.34653519247795,
+      "q1": 26.23033268088737,
+      "q3": 26.415950097223753,
+      "min": 25.7836929586418,
+      "max": 26.474858679135007
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 32,
+        "weight_dtype": "f32"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 1,
+      "samples": 100,
+      "median": 26.16115720290113,
+      "q1": 26.011184723799875,
+      "q3": 26.21781379430347,
+      "min": 25.449066454288126,
+      "max": 26.28894620161337
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 1,
+        "weight_dtype": "bf16"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16,
+      "samples": 100,
+      "median": 15.12958420899161,
+      "q1": 15.078135786518075,
+      "q3": 15.157600562092087,
+      "min": 14.925034674685293,
+      "max": 15.204572184730527
+    },
+    {
+      "name": "matmul",
+      "params": {
+        "input_rows": 32,
+        "weight_dtype": "bf16"
+      },
+      "unit": "GFLOP/s",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 1,
+      "samples": 100,
+      "median": 25.803508986844733,
+      "q1": 25.745574311708573,
+      "q3": 25.821038593980294,
+      "min": 23.34532447067729,
+      "max": 25.868102750402482
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "softmax",
+        "length": 192
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 2048,
+      "samples": 100,
+      "median": 0.0007825927734375,
+      "q1": 0.0007822214355468751,
+      "q3": 0.0007847291259765626,
+      "min": 0.0007807822265625,
+      "max": 0.00079624462890625
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "rms_norm",
+        "length": 576
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16384,
+      "samples": 100,
+      "median": 0.00012038421630859375,
+      "q1": 0.00012024053955078125,
+      "q3": 0.00012084262084960937,
+      "min": 0.00012018328857421874,
+      "max": 0.0001224111328125
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "layer_norm",
+        "length": 576
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 8192,
+      "samples": 100,
+      "median": 0.00022938287353515624,
+      "q1": 0.000229089111328125,
+      "q3": 0.0002300377197265625,
+      "min": 0.0002280782470703125,
+      "max": 0.0002324473876953125
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "silu",
+        "length": 1536
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 256,
+      "samples": 100,
+      "median": 0.005386556640625,
+      "q1": 0.00537662890625,
+      "q3": 0.0053964023437500005,
+      "min": 0.00537434765625,
+      "max": 0.0054817734375
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "gelu",
+        "length": 1536
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 512,
+      "samples": 100,
+      "median": 0.0038605966796875,
+      "q1": 0.00385634326171875,
+      "q3": 0.0038742875976562497,
+      "min": 0.003847736328125,
+      "max": 0.003962728515625
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "gelu_tanh",
+        "length": 1536
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 128,
+      "samples": 100,
+      "median": 0.01034895703125,
+      "q1": 0.0103271484375,
+      "q3": 0.010403482421875,
+      "min": 0.010322265625,
+      "max": 0.0105670546875
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "rope",
+        "length": 576
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 16384,
+      "samples": 100,
+      "median": 0.00008855694580078125,
+      "q1": 0.00008841893005371093,
+      "q3": 0.00008875971984863282,
+      "min": 0.0000883890380859375,
+      "max": 0.00009146624755859375
+    },
+    {
+      "name": "kernels",
+      "params": {
+        "kernel": "attend",
+        "length": 192
+      },
+      "unit": "ms",
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 256,
+      "samples": 100,
+      "median": 0.004207435546875,
+      "q1": 0.00419344140625,
+      "q3": 0.004231853515625,
+      "min": 0.0040935859375,
+      "max": 0.004484375
+    }
+  ]
+}

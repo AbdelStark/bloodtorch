@@ -57,7 +57,7 @@ Refresh typed views after `memory.grow`. Pass `u64` values as `BigInt`.
 
 A second call with the same handle while a call is in progress returns `-10`. A trap poisons the instance. Discard it.
 
-The kernel exports `bt_fingerprint`, `bt_run_case`, and the tokenizer handles remain. `wasm/abi.json` lists every import and export.
+The kernel exports `bt_fingerprint`, `bt_run_case`, and the tokenizer handles remain. `bt_run_linear` is for [the benchmark](../../bench/README.md). `wasm/abi.json` lists every import and export.
 
 ## Timings
 

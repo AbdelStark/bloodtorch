@@ -118,6 +118,7 @@ function benchClaim() {
     if (snap.source?.dirty) fail(`${path} is dirty`)
     if (!/^[0-9a-f]{40}$/.test(snap.source?.commit ?? '')) fail(`${path} has no commit`)
     if (!snap.host?.cpu || !snap.host?.runner || !snap.created) fail(`${path} is missing host or date`)
+    if (snap.host.js_engine) continue
     // A snapshot can hold one benchmark only.
     const matmul = snap.results.find((row) => row.name === 'matmul' && row.params?.input_rows === 1)
     if (matmul && (!latest || snap.created > latest.created)) latest = { ...snap, path, matmul }

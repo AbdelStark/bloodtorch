@@ -18,9 +18,18 @@ const PREFILL_WARMUP = 1;
 const PREFILL_ITERATIONS = 5;
 const DECODE_WARMUP = 1;
 const DECODE_ITERATIONS = 5;
-const PREFILL_MIN_NS = 1_000_000n;
+const LOAD_WARMUP = 1;
+const LOAD_ITERATIONS = 5;
+const ENGLISH_PATH = path.join(ROOT, "LICENSE-APACHE");
+const ENGLISH_BYTES = 1_000_000;
+const WEIGHT_ROWS = 576;
+const WEIGHT_COLUMNS = 1536;
+const MATMUL_WARMUP = 20;
+const MATMUL_ITERATIONS = 100;
+const MIN_SAMPLE_NS = 1_000_000n;
 const GZIP_BUDGET = Math.floor(1.5 * 1024 * 1024);
-const USAGE = `usage: node bench/wasm/run.mjs [--only prefill|decode|memory|bundle] [--out <file>]`;
+const USAGE = `usage: node bench/wasm/run.mjs [--only prefill|decode|memory|load|encode|matmul|bundle] [--out <file>]`;
+const MODEL_BENCHMARKS = ["prefill", "decode", "memory", "load", "encode"];
 const SECTION_NAMES = {
   0: "custom",
   1: "type",
@@ -79,14 +88,14 @@ function parseArgs(argv) {
     const value = argv[i + 1];
     if (value === undefined) return null;
     if (flag === "--out") out = value;
-    else if (flag === "--only" && ["prefill", "decode", "memory", "bundle"].includes(value)) only = value;
+    else if (flag === "--only" && [...MODEL_BENCHMARKS, "matmul", "bundle"].includes(value)) only = value;
     else return null;
   }
   return { out, only };
 }
 
 function needsModel(only) {
-  return only !== "bundle";
+  return only === null || MODEL_BENCHMARKS.includes(only);
 }
 
 function commandOutput(program, args, extraEnv = {}) {
@@ -294,7 +303,8 @@ function generate(exports, view, handle, prompt, maxNew) {
     tokens += 1;
     chunks.push(Buffer.concat(pieces));
     if (first) first = false;
-    else times.push(Number(process.hrtime.bigint() - tokenStart) / 1e6);
+    // The last call selects a token and does not run the model.
+    else if (tokens < maxNew) times.push(Number(process.hrtime.bigint() - tokenStart) / 1e6);
     if (tokens >= maxNew) break;
   }
   exports.blood_free(outPtr, 256);
@@ -381,7 +391,7 @@ function benchPrefill(exports, view, handle, prompt, text) {
     const start = process.hrtime.bigint();
     for (let i = 0; i < batch; i++) prefillOnce(exports, view, handle, text);
     const elapsed = process.hrtime.bigint() - start;
-    if (elapsed < PREFILL_MIN_NS) {
+    if (elapsed < MIN_SAMPLE_NS) {
       batch *= 2;
       samples.length = 0;
     } else {
@@ -405,7 +415,7 @@ function benchDecode(exports, view, handle, prompt, text, golden) {
   for (let i = 0; i < DECODE_ITERATIONS; i++) {
     last = generate(exports, view, handle, text, prompt.new_tokens);
     checkGolden(last.bytes, golden);
-    if (last.times.length !== prompt.new_tokens - 1) fail("decode kept the wrong number of token times");
+    if (last.times.length !== prompt.new_tokens - 2) fail("decode kept the wrong number of token times");
     times.push(...last.times);
   }
   const native = nativeBytes(text);
@@ -422,6 +432,86 @@ function benchDecode(exports, view, handle, prompt, text, golden) {
   result.samples = times.length;
   result.p95 = percentile([...times].sort((a, b) => a - b), 0.95);
   return result;
+}
+
+// Files and a ready model with its tokenizer. The warmup run fills the file cache.
+function benchLoad(exports, view, files) {
+  const times = [];
+  for (let i = 0; i < LOAD_WARMUP + LOAD_ITERATIONS; i++) {
+    files.clear();
+    const start = process.hrtime.bigint();
+    for (const [name, data] of loadFiles(MODEL_DIR)) files.set(name, data);
+    const handle = exports.bt_model_open(MAX_SEQ);
+    const elapsed = process.hrtime.bigint() - start;
+    if (handle === 0n) fail(`model open failed: ${lastError(exports, view)}`);
+    if (exports.bt_model_close(handle) !== 0) fail("model close failed");
+    if (i >= LOAD_WARMUP) times.push(Number(elapsed) / 1e6);
+  }
+  return measured("load", {}, "ms", LOAD_WARMUP, 1, times);
+}
+
+function benchEncode(exports, view, tokenizer) {
+  const license = fs.readFileSync(ENGLISH_PATH);
+  const text = Buffer.alloc(ENGLISH_BYTES, license);
+  const times = [];
+  for (let i = 0; i < LOAD_WARMUP + LOAD_ITERATIONS; i++) {
+    const start = process.hrtime.bigint();
+    const ids = encodeText(exports, view, tokenizer, text);
+    const elapsed = process.hrtime.bigint() - start;
+    if (Buffer.compare(decodeIds(exports, view, tokenizer, ids), text) !== 0) fail("the encoded text does not decode to itself");
+    if (i >= LOAD_WARMUP) times.push(Number(elapsed) / 1e6);
+  }
+  return measured("encode", { length: ENGLISH_BYTES }, "ms", LOAD_WARMUP, 1, times);
+}
+
+function benchMatmul() {
+  const { exports } = instantiate(new Map());
+  // A linear congruential generator: the same numbers in each run.
+  let state = 1;
+  const values = (n) => Float32Array.from({ length: n }, () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 31 - 1;
+  });
+  const weights = values(WEIGHT_ROWS * WEIGHT_COLUMNS);
+  const wide = alloc(exports, weights.length * 4, 4);
+  const half = alloc(exports, weights.length * 2, 2);
+  const x = alloc(exports, 32 * WEIGHT_COLUMNS * 4, 4);
+  const out = alloc(exports, 32 * WEIGHT_ROWS * 4, 4);
+  new Float32Array(exports.memory.buffer, wide, weights.length).set(weights);
+  new Uint16Array(exports.memory.buffer, half, weights.length).set(new Uint32Array(weights.buffer).map((bits) => bits >>> 16));
+  new Float32Array(exports.memory.buffer, x, 32 * WEIGHT_COLUMNS).set(values(32 * WEIGHT_COLUMNS));
+  const results = [];
+  for (const dtype of ["f32", "bf16"]) {
+    for (const rows of [1, 32]) {
+      const linear = (runs) => {
+        const lengths = dtype === "f32" ? [weights.length, 0] : [0, weights.length];
+        const status = exports.bt_run_linear(
+          x, rows * WEIGHT_COLUMNS, wide, lengths[0], half, lengths[1], out, rows * WEIGHT_ROWS, WEIGHT_COLUMNS, runs,
+        );
+        if (status !== 0) fail(`linear failed with status ${status}`);
+      };
+      const outBits = () => Buffer.from(exports.memory.buffer.slice(out, out + rows * WEIGHT_ROWS * 4));
+      linear(MATMUL_WARMUP);
+      const got = outBits();
+      linear(0);
+      if (Buffer.compare(got, outBits()) !== 0) fail("linear differs from the reference kernel");
+      let batch = 1;
+      const rates = [];
+      while (rates.length < MATMUL_ITERATIONS) {
+        const start = process.hrtime.bigint();
+        linear(batch);
+        const elapsed = process.hrtime.bigint() - start;
+        if (elapsed < MIN_SAMPLE_NS) {
+          batch *= 2;
+          rates.length = 0;
+        } else {
+          rates.push((2 * rows * WEIGHT_COLUMNS * WEIGHT_ROWS * batch) / Number(elapsed));
+        }
+      }
+      results.push(measured("matmul", { input_rows: rows, weight_dtype: dtype }, "GFLOP/s", MATMUL_WARMUP, batch, rates));
+    }
+  }
+  return results;
 }
 
 function kvBytes(config, maxSeq) {
@@ -568,9 +658,12 @@ function main() {
         fail(`PB-8: linear memory grew from ${afterDecode} to ${runtime.memory().buffer.byteLength} during decode`);
       }
     }
-    exports.bt_tokenizer_close(tokenizer);
     if (exports.bt_model_close(handle) !== 0) fail("model close failed");
+    if ((options.only ?? "encode") === "encode") results.push(benchEncode(exports, view, tokenizer));
+    exports.bt_tokenizer_close(tokenizer);
+    if ((options.only ?? "load") === "load") results.push(benchLoad(exports, view, files));
   }
+  if ((options.only ?? "matmul") === "matmul") results.push(...benchMatmul());
   if ((options.only ?? "bundle") === "bundle") results.push(...benchBundle());
   writeSnapshot(snapshot(results, model), options.out);
 }

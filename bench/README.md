@@ -9,10 +9,12 @@ The native run uses SmolLM2-135M-Instruct at the revision pinned in [`fixtures/m
 | Benchmark | Settings |
 |---|---|
 | `prefill` | Prompt lengths 32, 128, 512; 1 warmup, 5 iterations; tokens/s |
-| `decode` | 128-token prompt, 64 new tokens; 1 warmup run, 5 iterations; every per-token time kept; the first decoded token is excluded; ms/token, with p95 |
+| `decode` | 128-token prompt, 64 new tokens; 1 warmup run, 5 iterations; every per-token time kept; the first call and the last, which only selects a token, are excluded; ms/token, with p95 |
 | `matmul` | 576 by 1536 weights in `f32` and `bf16`, 1 and 32 input rows; 20 warmups, 100 iterations |
 | `kernels` | Each other kernel on one row with the sizes of SmolLM2-135M, 128 + 64 cached rows for `attend`; 20 warmups, 100 iterations |
 | `memory` | Peak resident memory after load and after decode, and KV-cache bytes |
+| `load` | Model and tokenizer from files; 1 warmup, which fills the file cache, 5 iterations; ms |
+| `encode` | 1,000,000 bytes of English text, `LICENSE-APACHE` repeated; 1 warmup, 5 iterations; ms |
 
 The decode ids are compared with the golden in `protocol.json`. A mismatch discards the result, exits 1, and writes no snapshot. If the platform cannot report peak memory, that result is marked `skipped` and is never written as zero.
 
@@ -26,15 +28,15 @@ From the repository root, on an idle machine and with a committed tree:
 blood run --release bt.bench.main -- run --out runs/base.json
 ```
 
-`--only prefill`, `--only decode`, `--only matmul`, `--only kernels`, or `--only memory` runs one of them. Without `--out` the snapshot goes to standard output. Always pass `--release` and no other build flag: the program cannot see how it was compiled, and the snapshot states what the protocol prescribes. `BLOOD_CPU` is recorded as `cpu_target`.
+`--only` with a name from the table runs one of them. Without `--out` the snapshot goes to standard output. Always pass `--release` and no other build flag: the program cannot see how it was compiled, and the snapshot states what the protocol prescribes. `BLOOD_CPU` is recorded as `cpu_target`.
 
-The WebAssembly runner takes the same `--out` flag. `--only` accepts `prefill`, `decode`, `memory`, or `bundle`:
+The WebAssembly runner takes the same `--out` flag. `--only` accepts `bundle` too, and not `kernels`:
 
 ```sh
 node bench/wasm/run.mjs --out runs/wasm.json
 ```
 
-`matmul` measures `bt.ops.linear`. The run stops without a snapshot if the result differs from the reference kernel in any bit. `kernels` times the other kernels of `bt.ops`, in ms for one row.
+`matmul` measures `bt.ops.linear`, in WebAssembly through the export `bt_run_linear`. The run stops without a snapshot if the result differs from the reference kernel in any bit. `kernels` times the other kernels of `bt.ops`, in ms for one row.
 
 ## Compare
 
@@ -56,5 +58,6 @@ Snapshots of the reference machine are committed under `bench/snapshots/` and mu
 | `kernels-vectorized.json` | the other kernels of `bt.ops`, and `matmul` again |
 | `prefill-by-position.json` | prefill with one position per pass over the weights |
 | `prefill-blocks.json` | prefill with 32 positions per pass |
+| `budget-native.json`, `budget-wasm.json` | every benchmark, for the [performance budget](../docs/spec/08-performance-budget.md#budgets) |
 
-Other programs kept every core busy during the first four. The `matmul` samples for 32 input rows last longest and suffered most, above all with the scalar kernel, so the results for 1 row show the gain best.
+Other programs kept every core busy during the first four. The `matmul` samples for 32 input rows last longest and suffered most, above all with the scalar kernel, so the results for 1 row show the gain best. The later ones were repeated until every result but `kernels` had an interquartile range under 3 percent of its median, or 5 percent for the budget.
