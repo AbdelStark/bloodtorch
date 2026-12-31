@@ -11,6 +11,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { apiReference } from './api.mjs'
+import { benchmarks, chart, checkSnapshot } from './bench.mjs'
 import { code, escape, unescape } from './markdown.mjs'
 import site from './site.mjs'
 
@@ -69,6 +70,7 @@ function renderMarkdown(source, { link = (href) => href, highlight = true } = {}
   html = html.replace(/<\/table>/g, '</table></div>')
   html = html.replace(/<pre><code(?: class="language-([\w-]+)")?>([\s\S]*?)<\/code><\/pre>/g, (_, language, body) => {
     const text = unescape(body.replace(/\n$/, ''))
+    if (language === 'chart') return chart(JSON.parse(text))
     if (language === 'mermaid') {
       return `<details class="diagram"><summary>Diagram source (Mermaid). GitHub draws it.</summary><pre tabindex="0"><code>${escape(text)}</code></pre></details>`
     }
@@ -103,30 +105,31 @@ function proofClaim() {
 <p>The theorems are about the Lean model. Differential tests connect it to the code. They do not bound rounding error, and they are not proofs of the Blood kernels.</p>`
 }
 
-function benchClaim() {
-  const required = ['bench/snapshots/matmul-vectorized.json', 'bench/snapshots/kernels-vectorized.json']
-  for (const path of required) readGenerated(path)
-  const folder = join(root, 'bench/snapshots')
-  if (!existsSync(folder)) fail('bench/snapshots is missing')
-  const files = readdirSync(folder).filter((name) => name.endsWith('.json')).sort()
-  if (!files.length) fail('bench/snapshots has no snapshot')
-  let latest = null
-  for (const name of files) {
+function loadSnapshots() {
+  for (const name of ['matmul-vectorized', 'kernels-vectorized']) readGenerated(`bench/snapshots/${name}.json`)
+  return readdirSync(join(root, 'bench/snapshots')).filter((name) => name.endsWith('.json')).map((name) => {
     const path = `bench/snapshots/${name}`
-    let snap
-    try { snap = JSON.parse(readGenerated(path)) } catch { fail(`${path} is not JSON`) }
-    if (snap.schema !== 'bloodtorch.bench.v1') fail(`${path} is not a bench.v1 snapshot`)
-    if (snap.source?.dirty) fail(`${path} is dirty`)
-    if (!/^[0-9a-f]{40}$/.test(snap.source?.commit ?? '')) fail(`${path} has no commit`)
-    if (!snap.host?.cpu || !snap.host?.runner || !snap.created) fail(`${path} is missing host or date`)
+    try {
+      const snap = JSON.parse(read(path))
+      checkSnapshot(path, snap)
+      return { ...snap, path }
+    } catch (error) {
+      fail(error instanceof SyntaxError ? `${path} is not JSON` : error.message)
+    }
+  })
+}
+const snapshots = loadSnapshots()
+
+function benchClaim() {
+  let latest = null
+  for (const snap of snapshots) {
     if (snap.host.js_engine) continue
     // A snapshot can hold one benchmark only.
     const matmul = snap.results.find((row) => row.name === 'matmul' && row.params?.input_rows === 1)
-    if (matmul && (!latest || snap.created > latest.created)) latest = { ...snap, path, matmul }
+    if (matmul && (!latest || snap.created > latest.created)) latest = { ...snap, matmul }
   }
   if (!latest) fail('bench/snapshots has no matmul result for 1 row')
   const { matmul } = latest
-  if (typeof matmul.median !== 'number' || !Number.isFinite(matmul.median)) fail(`${latest.path} has no finite matmul result for 1 row`)
   const when = latest.created.slice(0, 10)
   return `<p>Latest snapshot of <code>matmul</code>, <code>${escape(latest.path)}</code>, commit <a href="${repo}/commit/${latest.source.commit}">${latest.source.commit.slice(0, 7)}</a>, ${escape(when)}, ${escape(latest.host.cpu)}, ${escape(latest.host.runner)}.</p>
 <p><code>matmul</code> of one row of <code>f32</code>: median ${matmul.median.toFixed(2)} ${escape(matmul.unit)}. These numbers describe that machine and that commit. They are not a comparison with another library.</p>`
@@ -190,8 +193,10 @@ function linker(page) {
   }
 }
 
+// What the build adds to a page.
+const generated = { 'site/docs/api.md': apiPage, 'site/docs/benchmarks.md': () => benchmarks(snapshots, repo) }
 for (const page of pages) {
-  const source = read(page.source) + (page.source === 'site/docs/api.md' ? `\n${apiPage()}\n` : '')
+  const source = `${read(page.source)}\n${generated[page.source]?.() ?? ''}\n`
   Object.assign(page, renderMarkdown(source, { link: linker(page), highlight: !site.plain }))
   if (!page.title) fail(`${page.source} has no first-level heading`)
   page.label = page.path === 'docs/index.html' ? 'Introduction' : page.title.replace(/^(RFC-\d+):\s*/, (_, id) => `${id.slice(4)} `).replace(/^(\d\d)[.\s—:-]*\s+/, '$1 ')
