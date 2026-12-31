@@ -1,0 +1,9 @@
+// KV-3: a key slice is held across a write.
+// Must be refused with live_view.
+namespace slice_across_write
+
+pub fn first_key(mut cache: bt.KvCache, k: [f32], v: [f32]) -> f32 fails { bt.CacheError } {
+    let row = cache.keys(0, 0)
+    cache.write(0, k, v)?
+    row[0]
+}

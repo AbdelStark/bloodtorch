@@ -1,6 +1,7 @@
+// TEN-2: a layout built outside the library could point past a buffer.
+// Must be refused with privacy_violation.
 namespace layout_construction
 
-// Must be refused with privacy_violation: a layout made here could point past a buffer (TEN-2).
 pub fn out_of_bounds() -> bt.Layout {
     bt.Layout { dims: [1; 6], strides: [0; 6], rank: 0, offset: 1000 }
 }

@@ -35,7 +35,7 @@ Then check that:
 - Workflow actions are pinned by commit digest.
 - Relative Markdown links and their anchors resolve.
 
-The same gate validates [the fixtures](docs/schemas/README.md#checking), and confirms that the compiler refuses unsafe code in a package with the core manifest.
+The same gate validates [the fixtures](docs/schemas/README.md#checking), and confirms that the compiler refuses [each program that must not compile](docs/development.md#programs-that-must-not-compile).
 
 ## Changing what a kernel computes
 

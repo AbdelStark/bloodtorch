@@ -1,0 +1,6 @@
+namespace layout_construction
+
+pub fn in_bounds() -> bt.Layout fails { bt.TensorError } {
+    let shape: [u64] = [2, 3]
+    bt.Layout.contiguous(shape)?
+}

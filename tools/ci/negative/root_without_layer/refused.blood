@@ -1,0 +1,7 @@
+// A program root provides no layer for a service that it reaches.
+// Must be refused with service_wiring.
+namespace root_without_layer
+
+priv fn draw() -> f32 needs { bt.Rng } { bt.Rng.uniform() }
+
+pub fn main() -> () { let _ = draw() }
