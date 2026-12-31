@@ -21,10 +21,11 @@ export default {
   ],
   docs: [
     { title: 'Guides', pages: [
-      ['site/docs/index.md', 'index'], ['docs/development.md', 'development'], ['site/docs/tensors.md', 'tensors'],
-      ['docs/guides/modules.md', 'modules'], ['docs/guides/loading.md', 'loading'], ['docs/guides/playground.md', 'playground'],
+      ['site/docs/index.md', 'index'], ['docs/guides/installation.md', 'installation'], ['site/docs/tensors.md', 'tensors'],
+      ['docs/guides/modules.md', 'modules'], ['docs/guides/services.md', 'services'], ['docs/guides/loading.md', 'loading'],
+      ['docs/guides/generation.md', 'generation'], ['docs/guides/cli.md', 'cli'], ['docs/guides/playground.md', 'playground'], ['docs/guides/wasm.md', 'wasm'],
       ['docs/guides/migration.md', 'migration'], ['site/docs/from-pytorch.md', 'from-pytorch'],
-      ['site/docs/accuracy.md', 'accuracy'], ['site/docs/demo.md', 'demo'], ['site/docs/status.md', 'status'],
+      ['site/docs/accuracy.md', 'accuracy'], ['docs/guides/lean-parity.md', 'lean-parity'], ['docs/development.md', 'development'], ['site/docs/demo.md', 'demo'], ['site/docs/status.md', 'status'],
       ['CONTRIBUTING.md', 'contributing'], ['SECURITY.md', 'security'],
     ] },
     { title: 'Specification', folder: 'docs/spec', out: 'spec' },

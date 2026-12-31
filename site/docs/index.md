@@ -21,8 +21,9 @@ Take an unmodified Llama or Qwen2 checkpoint from Hugging Face, load it, and gen
 | You want to | Read |
 |---|---|
 | Watch a mask being computed | [The demo](demo.md) |
-| Build the library | [Development](../../docs/development.md) |
-| Learn the types | [Tensors](tensors.md), [Modules](../../docs/guides/modules.md), [Loading](../../docs/guides/loading.md) |
+| Install it | [Installation](../../docs/guides/installation.md) |
+| Learn the library | [Tensors](tensors.md), [Modules](../../docs/guides/modules.md), [Services](../../docs/guides/services.md), [Loading](../../docs/guides/loading.md), [Generation](../../docs/guides/generation.md) |
 | Translate from PyTorch | [Migration from PyTorch](../../docs/guides/migration.md) |
-| Know how far to trust the numbers | [Accuracy](accuracy.md) |
+| Know how far to trust the numbers | [Accuracy](accuracy.md), [Lean parity](../../docs/guides/lean-parity.md) |
+| Work on bloodtorch | [Development](../../docs/development.md) |
 | Look up an error | [Error codes](../../docs/error-codes.md) |

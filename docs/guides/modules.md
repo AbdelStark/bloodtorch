@@ -2,6 +2,8 @@
 
 A layer is a struct that implements [`bt.nn.Module`](../rfcs/RFC-0007-module-protocol.md#trait). The trait lists parameters by dotted name and stores a tensor under a name. `forward` is a method on the concrete type, because trait methods cannot declare effects.
 
+A module needs no registration and no base class. To load a checkpoint into one, see [Loading](loading.md).
+
 ## Names
 
 `named_parameters` appends one [`ParamSpec`](../rfcs/RFC-0007-module-protocol.md#trait) per parameter, in declaration order. Names start with the `prefix` the caller passes. A checkpoint key such as `model.layers.0.self_attn.q_proj.weight` is that prefix plus the field names of the modules that own the tensor.

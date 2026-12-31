@@ -4,6 +4,42 @@
 
 `Session.open` checks the prompt and the sampling values, allocates a `KvCache` and a `BufferPool`, and prefills the prompt. The model is borrowed for each call and is never stored. `Session.next` selects one token from the current logits, then runs `Llama.step` unless generation is done. `Session.close` releases the cache and the scratch buffers.
 
+This program generates three tokens from a small model whose weights are all zero. Every logit is equal, so greedy decoding picks the lowest id:
+
+```blood
+namespace demo
+
+priv const CONFIG: str = r#"{"model_type":"llama","vocab_size":32,"hidden_size":8,"intermediate_size":16,
+    "num_hidden_layers":1,"num_attention_heads":2,"max_position_embeddings":16,"rms_norm_eps":1e-5,
+    "hidden_act":"silu","eos_token_id":2}"#
+
+pub fn main() -> u8 {
+    try {
+        // Every weight is zero. `Llama.load` reads a real checkpoint through `bt.HubIO`.
+        let model = bt.models.llama.Llama.new(bt.hub.parse_config(CONFIG, .None)?)?
+        let options = bt.models.GenerateOptions { max_new_tokens: 3, sampling: .Greedy }
+        provide { std.sys.Host, bt.Device.CpuHost, bt.Probe.Off, bt.Rng.Replay(0) } {
+            let session = bt.models.Session.open(model, [5, 6, 7], options, 16)?
+            defer session.close()
+            loop {
+                match session.next(model)? {
+                    .Token(id) => std.sys.Stdio.write_out("$id\n")?
+                    .Done(reason) => { std.sys.Stdio.write_out("${reason}\n")?; break }
+                }
+            }
+        }
+        0
+    } catch { _ => 1 }
+}
+```
+
+```text
+0
+0
+0
+StopReason.MaxTokens
+```
+
 ## Options
 
 `GenerateOptions.max_new_tokens` is the number of ids the session may return. `GenerateOptions.sampling` is `Greedy` or `TopP { temperature, top_p }`. Greedy decoding is plain argmax: the largest logit wins, and the lowest id wins a tie. No processor modifies logits first.
