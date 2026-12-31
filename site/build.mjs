@@ -118,12 +118,15 @@ function benchClaim() {
     if (snap.source?.dirty) fail(`${path} is dirty`)
     if (!/^[0-9a-f]{40}$/.test(snap.source?.commit ?? '')) fail(`${path} has no commit`)
     if (!snap.host?.cpu || !snap.host?.runner || !snap.created) fail(`${path} is missing host or date`)
-    if (!latest || snap.created > latest.created) latest = { ...snap, path }
+    // A snapshot can hold one benchmark only.
+    const matmul = snap.results.find((row) => row.name === 'matmul' && row.params?.input_rows === 1)
+    if (matmul && (!latest || snap.created > latest.created)) latest = { ...snap, path, matmul }
   }
-  const matmul = latest.results.find((row) => row.name === 'matmul' && row.params?.input_rows === 1)
-  if (!matmul || typeof matmul.median !== 'number' || !Number.isFinite(matmul.median)) fail(`${latest.path} has no finite matmul result for 1 row`)
+  if (!latest) fail('bench/snapshots has no matmul result for 1 row')
+  const { matmul } = latest
+  if (typeof matmul.median !== 'number' || !Number.isFinite(matmul.median)) fail(`${latest.path} has no finite matmul result for 1 row`)
   const when = latest.created.slice(0, 10)
-  return `<p>Latest snapshot <code>${escape(latest.path)}</code>, commit <a href="${repo}/commit/${latest.source.commit}">${latest.source.commit.slice(0, 7)}</a>, ${escape(when)}, ${escape(latest.host.cpu)}, ${escape(latest.host.runner)}.</p>
+  return `<p>Latest snapshot of <code>matmul</code>, <code>${escape(latest.path)}</code>, commit <a href="${repo}/commit/${latest.source.commit}">${latest.source.commit.slice(0, 7)}</a>, ${escape(when)}, ${escape(latest.host.cpu)}, ${escape(latest.host.runner)}.</p>
 <p><code>matmul</code> of one row of <code>f32</code>: median ${matmul.median.toFixed(2)} ${escape(matmul.unit)}. These numbers describe that machine and that commit. They are not a comparison with another library.</p>`
 }
 
