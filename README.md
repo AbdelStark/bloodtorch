@@ -31,7 +31,7 @@
 An open model is a file of numbers and a modest amount of arithmetic. bloodtorch writes that arithmetic so that you can read all of it: no C++ underneath, no Python on top, no unsafe code in the library. PyTorch is the reference it is tested against, and a Lean 4 model settles what the indices should do.
 
 > [!IMPORTANT]
-> bloodtorch is pre-alpha. **It cannot turn a prompt into text yet**, because the tokenizer and the command line are not built. No interface is stable. [Limits](#limits) has the rest.
+> bloodtorch is pre-alpha. It generates text from two small models, on one CPU thread or in a browser. No interface is stable, and there are no binaries to download yet. [Limits](#limits) has the rest.
 
 ## Quick start
 
@@ -40,6 +40,19 @@ You need [Blood](https://github.com/anomalyco/blood) and a C compiler (Clang 16 
 ```sh
 git clone https://github.com/AbdelStark/bloodtorch && cd bloodtorch
 blood toolchain install 0.0.28
+blood run --release bt.cli.main -- run HuggingFaceTB/SmolLM2-135M-Instruct --download \
+  --prompt "What is the capital of France?"
+```
+
+```text
+The capital of France is Paris.
+```
+
+The first run downloads 271 MB from Hugging Face into its usual cache. Without `--download` the command opens no connection. The default is greedy decoding, so the same prompt gives the same text. The model is small and often wrong. [Command line](docs/guides/cli.md) has every option, and the [playground](https://abdelstark.github.io/bloodtorch/playground.html) runs the same model in a browser.
+
+To compare the library with what PyTorch computed for small Llama and Qwen2 models:
+
+```sh
 blood run --release bt.bench.parity.main -- llm --case tiny
 ```
 
@@ -47,7 +60,7 @@ blood run --release bt.bench.parity.main -- llm --case tiny
 llm: 12 passed, 0 failed, 0 pending
 ```
 
-That loads small Llama and Qwen2 models (two layers, random weights, made with PyTorch), runs them, and compares the results with what PyTorch computed. `ops` and `grads` in place of `llm --case tiny` do the same for single operations and for gradients.
+`ops` and `grads` in place of `llm --case tiny` do the same for single operations and for gradients.
 
 ## The API
 
@@ -94,33 +107,35 @@ blood run
 
 ## Checkpoints
 
-Version 0.1 targets two unmodified checkpoints from Hugging Face:
+Version 0.1 supports two unmodified checkpoints from Hugging Face:
 
-| Model | Architecture |
-|---|---|
-| SmolLM2-135M-Instruct | Llama |
-| Qwen2.5-0.5B-Instruct | Qwen2 |
+| Model | Architecture | Weights |
+|---|---|---|
+| SmolLM2-135M-Instruct | Llama | 269 MB |
+| Qwen2.5-0.5B-Instruct | Qwen2 | 988 MB |
 
-The headers of both are pinned in [fixtures](fixtures) and checked by the tests. [Loading](docs/guides/loading.md) shows how to load a safetensors checkpoint, in one file or in shards, and [Generation](docs/guides/generation.md) how to get token ids out of it.
+CI on `main` loads both, and compares hidden states, logits and generated token ids with PyTorch. Other checkpoints of these architectures may load, and none is tested. [Loading](docs/guides/loading.md) shows how to load a safetensors checkpoint, in one file or in shards, and [Generation](docs/guides/generation.md) how to generate from the library.
 
 ## Status
 
-| Works | Not built yet |
+| Part | State |
 |---|---|
-| Tensors, views, broadcasting, `f32`, `f16` and `bf16` storage | Tokenizer and chat templates |
-| Matrix product, attention, norms, activations, rotary positions | The `bloodtorch` command |
-| Backward pass, checked against PyTorch gradients | Text from a prompt |
-| Loading and validation of safetensors checkpoints | Playground in the browser |
-| Llama and Qwen2 forward pass, with a KV cache | Published benchmarks |
-| Greedy and top-p sampling over token ids | A stable interface |
+| Tensors | Views, broadcasting, `f32`, `f16` and `bf16` storage |
+| Operations | Matrix product, attention, norms, activations, rotary positions |
+| Autograd | Backward pass, checked against PyTorch gradients |
+| Checkpoints | Validation and loading of safetensors, download over HTTPS |
+| Text | Byte-level BPE, ChatML templates, greedy and top-p sampling |
+| Programs | `bloodtorch run`, and the playground in WebAssembly |
+| Missing for 0.1 | Release binaries, a stable interface |
 
-[docs/roadmap/IMPLEMENTATION.md](docs/roadmap/IMPLEMENTATION.md) lists every unit of work, and the [issues](https://github.com/AbdelStark/bloodtorch/issues) are newer than this table.
+The [issues](https://github.com/AbdelStark/bloodtorch/issues) are newer than this table.
 
 ## Limits
 
-- One thread, on the CPU. No speed is claimed until it is measured.
+- One thread, on the CPU. On an Apple M4 Max with SmolLM2-135M-Instruct and a prompt of 128 tokens, a new token takes 19 ms (median). [The budget](docs/spec/08-performance-budget.md#budgets) has every measured value.
 - No optimizer, no data loader, no GPU. Training at scale is not a goal of 0.1.
-- The parity cases that do not pass yet are listed in [fixtures/pending.json](fixtures/pending.json), not hidden.
+- One prompt at a time. The command keeps no chat history.
+- A parity case that does not pass is listed in [fixtures/pending.json](fixtures/pending.json), not hidden.
 
 ## How it is checked
 
@@ -143,7 +158,7 @@ The [theorems](spec/README.md#what-is-proved) say that views and broadcasts stay
 | `lib/` | The library, package `bt`: no host access, no foreign functions |
 | `host/` | Files, network, clock and randomness |
 | `wasm/` | WebAssembly build and its interface |
-| `cli/` | The future `bloodtorch` command |
+| `cli/` | The `bloodtorch` command |
 | `bench/` | Benchmarks and the parity runner |
 | `spec/` | Lean 4 model and proofs |
 | `fixtures/` | Goldens, tolerances and pinned checkpoint headers |

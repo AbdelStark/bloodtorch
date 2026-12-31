@@ -14,7 +14,7 @@ The first command builds what the front page runs. The second builds the playgro
 node site/test.mjs
 ```
 
-That command rebuilds the site, checks that a missing generated input fails the build, and checks that the proof section says the theorems are about the Lean model. `uv run --locked --directory tools python snippets.py` compiles every Blood snippet in the migration guide and runs the Python snippet beside it. `node --test site/test` checks the inference worker, the API reference and the benchmark page. `npm ci --prefix site` installs Playwright. `node site/test/storage.browser.mjs` checks download and local files in headless Chrome. `node site/test/playground.browser.mjs` checks the playground page. `node site/test/engines.browser.mjs` checks the tiny model in Chromium, Firefox, and WebKit.
+That command rebuilds the site, checks that a missing generated input fails the build, and checks that the proof section says the theorems are about the Lean model. `uv run --locked --directory tools python snippets.py` compiles every Blood snippet in the migration guide and runs the Python snippet beside it. It also runs the program in the main README and compares its output. `node --test site/test` checks the inference worker, the API reference and the benchmark page. `npm ci --prefix site` installs Playwright. `node site/test/storage.browser.mjs` checks download and local files in headless Chrome. `node site/test/playground.browser.mjs` checks the playground page. `node site/test/engines.browser.mjs` checks the tiny model in Chromium, Firefox, and WebKit.
 
 | Path | Content |
 |---|---|

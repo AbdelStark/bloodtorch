@@ -4,7 +4,7 @@ For coding agents, and for people in a hurry. [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## What this is
 
-Tensors, autograd and language-model inference in Blood, with an API that follows PyTorch. It is pre-alpha: there is no tokenizer and no command line, so it cannot turn a prompt into text yet.
+Tensors, autograd and language-model inference in Blood, with an API that follows PyTorch. It is pre-alpha: it generates text from two small checkpoints, on one CPU thread, and no interface is stable.
 
 ## Which source wins
 
