@@ -108,6 +108,16 @@ test "a missing model names the searched paths" {
     }
 }
 
+test "a cache revision that is not text fails with Io" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HF_HOME", "/hf")
+        cache_tree()?
+        std.sys.Fs.write("/hf/hub/models--org--name/refs/main", [0xff, 0xfe])?
+        let refs = "/hf/hub/models--org--name/refs/main"
+        assert (try resolve_model("org/name")).err() == .Some(.Io { file: refs, detail: "revision is not UTF-8" })
+    }
+}
+
 test "a local directory is preferred over the cache" {
     provide { std.sys.MemFs, std.sys.Env.Test } {
         std.sys.Env.Test.set("HF_HOME", "/hf")

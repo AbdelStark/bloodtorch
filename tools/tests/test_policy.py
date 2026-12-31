@@ -166,6 +166,54 @@ class Rules(unittest.TestCase):
             }, "lib tests: missing tensor.shape_mismatch"),
         })
 
+    def test_tst1_every_error_variant_has_a_test_that_triggers_it(self):
+        def tree(test: str) -> dict:
+            enum = "/// Why.\n@derive(Eq) pub enum CacheError {\n    /// Full.\n    Full { max: u64 }\n    TooLarge\n}\n"
+            large = 'test "large" { assert e == .TooLarge }\n'
+            return {"lib/tensor/kv.blood": enum, "lib/tensor/kv_tests.blood": large + test}
+
+        self.assert_accepted({
+            "value": tree('test "full" { assert r.err() == .Some(.Full { max: 1 }) }\n'),
+            "match arm": tree('test "full" { match r {\n CacheError.Full { max } => assert max == 1\n } }\n'),
+        })
+        self.assert_reported({
+            name: (tree(test), "TST-1: no test triggers CacheError.Full")
+            for name, test in {
+                "absent": "",
+                "code only": 'test "full" { assert CacheError.Full { max: 1 }.code() == c }\n',
+                "rejecting arm": 'test "full" { match r {\n .Full { .. } => { ok = false }\n } }\n',
+                "alternative": 'test "full" { match r {\n .Other | .Full { .. } => 1\n } }\n',
+                "comment": "// .Full\n",
+            }.items()
+        })
+
+    def test_tst1_an_exception_ends_when_the_variant_is_raised(self):
+        enum = "@derive(Eq) pub enum TensorError {\n    DTypeMismatch { op: str }\n}\n"
+        raised = "priv fn f() -> () { fail .DTypeMismatch { op: 1 } }\n"
+        self.assert_accepted({"unraised": {"host/error.blood": enum}})
+        self.assert_reported({
+            "raised": ({"lib/tensor/error.blood": "/// Why.\n" + enum + raised}, "DTypeMismatch is raised now"),
+        })
+
+    def test_tst2_every_invariant_has_a_named_test(self):
+        index = "# Data\n## Invariant index\n| Id | Statement |\n|---|---|\n| KV-1 to KV-2 | x |\n| NUM-6 | y |\n\n## Next\n| ZZ-1 | z |\n"
+        blood = 'test "KV-1, and NUM-6: both" {}\n'
+        self.assert_accepted({
+            "compile-fail fixture": {
+                policy.INDEX: index, "lib/a_tests.blood": blood,
+                "tools/ci/negative/a/refused.blood": "// KV-2: a slice is held.\n",
+            },
+            "Python label": {policy.INDEX: index, "lib/a_tests.blood": blood, "tools/tests/test_a.py": '"KV-2 case"'},
+            "Python name": {policy.INDEX: index, "lib/a_tests.blood": blood, "tools/tests/test_a.py": "def test_kv2_case(): ..."},
+        })
+        self.assert_reported({
+            "missing": ({policy.INDEX: index, "lib/a_tests.blood": blood}, "TST-2: no test is named after KV-2"),
+            "not at the start": (
+                {policy.INDEX: index, "lib/a_tests.blood": blood + 'test "holds KV-2" {}\n'},
+                "TST-2: no test is named after KV-2",
+            ),
+        })
+
     def test_links(self):
         target = {"docs/b.md": "# Title\n## A `b` & C\n## Twice\n## Twice\n"}
         self.assert_reported({

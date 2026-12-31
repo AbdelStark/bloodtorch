@@ -34,6 +34,7 @@ Then check that:
 - No public function takes a mutable `TensorView` (`TEN-4`).
 - Workflow actions are pinned by commit digest.
 - Relative Markdown links and their anchors resolve.
+- Some test expects each error variant (`TST-1`), and each invariant in [the index](docs/spec/03-data-model.md#invariant-index) has a test that is named after it (`TST-2`).
 
 The same gate validates [the fixtures](docs/schemas/README.md#checking), and confirms that the compiler refuses [each program that must not compile](docs/development.md#programs-that-must-not-compile).
 
