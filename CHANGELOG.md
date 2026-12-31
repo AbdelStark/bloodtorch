@@ -59,6 +59,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Browser playground that downloads or opens local SmolLM2 files, streams generated text, and shows the seed and per-layer timings.
 - `bloodtorch-bench` measures SmolLM2 prefill, decode, and memory under RFC-0016, and rejects a decode whose ids differ from the golden.
 - `node bench/wasm/run.mjs` measures the same prefill, decode, and memory protocol in WebAssembly, records `bloodtorch.wasm` raw and gzip sizes, and rejects a decode whose text differs from native.
+- `bench` CI gate publishes one snapshot per target, warns on a timing regression, and fails on a malformed snapshot or a missed PB-7, PB-8, or PB-9 limit.
+- `Llama.load` builds a `bf16` skeleton so WebAssembly load stays inside the PB-7 linear-memory budget.
 
 ### Numerics
 

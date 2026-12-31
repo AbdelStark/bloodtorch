@@ -548,8 +548,9 @@ function main() {
         results.push(benchPrefill(exports, view, handle, prompt, promptOf(exports, view, tokenizer, prompt.input_ids)));
       }
     }
+    let text = null;
     if (wantDecode || wantMemory) {
-      const text = promptOf(exports, view, tokenizer, protocol.decode.input_ids);
+      text = promptOf(exports, view, tokenizer, protocol.decode.input_ids);
       const golden = decodeIds(exports, view, tokenizer, protocol.decode.output_ids);
       if (wantDecode) results.push(benchDecode(exports, view, handle, protocol.decode, text, golden));
       else {
@@ -558,9 +559,14 @@ function main() {
       }
     }
     if (wantMemory) {
-      results.push(constant("memory", { stage: "decode" }, "bytes", runtime.memory().buffer.byteLength));
+      const afterDecode = runtime.memory().buffer.byteLength;
+      results.push(constant("memory", { stage: "decode" }, "bytes", afterDecode));
       const config = JSON.parse(files.get("config.json").toString("utf8"));
       results.push(constant("memory", { stage: "kv" }, "bytes", kvBytes(config, protocol.max_seq)));
+      generate(exports, view, handle, text, 8);
+      if (runtime.memory().buffer.byteLength > afterDecode) {
+        fail(`PB-8: linear memory grew from ${afterDecode} to ${runtime.memory().buffer.byteLength} during decode`);
+      }
     }
     exports.bt_tokenizer_close(tokenizer);
     if (exports.bt_model_close(handle) !== 0) fail("model close failed");
