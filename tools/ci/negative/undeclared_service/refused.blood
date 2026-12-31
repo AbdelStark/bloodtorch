@@ -1,0 +1,5 @@
+// API-3: a function without a needs clause calls a service.
+// Must be refused with service_wiring.
+namespace undeclared_service
+
+pub fn draw() -> f32 { bt.Rng.uniform() }

@@ -1,0 +1,6 @@
+Package {
+    name: "slice_across_write"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "bt", source: .Path { path: "../lib" } }]
+}

@@ -1,0 +1,10 @@
+// A provided layer needs a service that nothing provides.
+// Must be refused with missing_provider.
+namespace missing_provider
+
+pub layer RandomTile: bt.Device needs { bt.Rng } {
+    fn kind() -> bt.DeviceKind { .Cpu }
+    fn plan() -> bt.KernelPlan { bt.KernelPlan { weight_tile: 1 + bt.Rng.uniform().to_u64() } }
+}
+
+pub fn tile() -> u64 { provide { RandomTile } { bt.Device.plan().weight_tile } }

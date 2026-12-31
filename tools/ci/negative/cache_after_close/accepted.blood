@@ -1,0 +1,8 @@
+namespace cache_after_close
+
+pub fn length(shape: bt.KvShape) -> u64 fails { bt.CacheError } {
+    let cache = bt.KvCache.open(shape)?
+    let len = cache.seq_len()
+    cache.close()
+    len
+}

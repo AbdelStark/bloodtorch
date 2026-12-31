@@ -118,7 +118,8 @@ Stateful layers hold a `std.sync.Shared<std.sync.Mutex<T>>`, created when `provi
 | Failure | Response |
 |---|---|
 | Function uses a service it does not declare | Compile error `service_wiring` |
-| Root forgets to provide a service | Compile error `missing_provider` |
+| Root forgets to provide a service | Compile error `service_wiring` |
+| Provided layer needs a service that nothing provides | Compile error `missing_provider` |
 | `HubIO.read_at` returns fewer bytes than requested | Layers must fail with `ShortRead`; partial fills are not visible to callers |
 | Entropy source unavailable | `RngLive` construction fails and the CLI exits with an I/O error |
 

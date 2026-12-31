@@ -1,0 +1,8 @@
+// An open cache is dropped.
+// Must be refused with linear_not_consumed.
+namespace dropped_cache
+
+pub fn length(shape: bt.KvShape) -> u64 fails { bt.CacheError } {
+    let cache = bt.KvCache.open(shape)?
+    cache.seq_len()
+}

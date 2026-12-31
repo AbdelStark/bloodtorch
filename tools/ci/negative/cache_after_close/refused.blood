@@ -1,0 +1,9 @@
+// A cache is read after it was closed.
+// Must be refused with use_after_move.
+namespace cache_after_close
+
+pub fn length(shape: bt.KvShape) -> u64 fails { bt.CacheError } {
+    let cache = bt.KvCache.open(shape)?
+    cache.close()
+    cache.seq_len()
+}

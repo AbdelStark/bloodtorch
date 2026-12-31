@@ -1,0 +1,5 @@
+// Unsafe code under the core manifest, which declares no ffi.
+// Must be refused with service_wiring.
+namespace unsafe_core
+
+pub fn read_raw() -> u64 { provide { std.Unsafe } { 1 } }

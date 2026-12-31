@@ -1,0 +1,6 @@
+Package {
+    name: "root_without_layer"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "bt", source: .Path { path: "../lib" } }]
+}
