@@ -86,7 +86,7 @@ bloodtorch run <model> --prompt <text>
     --top-p <x>           default 1.0; requires --temperature above 0
     --seed <n>            default: drawn from the system and reported
     --download            allow fetching missing files over HTTPS
-    --revision <rev>      default main; requires --download
+    --revision <rev>      default the cached commit, else main; requires --download
     --stats               timing summary on standard error
     --trace <file>        write probe tensors in the golden format
     --json                one JSON object per event on standard output

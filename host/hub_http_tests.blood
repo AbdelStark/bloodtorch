@@ -1,0 +1,265 @@
+namespace bt.host
+
+priv const REV: str = "12fd25f77366fa6b3b4b768ec3050bf629380bac"
+priv const PINNED: str = "HuggingFaceTB/SmolLM2-135M-Instruct"
+priv const OK: str = "HTTP/1.1 200 OK\r\nContent-Length: "
+
+priv struct Script { at: u64, sent: u64, seen: Vec<str>, warned: Vec<str> }
+
+priv service Requests {
+    /// The host and the first line of every request, then its `Range`.
+    fn all() -> Vec<str>
+    fn warnings() -> Vec<str>
+}
+
+/// Answers each connection with the next reply, a few bytes at a time. An empty reply refuses it.
+priv layer Server(replies: Vec<str>): Dial, Requests, std.Log {
+    let state: Shared<Mutex<Script>> = Shared.new_mutex<Script>(Script { at: 0, sent: 0, seen: [], warned: [] })
+
+    fn open(host: str, request: str) -> () fails { Broken } {
+        let lines = request.split("\r\n")
+        let line = "$host ${lines[0]}"
+        for l in lines { if l.starts_with("Range: ") { line.push(" ${l}") } }
+        let at = Shared.with_mutex<Script, u64>(state, |mut s: Script| {
+            s.seen.push(line.clone())
+            s.at += 1
+            s.sent = 0
+            s.at
+        })
+        if at > replies.len() || replies[at - 1].is_empty() { fail Broken { detail: "refused" } }
+    }
+
+    fn read(mut into: std.bytes.Bytes) -> u64 fails { Broken } {
+        let (at, sent) = Shared.with_mutex<Script, (u64, u64)>(state, |mut s: Script| { (s.at, s.sent) })
+        let bytes = std.bytes.of_str(replies[at - 1])
+        let left = bytes.len() - sent
+        let n = if left < 50 { left } else { 50 }
+        into.push_bytes(bytes[sent..sent + n].to_vec())
+        Shared.with_mutex<Script, ()>(state, |mut s: Script| { s.sent = sent + n })
+        n
+    }
+
+    fn all() -> Vec<str> { Shared.with_mutex<Script, Vec<str>>(state, |mut s: Script| { s.seen.clone() }) }
+
+    fn warnings() -> Vec<str> {
+        Shared.with_mutex<Script, Vec<str>>(state, |mut s: Script| { s.warned.clone() })
+    }
+
+    fn enabled(_level: std.log.Level, _target: str) -> bool { true }
+
+    fn emit(level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) -> () {
+        if level == .Warn {
+            Shared.with_mutex<Script, ()>(state, |mut s: Script| { s.warned.push(msg.clone()) })
+        }
+    }
+
+    fn begin_span(
+        _level: std.log.Level,
+        _target: str,
+        _parent: Option<std.log.SpanContext>,
+        _name: str,
+        _fields: [std.log.Field],
+    ) -> Option<std.log.SpanOpen> { .None }
+
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) -> () {
+        let _ = open.into_parts()
+    }
+}
+
+priv fn remote(repo: str) -> Remote {
+    Remote { repo: repo.clone(), commit: REV, root: ModelRoot.at("/m") }
+}
+
+priv fn get_line(repo: str, file: str) -> str { "huggingface.co GET /$repo/resolve/$REV/$file HTTP/1.1" }
+
+/// Fetches `file` and returns its text, or the error.
+priv fn fetch(repo: str, file: str) -> Result<str, bt.hub.LoadError> needs { std.sys.Fs, std.Log, Dial } {
+    std.sys.Fs.make_dir_all("/m") ?? ()
+    provide { HubDir(ModelRoot.at("/m")), HubHttp(remote(repo)) } {
+        try {
+            let bytes = Vec.filled(bt.HubIO.size(file)?, 0u8)
+            bt.HubIO.read_at(file, 0, mut bytes)?
+            std.text.from_utf8_lossy(bytes)
+        }
+    }
+}
+
+priv fn stored(file: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("/m/$file") ?? false }
+
+test "a missing file is fetched once and then read from the disk" {
+    provide { std.sys.MemFs, Server(["${OK}5\r\n\r\nhello"]) } {
+        assert fetch("o/n", "a.txt") == .Ok("hello")
+        assert fetch("o/n", "a.txt") == .Ok("hello")
+        assert Requests.all() == [get_line("o/n", "a.txt")]
+        assert !stored("a.txt.part")
+    }
+}
+
+test "an interrupted download resumes where it stopped" {
+    let first = "${OK}10\r\n\r\nhello"
+    let second = "HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\n\r\nworld"
+    provide { std.sys.MemFs, Server([first, second]) } {
+        assert fetch("o/n", "a.txt") == .Ok("helloworld")
+        assert Requests.all() == [get_line("o/n", "a.txt"), "${get_line("o/n", "a.txt")} Range: bytes=5-"]
+    }
+}
+
+test "a server that ignores the range sends the file from its beginning" {
+    provide { std.sys.MemFs, Server(["${OK}10\r\n\r\nhel", "${OK}10\r\n\r\nhelloworld"]) } {
+        assert fetch("o/n", "a.txt") == .Ok("helloworld")
+    }
+}
+
+test "a partial file that the server cannot continue is fetched again" {
+    let gone = "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */5\r\nContent-Length: 0\r\n\r\n"
+    provide { std.sys.MemFs, Server([gone, "${OK}5\r\n\r\nhello"]) } {
+        std.sys.Fs.make_dir_all("/m")?
+        std.sys.Fs.write("/m/a.txt.part", std.bytes.of_str("something else"))?
+        assert fetch("o/n", "a.txt") == .Ok("hello")
+    }
+}
+
+test "ERR-5: a download is interrupted at most three times, and keeps what has arrived" {
+    let more = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 2-9/10\r\n\r\n"
+    provide { std.sys.MemFs, Server(["${OK}10\r\n\r\nhe", more, "", "${OK}10\r\n\r\nhelloworld"]) } {
+        assert fetch("o/n", "a.txt") is .Err(.Io { .. })
+        assert Requests.all().len() == 3
+        assert !stored("a.txt")
+        assert std.sys.Fs.read_text("/m/a.txt.part")? == "he"
+    }
+}
+
+test "ERR-5: only an interrupted download is retried" {
+    let short = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-9/10\r\n\r\nworld"
+    for reply in ["", "HTTP/1.1 500 Oops\r\n\r\n", "HTTP/1.1 200 OK\r\n\r\nhello", "SSH-2.0\r\n\r\n", short] {
+        provide { std.sys.MemFs, Server([reply.clone(), "${OK}5\r\n\r\nhello"]) } {
+            assert fetch("o/n", "a.txt") is .Err(.Io { .. })
+            assert Requests.all().len() == 1
+            assert !stored("a.txt")
+        }
+    }
+}
+
+test "a file that the hub does not have is NotFound" {
+    provide { std.sys.MemFs, Server(["HTTP/1.1 404 Not Found\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"]) } {
+        assert fetch("o/n", "a.txt") == .Err(.NotFound { file: "a.txt" })
+    }
+}
+
+test "a redirect is followed on the same server and to another HTTPS server" {
+    let near = "HTTP/1.1 307 Temporary Redirect\r\nlocation: /api/x?y=%20\r\n\r\n"
+    let far = "HTTP/1.1 302 Found\r\nLocation: https://cdn.example/z\r\n\r\n"
+    provide { std.sys.MemFs, Server([near, far, "${OK}5\r\n\r\nhello"]) } {
+        assert fetch("o/n", "a.txt") == .Ok("hello")
+        assert Requests.all() == [
+            get_line("o/n", "a.txt"),
+            "huggingface.co GET /api/x?y=%20 HTTP/1.1",
+            "cdn.example GET /z HTTP/1.1",
+        ]
+    }
+}
+
+test "SEC-10: a redirect away from HTTPS is refused" {
+    for target in ["http://huggingface.co/a", "//cdn.example/a", "https://cdn.example:80/a", "https://u@cdn.example/a", "ftp://a/b", "https://", "/a b"] {
+        provide { std.sys.MemFs, Server(["HTTP/1.1 302 Found\r\nLocation: $target\r\n\r\n", "${OK}5\r\n\r\nhello"]) } {
+            assert fetch("o/n", "a.txt") == .Err(.Io { file: "a.txt", detail: "a redirect leaves HTTPS" })
+            assert Requests.all().len() == 1
+        }
+    }
+}
+
+test "redirects end" {
+    let again: Vec<str> = []
+    for _i in 0..8 { again.push("HTTP/1.1 302 Found\r\nLocation: /a\r\n\r\n") }
+    provide { std.sys.MemFs, Server(again) } {
+        assert fetch("o/n", "a.txt") == .Err(.Io { file: "a.txt", detail: "too many redirects" })
+        assert Requests.all().len() == 6
+    }
+}
+
+test "a response header is limited" {
+    provide { std.sys.MemFs, Server(["HTTP/1.1 200 OK\r\nX: ${"x".repeat(70000)}"]) } {
+        assert fetch("o/n", "a.txt") == .Err(.Io { file: "a.txt", detail: "the response header is too long" })
+    }
+}
+
+test "SEC-10: a pinned file with another digest is deleted" {
+    provide { std.sys.MemFs, Server(["${OK}861\r\n\r\n${"x".repeat(861)}"]) } {
+        assert fetch(PINNED, "config.json") == .Err(.DigestMismatch { file: "config.json" })
+        assert !stored("config.json")
+        assert !stored("config.json.part")
+    }
+}
+
+test "SEC-10: a pinned file with another length is refused before its body" {
+    provide { std.sys.MemFs, Server(["${OK}862\r\n\r\n${"x".repeat(862)}"]) } {
+        assert fetch(PINNED, "config.json") is .Err(.Io { .. })
+        assert Requests.all().len() == 1
+        assert !stored("config.json")
+    }
+}
+
+test "SEC-10: a file without a recorded digest gives a warning" {
+    provide { std.sys.MemFs, Server(["${OK}5\r\n\r\nhello"]) } {
+        assert fetch("o/n", "a.txt") == .Ok("hello")
+        assert Requests.warnings().len() == 1
+        assert Requests.warnings()[0].starts_with("a.txt was not verified")
+    }
+}
+
+test "a file name in a message is escaped" {
+    provide { std.sys.MemFs, Server(["${OK}5\r\n\r\nhello"]) } {
+        assert fetch("o/n", "a\nb") == .Ok("hello")
+        assert !Requests.warnings()[0].contains("\n")
+    }
+}
+
+test "a file name with a directory is refused without a request" {
+    provide { std.sys.MemFs, Server([]) } {
+        assert fetch("o/n", "../a.txt") == .Err(.UnsafePath { path: "../a.txt" })
+        assert Requests.all().is_empty()
+    }
+}
+
+test "a revision is asked for once and then known" {
+    // Only the first server names the commit. The one that it redirects to does not.
+    let named = "HTTP/1.1 307 Temporary Redirect\r\nX-Repo-Commit: $REV\r\nLocation: /b\r\n\r\n"
+    provide { std.sys.MemFs, std.sys.Env.Test, Server([named, "${OK}2\r\n\r\n{}"]) } {
+        std.sys.Env.Test.set("HF_HOME", "/hf")
+        let first = find_remote("o/n", .Some("v1"))?
+        assert first == find_remote("o/n", .Some("v1"))?
+        let .Some(found) = first else { assert false; return }
+        assert found.commit == REV
+        assert found.root.dir == "/hf/hub/models--o--n/snapshots/$REV"
+        assert Requests.all() == [
+            "huggingface.co GET /o/n/resolve/v1/config.json HTTP/1.1",
+            "huggingface.co GET /b HTTP/1.1",
+        ]
+        // Without a revision, the only snapshot is used, as in a run without a download.
+        assert find_remote("o/n", .None)? == first
+        assert Requests.all().len() == 2
+    }
+}
+
+test "a revision that names no commit or leaves its directory is refused" {
+    provide { std.sys.MemFs, std.sys.Env.Test, Server(["HTTP/1.1 200 OK\r\nX-Repo-Commit: ../../x\r\n\r\n"]) } {
+        std.sys.Env.Test.set("HF_HOME", "/hf")
+        assert (try find_remote("o/n", .Some("main"))).err() is .Some(.Io { .. })
+        assert (try find_remote("o/n", .Some("../x"))).err() == .Some(.UnsafePath { path: "../x" })
+        assert Requests.all().len() == 1
+    }
+}
+
+test "a local directory is not looked up" {
+    provide { std.sys.MemFs, std.sys.Env.Test, NoDial } {
+        std.sys.Fs.make_dir_all("/local")?
+        std.sys.Fs.write("/local/config.json", [])?
+        assert find_remote("/local", .None)?.is_none()
+        assert find_remote("no-slash", .None)?.is_none()
+    }
+}
+
+test "a path segment is encoded" {
+    assert encode_segment("a-b_c.d1") == "a-b_c.d1"
+    assert encode_segment("a b?#%é") == "a%20b%3F%23%25%C3%A9"
+}

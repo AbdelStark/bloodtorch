@@ -18,7 +18,7 @@ pub layer HubDir(move root: ModelRoot): bt.HubIO needs { std.sys.Fs } {
     fn size(file: str) -> u64 fails { bt.hub.LoadError } {
         let path = contained_file(root, file)?
         let st = std.sys.Fs.stat(path) catch {
-            e => raise_io(file, e)?
+            e => fail io_error(file, e)
         }
         if st.kind != .File { fail .Io { file: file.clone(), detail: "not a regular file" } }
         st.len
@@ -38,7 +38,7 @@ pub layer HubDir(move root: ModelRoot): bt.HubIO needs { std.sys.Fs } {
         let bytes = std.sys.Fs.read_exact_at(fd, at, want) catch {
             e => {
                 if e.kind == .UnexpectedEof { fail .ShortRead { file: file.clone(), at, want } }
-                raise_io(file, e)?
+                fail io_error(file, e)
             }
         }
         if bytes.len() != want { fail .ShortRead { file: file.clone(), at, want } }
@@ -55,7 +55,7 @@ priv fn contained_file(root: ModelRoot, file: str) -> str needs { std.sys.Fs } f
         fail .UnsafePath { path: file.clone() }
     }
     let st = std.sys.Fs.stat(resolved) catch {
-        e => raise_io(file, e)?
+        e => fail io_error(file, e)
     }
     if st.kind != .File { fail .NotFound { file: file.clone() } }
     resolved
@@ -63,13 +63,13 @@ priv fn contained_file(root: ModelRoot, file: str) -> str needs { std.sys.Fs } f
 
 priv fn resolve_path(file: str, path: str) -> str needs { std.sys.Fs } fails { bt.hub.LoadError } {
     std.path.resolve(path) catch {
-        e => raise_io(file, e)?
+        e => fail io_error(file, e)
     }
 }
 
-priv fn raise_io<T>(file: str, e: std.sys.IoError) -> T fails { bt.hub.LoadError } {
-    if e.kind == .NotFound { fail .NotFound { file: file.clone() } }
-    fail .Io { file: file.clone(), detail: io_detail(e.kind) }
+priv fn io_error(file: str, e: std.sys.IoError) -> bt.hub.LoadError {
+    if e.kind == .NotFound { return .NotFound { file: file.clone() } }
+    .Io { file: file.clone(), detail: io_detail(e.kind) }
 }
 
 priv fn io_detail(kind: std.sys.IoKind) -> str {

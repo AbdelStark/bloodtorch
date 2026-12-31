@@ -63,6 +63,7 @@ priv fn load_cases() -> Vec<bt.hub.LoadError> {
         .NotFound { file: "model.safetensors" },
         .Io { file: "model.safetensors", detail: "permission denied" },
         .ShortRead { file: "model.safetensors", at: 8, want: 16 },
+        .DigestMismatch { file: "model.safetensors" },
         .HeaderTooLarge { file: "model.safetensors", len: 100000001 },
         .BadHeader { file: "model.safetensors", at: 0, detail: "header must start with {" },
         .BadOffsets { tensor: "weight", begin: 0, end: 4 },
@@ -148,6 +149,7 @@ priv fn documented_codes() -> Vec<str> {
         "load.not_found",
         "load.io",
         "load.short_read",
+        "load.digest_mismatch",
         "load.header_too_large",
         "load.bad_header",
         "load.bad_offsets",
@@ -189,7 +191,7 @@ test "each error type added later extends the test" {
     assert param_codes().len() == 2
     assert cache_codes().len() == 2
     assert model_codes().len() == 4
-    assert load_codes().len() == 17
+    assert load_codes().len() == 18
     assert generate_codes().len() == 3
     assert tokenize_codes().len() == 2
     assert all_codes().len() == documented_codes().len()

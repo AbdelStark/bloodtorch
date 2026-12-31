@@ -60,7 +60,7 @@ test "a missing file gives NotFound" {
     provide { bt.HubIO.Mem(move files) } {
         try { sha256("blob")?; () } catch {
             LoadError.NotFound { file } => { missing = file == "blob" }
-            LoadError.Io { .. } | LoadError.ShortRead { .. } | LoadError.HeaderTooLarge { .. }
+            LoadError.Io { .. } | LoadError.ShortRead { .. } | LoadError.DigestMismatch { .. } | LoadError.HeaderTooLarge { .. }
             | LoadError.BadHeader { .. } | LoadError.BadOffsets { .. } | LoadError.UnsupportedDType { .. }
             | LoadError.DuplicateTensor { .. } | LoadError.MissingTensor { .. }
             | LoadError.UnexpectedTensor { .. } | LoadError.BadIndex { .. } | LoadError.UnsafePath { .. }

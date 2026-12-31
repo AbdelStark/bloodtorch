@@ -14,5 +14,7 @@ toolchain=$(sed -n 's/.*toolchain: *"\(.*\)".*/\1/p' "$root/workspace.blood")
 printf 'Workspace { members: ["lib", "demo"], toolchain: "%s" }\n' "$toolchain" > "$work/workspace.blood"
 mkdir -p "$root/site/demo/out"
 cd "$work"
+# The other members are gone, and so are their dependencies.
+blood pkg lock
 blood pkg fetch
 blood build bloodtorch_site --target wasm32-unknown-unknown --emit cdylib --release -o "$root/site/demo/out/bloodtorch-site.wasm"

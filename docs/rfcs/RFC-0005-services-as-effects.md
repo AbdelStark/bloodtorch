@@ -79,7 +79,7 @@ pub service Probe {
 | `bt_host.RngLive` | host | Draws one seed from `std.sys.Random`, reports it, then behaves as `Replay` |
 | `bt.HubIO.Mem(files)` | core | In-memory files for tests |
 | `bt_host.HubDir(root)` | host | Reads files in one directory |
-| `bt_host.HubHttp(repo, revision)` | host | HTTPS range requests ([RFC-0009](RFC-0009-checkpoint-loading.md)) |
+| `bt_host.HubHttp(remote)` | host | Fetches a missing file over HTTPS, then reads through `HubDir` ([RFC-0009](RFC-0009-checkpoint-loading.md)) |
 | `bt_wasm.HubBrowser` | wasm | Synchronous host imports ([RFC-0015](RFC-0015-wasm-abi-and-playground.md)) |
 | `bt.Probe.Off` | core | `enabled` is `false`; other operations do nothing |
 | `bt.Probe.Collect` | core | Stores named tensors for parity tests, which read them through a second service, `bt.ProbeLog` |

@@ -56,6 +56,7 @@ docs/                      this corpus
 cli, bench -> host -> lib
 wasm -------------> lib
 lib -> regex (first-party package, caps: [])
+host -> tls, tls.io (first-party packages, for downloads)
 ```
 
 `lib` depends on nothing that performs I/O. An edge from `lib` to `host`, `wasm`, or any package with a non-empty capability list is a defect.

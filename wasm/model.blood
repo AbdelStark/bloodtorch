@@ -128,6 +128,7 @@ priv fn load_held(max_seq: u32) -> Result<Held, LoadFail> needs { bt.HubIO } {
         bt.hub.LoadError.NotFound { file } => { load_fail = .Some(.NotFound { file }) }
         bt.hub.LoadError.Io { file, detail } => { load_fail = .Some(.Io { file, detail }) }
         bt.hub.LoadError.ShortRead { file, at, want } => { load_fail = .Some(.ShortRead { file, at, want }) }
+        bt.hub.LoadError.DigestMismatch { file } => { load_fail = .Some(.DigestMismatch { file }) }
         bt.hub.LoadError.HeaderTooLarge { file, len } => { load_fail = .Some(.HeaderTooLarge { file, len }) }
         bt.hub.LoadError.BadHeader { file, at, detail } => { load_fail = .Some(.BadHeader { file, at, detail }) }
         bt.hub.LoadError.BadOffsets { tensor, begin, end } => { load_fail = .Some(.BadOffsets { tensor, begin, end }) }

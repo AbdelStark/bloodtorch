@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -264,6 +265,18 @@ class Tree(unittest.TestCase):
                 "tokenizer_config.json",
                 "model.safetensors",
             ])
+
+    def test_the_download_pins_are_the_models_document(self):
+        document = fixtures.load(fixtures.ROOT / "fixtures" / "models.json")
+        want = {
+            (f"{model['repo']}@{model['revision']}/{file['path']}", str(file["bytes"]), file["sha256"])
+            for model in document["models"]
+            for file in model["files"]
+        }
+        source = (fixtures.ROOT / "host" / "pins.blood").read_text()
+        arms = re.findall(r'"(\S+)" => \{\s*\.Some\(Pin \{ bytes: (\d+), sha256: "(\w+)" \}\)', source)
+        self.assertEqual(len(arms), source.count("=>") - 1)
+        self.assertEqual(set(arms), want)
 
     def test_header_fixtures_list_the_reference_tensors(self):
         expected = {

@@ -20,12 +20,12 @@ blood run --release bt.cli.main -- run <model> --prompt <text>
 | `--top-p <x>` | Default 1.0. Requires `--temperature` above 0 |
 | `--seed <n>` | Replay seed. The default is drawn from the system and reported on standard error |
 | `--download` | Allow fetching missing files over HTTPS |
-| `--revision <rev>` | Default `main`. Requires `--download` |
+| `--revision <rev>` | Default: the cached commit, else `main`. Requires `--download` |
 | `--stats` | [Metrics](#metrics) on standard error |
 | `--json` | [Events](#events) on standard output instead of text |
 | `--trace <file>` | [Probe tensors](#trace) of every position. The prompt can be reconstructed from them |
 
-`--download` allows a fetch when files are missing. The HTTPS host layer is not built, so a missing model with `--download` fails as an I/O error. A model that is already local still runs.
+`--download` fetches the missing files of an `org/name` model into the Hugging Face cache. [Loading](loading.md#download) describes resuming, verification and the limits. A model that is already local still runs. With `--stats`, a line names each file as its download starts, and the load time includes the downloads.
 
 Without `--raw`, the CLI reads `chat_template` from `tokenizer_config.json` and renders ChatML for SmolLM2 or Qwen2.5. An unknown or missing template is a load error. `--system` cannot be used with `--raw`.
 
@@ -35,7 +35,7 @@ Standard output holds only generated text. Errors, the drawn seed, and warnings 
 
 A closed output pipe ends the process with code 0. Generated text written to a terminal has control characters other than newline and tab replaced with U+FFFD. Piped output is unmodified.
 
-Prompts, generated text and token ids never reach standard error. The home directory is shown as `~`. `BLOODTORCH_LOG=debug` adds the model directory, the files that are read and the number of tensors. The command sends nothing over the network.
+Prompts, generated text and token ids never reach standard error. The home directory is shown as `~`. `BLOODTORCH_LOG=debug` adds the model directory, the files that are read and the number of tensors. Without `--download`, the command opens no connection. With it, it sends only the names of the model, revision and files.
 
 ## Metrics
 

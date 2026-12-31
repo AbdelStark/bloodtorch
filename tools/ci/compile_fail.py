@@ -29,6 +29,8 @@ def check(fixture: Path, source: str) -> tuple[int, str]:
         workspace = (ROOT / "workspace.blood").read_text()
         members = f'members: ["lib", "{fixture.name}"]'
         (root / "workspace.blood").write_text(re.sub(r"members: \[.*?\]", members, workspace))
+        # The other members are gone, and so are their dependencies.
+        subprocess.run(["blood", "pkg", "lock", "--offline"], cwd=root, check=True, stdout=subprocess.DEVNULL)
         run = subprocess.run(["blood", "check", "--all-errors"], cwd=root, capture_output=True, text=True)
     return run.returncode, run.stdout + run.stderr
 

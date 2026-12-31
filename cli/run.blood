@@ -6,7 +6,7 @@ priv const PROMPT_LIMIT: u64 = 16777216
 
 /// Loads the model, generates, and writes text or events. Returns the RFC-0012 exit code.
 pub fn run(move opts: Run) -> u8
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random, bt.Device }
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random, bt.host.Dial, bt.Device }
 {
     let started = std.sys.Clock.now()
     let json = opts.json
@@ -25,7 +25,10 @@ pub fn run(move opts: Run) -> u8
 
 // Chooses the probe layer. A trace is opened first, so that a bad path fails before the model loads.
 priv fn observe(move given: Run, started: u64) -> ()
-    needs { std.Log, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random, bt.Device }
+    needs {
+        std.Log, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random,
+        bt.host.Dial, bt.Device
+    }
     fails { Stop }
 {
     let opts = check_run(move given) catch {
@@ -62,23 +65,22 @@ priv fn trace_failed(opts: Run, e: std.sys.IoError) -> Stop {
 priv fn find_and_run(opts: Run, started: u64) -> ()
     needs {
         std.Log, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Random,
-        bt.Device, bt.Probe, Steps
+        bt.host.Dial, bt.Device, bt.Probe, Steps
     }
     fails { Stop }
 {
     let prompt = read_prompt(opts.prompt) catch { e => fail io_failed(e) }
-    let root = bt.host.resolve_model(opts.model) catch {
-        e => {
-            if opts.download {
-                fail .Failed(Failure {
-                    exit: 1,
-                    code: "io",
-                    message: "HTTPS download is not available.\n  Pass a local directory, or an org/name already in the cache."
-                })
+    if opts.download {
+        let found = bt.host.find_remote(opts.model, opts.revision) catch { e => fail load_failed(e) }
+        if found is .Some(remote) {
+            log(.Debug, "model directory ${remote.root.dir}")
+            provide { bt.host.HubDir(remote.root.clone()), bt.host.HubHttp(remote), LoggedHub } {
+                load_and_generate(opts, prompt, started)?
             }
-            fail load_failed(e)
+            return
         }
     }
+    let root = bt.host.resolve_model(opts.model) catch { e => fail load_failed(e) }
     log(.Debug, "model directory ${root.dir}")
     provide { bt.host.HubDir(root), LoggedHub } { load_and_generate(opts, prompt, started)? }
 }
@@ -239,6 +241,7 @@ priv fn load_model() -> bt.models.llama.Llama needs { bt.HubIO } fails { Stop } 
         bt.hub.LoadError.NotFound { file } => fail load_failed(.NotFound { file })
         bt.hub.LoadError.Io { file, detail } => fail load_failed(.Io { file, detail })
         bt.hub.LoadError.ShortRead { file, at, want } => fail load_failed(.ShortRead { file, at, want })
+        bt.hub.LoadError.DigestMismatch { file } => fail load_failed(.DigestMismatch { file })
         bt.hub.LoadError.HeaderTooLarge { file, len } => fail load_failed(.HeaderTooLarge { file, len })
         bt.hub.LoadError.BadHeader { file, at, detail } => fail load_failed(.BadHeader { file, at, detail })
         bt.hub.LoadError.BadOffsets { tensor, begin, end } => fail load_failed(.BadOffsets { tensor, begin, end })
