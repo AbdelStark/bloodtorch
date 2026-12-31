@@ -178,7 +178,7 @@ The kernel parity harness needs only the wasm build and lands in M2. The model A
 
 ## Open Questions
 
-- **OQ-4.** Does headless WebKit in CI support synchronous access handles well enough to gate? Owner: AbdelStark. Resolution: decide in the browser-test issue in v0.1-M5; if not, WebKit runs the local-file source only.
+- **OQ-4.** Does headless WebKit in CI support synchronous access handles well enough to gate? Owner: AbdelStark. Resolved: yes. On ubuntu-24.04, Playwright WebKit 27.2 loaded the tiny model through origin private storage and through local files, and the generated ids matched native. The test uses a persistent Playwright context; an ephemeral context refuses origin private storage.
 
 ## References
 
