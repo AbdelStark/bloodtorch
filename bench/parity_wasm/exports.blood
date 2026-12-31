@@ -1,0 +1,39 @@
+// The parity suites as a WebAssembly module, for tests only. The wasm gate runs it in Node (RFC-0014).
+namespace bt.bench.parity_wasm
+
+/// Runs a suite of `bloodtorch-parity` on the files of `fixtures/` in `files`, a JSON object of texts by
+/// path. Writes the report into `out` and returns its length, or a negative length if it holds the reason
+/// why nothing was compared. A report that does not fit is cut.
+@export("bt_parity") pub fn bt_parity(suite: [u8], files: [u8], mut out: [u8]) -> i32 {
+    provide { std.sys.MemFs, bt.Device.WasmHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        try { write(report(suite, files)?, mut out) } catch {
+            bt.bench.parity.BadFixture { path, reason } => -write("fixtures/$path: $reason", mut out)
+            std.sys.IoError { path, kind } => -write("$path: $kind", mut out)
+            std.Malformed { .. } | std.NotFound { .. } | std.json.Bad { .. } => -write("the arguments are malformed", mut out)
+        }
+    }
+}
+
+priv fn report(suite: [u8], files: [u8]) -> str
+    needs { bt.Device, bt.Autograd, std.sys.Fs }
+    fails { bt.bench.parity.BadFixture, std.sys.IoError, std.Malformed, std.NotFound, std.json.Bad }
+{
+    let texts = std.json.decode<Map<str, str>>(std.text.from_utf8_slice(files)?)?
+    for (path, text) in texts.entries() {
+        let path = "fixtures/$path"
+        std.sys.Fs.make_dir_all(std.path.parent(path)?)?
+        std.sys.write_text(path, text)?
+    }
+    let suite = std.text.from_utf8_slice(suite)?
+    let only: Option<str> = if suite == "llm" { .Some("tiny") } else { .None }
+    let report = bt.bench.parity.run_suite("fixtures", suite, only)?
+    report.lines.push("$suite: ${report.passed} passed, ${report.failed} failed, ${report.pending} pending")
+    std.text.join(report.lines, "\n")
+}
+
+priv fn write(text: str, mut out: [u8]) -> i32 {
+    let bytes = std.bytes.of_str(text)
+    let n = if bytes.len() < out.len() { bytes.len() } else { out.len() }
+    for i in 0..n { out[i] = bytes[i] }
+    n.to_i32()
+}

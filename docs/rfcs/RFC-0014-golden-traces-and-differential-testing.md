@@ -344,6 +344,8 @@ bloodtorch-parity ops|grads|lean|tokenizer|llm [--case <name>] [--report <file>]
 
 This is a program in the `bench` package that reads fixtures and runs the library. For each output it reports maximum absolute error, its index, both values as decimal and hexadecimal, and pass or fail. The index is a position in row-major order. The exit code is 0 only if every case passes or is [pending](RFC-0017-ci-gates-isolation-and-site.md#isolation-rules), and at least one case ran. Conversions and broadcast shapes use T-EXACT, the other operations T-OP. NaN equals NaN; infinities must match in sign. `llm` compares the tiny models with T-OP, then the pinned checkpoints: hidden states with T-HIDDEN, logits with T-LOGIT, and greedy ids exactly.
 
+The same suites run in WebAssembly. `bench/parity_wasm` compiles them into a module for tests, and the `wasm` gate runs `grads`, `lean` and the tiny models in Node. The published module has no autograd and no comparison code, so the gate runs its operations and its tokenizer through its own exports.
+
 ### Failure modes
 
 | Failure | Response |

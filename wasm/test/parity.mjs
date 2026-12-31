@@ -48,13 +48,13 @@ function buildEnv() {
   return env;
 }
 
-function buildModule() {
+function buildModule(entry, out, cwd) {
   const blood = bloodBin();
   if (!fs.existsSync(blood)) fail(`blood not found: ${blood}`);
   const built = spawnSync(
     blood,
-    ["build", "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "-o", MODULE, "--release"],
-    { cwd: WASM_DIR, env: buildEnv(), encoding: "utf8" },
+    ["build", ...entry, "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "-o", out, "--release"],
+    { cwd, env: buildEnv(), encoding: "utf8" },
   );
   if (built.status !== 0) {
     fail(`wasm build failed\n${built.stdout}${built.stderr}`);
@@ -340,8 +340,34 @@ function compareOutput(instance, c, kernels, conversions) {
   return null;
 }
 
+// The suites of bloodtorch-parity, compiled to a module of their own: the published one has no autograd.
+function runSuites() {
+  const file = path.join(ROOT, "runs", "parity.wasm");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  buildModule(["bt.bench.parity_wasm"], file, ROOT);
+  const { exports } = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(file)), {});
+  if (exports.__wasm_call_ctors) exports.__wasm_call_ctors();
+  const lend = (bytes) => {
+    const ptr = alloc(exports, bytes.length, 1);
+    new Uint8Array(exports.memory.buffer, ptr, bytes.length).set(bytes);
+    return [ptr, bytes.length];
+  };
+  const listed = readJson(path.join(FIXTURES, "manifest.json")).files.map((item) => item.path);
+  let good = true;
+  for (const [suite, folder] of [["grads", "grads/"], ["lean", "lean/"], ["llm", "tiny/"]]) {
+    const paths = ["manifest.json", "tolerances.json", "pending.json", ...listed.filter((item) => item.startsWith(folder))];
+    const files = Object.fromEntries(paths.map((item) => [item, fs.readFileSync(path.join(FIXTURES, item), "utf8")]));
+    const out = lend(new Uint8Array(1 << 20));
+    const length = exports.bt_parity(...lend(Buffer.from(suite)), ...lend(Buffer.from(JSON.stringify(files))), ...out);
+    const text = Buffer.from(exports.memory.buffer, out[0], Math.abs(length)).toString();
+    console.log(text.split("\n").filter((line) => !line.startsWith("        ")).join("\n"));
+    if (length < 0 || !/: [1-9]\d* passed, 0 failed, \d+ pending$/.test(text)) good = false;
+  }
+  return good;
+}
+
 function main() {
-  buildModule();
+  buildModule([], MODULE, WASM_DIR);
   const expected = readJson(ABI);
   const bytes = fs.readFileSync(MODULE);
   checkAbi(bytes, expected);
@@ -438,7 +464,7 @@ function main() {
   console.log(`fingerprint ${fingerprint}`);
   if (passed + failed === 0) fail("no case ran");
   if (tokenPassed + tokenFailed === 0) fail("no tokenizer case ran");
-  process.exit(failed + tokenFailed > 0 ? 1 : 0);
+  process.exit(!runSuites() || failed + tokenFailed > 0 ? 1 : 0);
 }
 
 main();
