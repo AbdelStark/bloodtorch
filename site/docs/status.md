@@ -1,6 +1,6 @@
 # Status
 
-As of 2026-12-30. If this page, the [changelog](../../CHANGELOG.md) and the [issues](https://github.com/AbdelStark/bloodtorch/issues) differ, the issues are right.
+As of 2026-12-31. If this page, the [changelog](../../CHANGELOG.md) and the [issues](https://github.com/AbdelStark/bloodtorch/issues) differ, the issues are right.
 
 ## Works today
 
@@ -14,7 +14,8 @@ As of 2026-12-30. If this page, the [changelog](../../CHANGELOG.md) and the [iss
 | Models | Llama and Qwen2: loading and the forward pass, compared with PyTorch on small models |
 | Tokenizer | Byte-level BPE, ChatML templates, streaming decode |
 | Generation | A session over token ids, with greedy and top-p sampling |
-| Command line | `bloodtorch run` loads a local checkpoint and writes generated text |
+| Command line | `bloodtorch run` loads a checkpoint, downloads it over HTTPS if asked, and writes generated text |
+| Benchmarks | [Results](benchmarks.md) of the reference machine, natively and in WebAssembly |
 | KV cache | A linear cache that must be consumed |
 | Specification | Lean model with theorems about layouts, broadcasting and the causal mask |
 | WebAssembly | Model ABI that loads a checkpoint and pulls generated text |
@@ -24,8 +25,7 @@ As of 2026-12-30. If this page, the [changelog](../../CHANGELOG.md) and the [iss
 
 | Part | Design |
 |---|---|
-| HTTPS download | [RFC-0009](../../docs/rfcs/RFC-0009-checkpoint-loading.md) |
-| Published benchmark page | [RFC-0016](../../docs/rfcs/RFC-0016-benchmark-harness.md) |
+| Release binaries | [Release and versioning](../../docs/spec/09-release-and-versioning.md) |
 
 The [implementation tracker](../../docs/roadmap/IMPLEMENTATION.md) lists the work items in order.
 

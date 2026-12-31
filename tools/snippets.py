@@ -12,6 +12,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "docs/guides/migration.md"
+README = ROOT / "README.md"
+# A program, and the output that the text shows below it.
+PROGRAM = re.compile(r"^```blood\nnamespace (\w+)\n(.*?)^```(?:\n+```text\n(.*?)^```)?", re.MULTILINE | re.DOTALL)
 FENCE = re.compile(r"^```(python|blood)\n(.*?)^```", re.MULTILINE | re.DOTALL)
 SIGNATURE = re.compile(r"^pub fn ([\w.]+)(?:<[^>]*>)?\((.*)\)")
 
@@ -179,6 +182,20 @@ def check_guide(path: Path) -> None:
             print(f"pair {index} ok")
 
 
+def check_programs(path: Path) -> None:
+    """Runs each program of a page as it is written, and compares the output that the page shows."""
+    found = PROGRAM.findall(path.read_text())
+    if not found:
+        fail(f"{path} has no program")
+    with tempfile.TemporaryDirectory() as tmp:
+        snippet = write_workspace(Path(tmp))
+        for name, source, shown in found:
+            printed = run_blood(Path(tmp), snippet, f"namespace snippet\n{source}")
+            if shown and printed != shown:
+                fail(f"{path}: {name} printed\n{printed}and the page shows\n{shown}")
+            print(f"{name} ok")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("guide", nargs="?", default=str(GUIDE))
@@ -187,7 +204,8 @@ def main() -> None:
     if not path.is_file():
         fail(f"{path} is missing")
     check_guide(path)
-    print(f"snippets: {path} ok")
+    check_programs(README)
+    print(f"snippets: {path} and {README} ok")
 
 
 if __name__ == "__main__":
