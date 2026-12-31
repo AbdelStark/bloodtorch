@@ -18,14 +18,9 @@ As of 2026-12-31. If this page, the [changelog](../../CHANGELOG.md) and the [iss
 | Benchmarks | [Results](benchmarks.md) of the reference machine, natively and in WebAssembly |
 | KV cache | A linear cache that must be consumed |
 | Specification | Lean model with theorems about layouts, broadcasting and the causal mask |
+| Releases | [Binaries](../../docs/guides/installation.md) for Linux x86-64 and Apple Silicon |
 | WebAssembly | Model ABI that loads a checkpoint and pulls generated text |
 | Playground | SmolLM2-135M-Instruct in the browser, with download, local files, and timings |
-
-## Specified, not built
-
-| Part | Design |
-|---|---|
-| Release binaries | [Release and versioning](../../docs/spec/09-release-and-versioning.md) |
 
 The [implementation tracker](../../docs/roadmap/IMPLEMENTATION.md) lists the work items in order.
 
