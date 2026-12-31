@@ -83,7 +83,17 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 
-The scheduled workflow also runs `blood test lib/hub --fuzz 60s` on Linux x86-64.
+### Scheduled jobs
+
+Every night, and when someone starts the `ci` workflow by hand, three more jobs run on Linux x86-64. They do not block a pull request.
+
+| Job | Purpose | Local equivalent |
+|---|---|---|
+| `fuzz` | Mutates checkpoint and tokenizer files | `blood test lib/hub --fuzz 60s` |
+| `debug` | Runs the numeric tests without optimization, so that a result that depends on the optimizer is found (TST-7) | `blood test lib/tensor lib/ops lib/autograd lib/nn lib/models --dev` |
+| `negative` | Shows that the gates can fail. It breaks a copy of the last commit in one way at a time: an unproved lemma, a core manifest with `ffi`, a flipped golden bit, and an extra WebAssembly import. The gate must fail and name the cause | `python3 tools/ci/negative.py` |
+
+A gate that lets one of these through is a defect of the gate. When you add a gate, add a case to `tools/ci/negative.py`.
 
 ### Programs that must not compile
 

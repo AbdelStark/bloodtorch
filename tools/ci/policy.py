@@ -1,7 +1,7 @@
 """Check the repository rules that neither the compiler nor the tests enforce.
 
 Rules: RFC-0002 (core manifest, unsafe code, visibility), docs/spec/01-architecture.md (allowed module use),
-TEN-4, ERR-4, API-5, SEC-11 (pinned actions), relative Markdown links, and error codes.
+TEN-4, ERR-4, API-5, SEC-11 (pinned actions), relative Markdown links, error codes, TST-1, and TST-2.
 """
 
 import argparse
@@ -172,6 +172,67 @@ def check_error_codes(files: dict[str, str]):
             yield f"lib tests: missing {code}"
 
 
+# Variants that no code raises, so no test can trigger them.
+UNRAISED = {
+    # RFC-0003 declares it. Every operation promotes or converts instead of refusing a dtype.
+    "TensorError.DTypeMismatch",
+}
+ERROR_ENUM = re.compile(r"\bpub enum (\w*Error)\s*\{(.*?)^\}", re.DOTALL | re.MULTILINE)
+# Lines that name a variant without expecting it: alternatives, codes, a fake that fails, and arms that reject.
+NOT_EXPECTED = re.compile(r"(?<!\|)\|(?!\|)|\.code\(\)|\bfail\b|=> false|= false")
+
+
+def check_error_variants(files: dict[str, str]):
+    """TST-1. It reads names only, so it does not see which of two equally named variants a test expects."""
+    code = {path: code_only(text) for path, text in files.items() if in_packages(path, PACKAGES)}
+    expected, raised = [], []
+    for path, text in code.items():
+        if not is_test(path):
+            raised += [line for line in text.splitlines() if re.search(r"\bfail\b", line)]
+        elif path != "lib/error_codes_tests.blood":
+            expected += [line for line in text.splitlines() if not NOT_EXPECTED.search(line)]
+    for path, text in code.items():
+        if not path.startswith("lib/") or is_test(path):
+            continue
+        for error, body in ERROR_ENUM.findall(text):
+            for variant in re.findall(r"\b[A-Z]\w*", re.sub(r"\{[^}]*\}", "", body)):
+                named = re.compile(rf"\.{variant}\b")
+                if f"{error}.{variant}" in UNRAISED:
+                    if any(map(named.search, raised)):
+                        yield f"{path}: TST-1: {error}.{variant} is raised now, so remove it from UNRAISED and test it"
+                elif not any(map(named.search, expected)):
+                    yield f"{path}: TST-1: no test triggers {error}.{variant}"
+
+
+INDEX = "docs/spec/03-data-model.md"
+INVARIANT = r"[A-Z]+-\d+"
+
+
+def named_tests(files: dict[str, str]) -> set[str]:
+    """Identifiers at the start of the name of a Blood test, a program that must not compile, or a Python test."""
+    found: set[str] = set()
+    for path, text in files.items():
+        if in_packages(path, PACKAGES) and is_test(path):
+            for names in re.findall(rf'^test "({INVARIANT}(?:,? (?:and )?{INVARIANT})*)[ :]', text, re.MULTILINE):
+                found.update(re.findall(INVARIANT, names))
+        elif re.fullmatch(r"tools/ci/negative/\w+/refused\.blood", path):
+            found.update(re.findall(rf"\A// ({INVARIANT}): ", text))
+        elif path.startswith("tools/tests/"):
+            found.update(re.findall(rf'"({INVARIANT})[ :]', text))
+            found.update(f"{group.upper()}-{number}" for group, number in re.findall(r"def test_([a-z]+)(\d+)_", text))
+    return found
+
+
+def check_invariants(files: dict[str, str]):
+    """TST-2."""
+    index = files.get(INDEX, "").partition("## Invariant index")[2].partition("\n## ")[0]
+    named = named_tests(files)
+    for group, first, last in re.findall(r"^\| ([A-Z]+)-(\d+)(?: to [A-Z]+-(\d+))? \|", index, re.MULTILINE):
+        for number in range(int(first), int(last or first) + 1):
+            if f"{group}-{number}" not in named:
+                yield f"{INDEX}: TST-2: no test is named after {group}-{number}"
+
+
 def check_links(files: dict[str, str]):
     folders = {parent.as_posix() for path in files for parent in Path(path).parents}
     for path, text in files.items():
@@ -226,6 +287,8 @@ CHECKS = (
     check_actions,
     check_links,
     check_error_codes,
+    check_error_variants,
+    check_invariants,
 )
 
 

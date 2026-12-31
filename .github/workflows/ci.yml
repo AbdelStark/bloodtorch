@@ -7,9 +7,15 @@ on:
     branches: [main]
   schedule:
     - cron: "17 4 * * *"
+  # A manual run does everything that the scheduled one does.
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  ELAN_VERSION: v4.5.0
+  ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -88,9 +94,6 @@ jobs:
   spec:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      ELAN_VERSION: v4.5.0
-      ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -308,7 +311,7 @@ jobs:
           if-no-files-found: warn
 
   fuzz:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -317,6 +320,46 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-blood
       - run: blood test lib/hub --fuzz 60s
+
+  # TST-7: the numeric tests without optimization. The other gates test release code only.
+  debug:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-blood
+      - run: blood test lib/tensor lib/ops lib/autograd lib/nn lib/models --dev
+
+  # Breaks the repository in known ways and expects the gates to notice.
+  negative:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+      - uses: ./.github/actions/setup-blood
+      - name: Install elan and the wasm toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends clang lld
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/leanprover/elan/releases/download/$ELAN_VERSION/elan-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$ELAN_SHA256  elan-x86_64-unknown-linux-gnu.tar.gz" | sha256sum --check --strict
+          tar -xzf elan-x86_64-unknown-linux-gnu.tar.gz
+          ./elan-init -y --default-toolchain none --no-modify-path
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: python3 tools/ci/negative.py
+        env:
+          BLOOD_CC: clang
+          BLOOD_WASM_LD_REAL: /usr/bin/wasm-ld
 
   # Branch protection requires this job only. It fails when a gate failed, was cancelled, or was skipped.
   required:
@@ -362,16 +405,16 @@ jobs:
       - run: site/node_modules/.bin/playwright install --with-deps chromium firefox webkit
       - run: uv run --locked --directory tools python snippets.py
       - id: models
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
           mkdir -p .cache/models
           echo "key=$(python3 tools/ci/model_cache.py)" >> "$GITHUB_OUTPUT"
-      - if: github.event_name == 'schedule'
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/models
           key: ${{ steps.models.outputs.key }}
-      - if: github.event_name == 'schedule'
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: python3 tools/fetch_models.py
       - run: |
           node site/test/storage.browser.mjs
@@ -381,7 +424,7 @@ jobs:
           BLOOD_CC: /usr/bin/clang-18
           BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld
           BLOOD_WASM_LD_REAL: /usr/bin/wasm-ld-18
-      - if: github.event_name == 'schedule'
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: node site/test/engines.browser.mjs --reference
         env:
           BLOOD_CC: /usr/bin/clang-18
