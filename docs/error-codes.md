@@ -28,12 +28,6 @@ The number of elements does not match the shape.
 
 Remedy: pass data whose length matches the shape.
 
-## tensor.dtype_mismatch
-
-The tensor dtype is not the one the operation accepts.
-
-Remedy: cast the tensor to the dtype this operation accepts.
-
 ## tensor.rank_too_large
 
 The rank exceeds the maximum the library stores.

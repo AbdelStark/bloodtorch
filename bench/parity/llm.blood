@@ -26,7 +26,7 @@ pub fn compare_llm_case(c: TraceCase, tolerance: Tolerance, mut lines: Vec<str>)
         | bt.models.llama.ModelError.NonFiniteLogits { .. } => { return .Some("the model rejected the tokens") }
         bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
         | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-        | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+        | bt.TensorError.RankTooLarge { .. }
         | bt.TensorError.SizeOverflow { .. } => { return .Some("the model failed") }
     }
     if probed.len() != c.outputs.len() {

@@ -332,7 +332,7 @@ test "token id out of range gives TokenOutOfRange" {
             | ModelError.NonFiniteLogits { .. } => { matched = false }
             bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
             | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.RankTooLarge { .. }
             | bt.TensorError.SizeOverflow { .. } => { matched = false }
         }
         assert matched
@@ -350,7 +350,7 @@ test "a sequence longer than the context gives PositionOutOfRange" {
             | ModelError.NonFiniteLogits { .. } => { matched = false }
             bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
             | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.RankTooLarge { .. }
             | bt.TensorError.SizeOverflow { .. } => { matched = false }
         }
         assert matched
@@ -369,7 +369,7 @@ test "a non-finite logit gives NonFiniteLogits" {
             | ModelError.CacheMismatch => { matched = false }
             bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
             | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.RankTooLarge { .. }
             | bt.TensorError.SizeOverflow { .. } => { matched = false }
         }
         assert matched

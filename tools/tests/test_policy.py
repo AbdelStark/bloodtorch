@@ -187,18 +187,6 @@ class Rules(unittest.TestCase):
             }.items()
         })
 
-    def test_tst1_an_exception_ends_when_the_variant_is_raised(self):
-        enum = "@derive(Eq) pub enum TensorError {\n    DTypeMismatch { op: str }\n}\n"
-        raised = "priv fn f() -> () { fail .DTypeMismatch { op: 1 } }\n"
-        passed_on = "priv fn f() -> () { g() catch {\n TensorError.DTypeMismatch { op } => fail h(.DTypeMismatch { op })\n } }\n"
-        self.assert_accepted({
-            "unraised": {"host/error.blood": enum},
-            "passed on": {"lib/tensor/error.blood": "/// Why.\n" + enum, "cli/run.blood": passed_on},
-        })
-        self.assert_reported({
-            "raised": ({"lib/tensor/error.blood": "/// Why.\n" + enum + raised}, "DTypeMismatch is raised now"),
-        })
-
     def test_tst2_every_invariant_has_a_named_test(self):
         index = "# Data\n## Invariant index\n| Id | Statement |\n|---|---|\n| KV-1 to KV-2 | x |\n| NUM-6 | y |\n\n## Next\n| ZZ-1 | z |\n"
         blood = 'test "KV-1, and NUM-6: both" {}\n'

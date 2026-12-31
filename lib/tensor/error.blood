@@ -6,7 +6,6 @@ namespace bt
     RankMismatch { op: str, want: u64, got: u64 }
     DimOutOfRange { op: str, dim: i64, rank: u64 }
     NumelMismatch { op: str, want: u64, got: u64 }
-    DTypeMismatch { op: str, want: DType, got: DType }
     RankTooLarge { got: u64 }
     SizeOverflow { op: str }
 }
@@ -18,7 +17,6 @@ pub fn TensorError.code(e: TensorError) -> str {
         .RankMismatch { .. } => "tensor.rank_mismatch"
         .DimOutOfRange { .. } => "tensor.dim_out_of_range"
         .NumelMismatch { .. } => "tensor.numel_mismatch"
-        .DTypeMismatch { .. } => "tensor.dtype_mismatch"
         .RankTooLarge { .. } => "tensor.rank_too_large"
         .SizeOverflow { .. } => "tensor.size_overflow"
     }
@@ -35,8 +33,6 @@ pub fn TensorError.message(e: TensorError) -> str {
             "${escape_name(op)} dimension ${dim} is out of range for rank ${rank}.\n  Pass a dimension in `-rank ..= rank-1`, or `rank` where the operation appends."
         .NumelMismatch { op, want, got } =>
             "${escape_name(op)} expected ${want} elements, got ${got}.\n  Pass data whose length matches the shape."
-        .DTypeMismatch { op, want, got } =>
-            "${escape_name(op)} expected dtype ${dtype_name(want)}, got ${dtype_name(got)}.\n  Cast the tensor to the dtype this operation accepts."
         .RankTooLarge { got } =>
             "Rank ${got} exceeds the maximum rank.\n  Use a tensor with fewer dimensions."
         .SizeOverflow { op } =>
@@ -57,10 +53,6 @@ pub fn escape_name(name: str) -> str {
         else { out.push(std.text.from_scalar(u)) }
     }
     out
-}
-
-priv fn dtype_name(d: DType) -> str {
-    match d { .F32 => "F32", .F16 => "F16", .Bf16 => "BF16" }
 }
 
 priv fn is_control(u: u32) -> bool {

@@ -6,7 +6,6 @@ priv fn tensor_cases() -> Vec<TensorError> {
         .RankMismatch { op: "view", want: 2, got: 3 },
         .DimOutOfRange { op: "transpose", dim: 3, rank: 2 },
         .NumelMismatch { op: "tensor", want: 6, got: 5 },
-        .DTypeMismatch { op: "item", want: .F32, got: .F16 },
         .RankTooLarge { got: 9 },
         .SizeOverflow { op: "zeros" }
     ]
@@ -132,7 +131,6 @@ priv fn documented_codes() -> Vec<str> {
         "tensor.rank_mismatch",
         "tensor.dim_out_of_range",
         "tensor.numel_mismatch",
-        "tensor.dtype_mismatch",
         "tensor.rank_too_large",
         "tensor.size_overflow",
         "autograd.not_scalar",
@@ -186,7 +184,7 @@ test "the set of codes equals the documented list" {
 }
 
 test "each error type added later extends the test" {
-    assert tensor_codes().len() == 7
+    assert tensor_codes().len() == 6
     assert autograd_codes().len() == 3
     assert param_codes().len() == 2
     assert cache_codes().len() == 2

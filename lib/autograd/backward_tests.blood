@@ -50,7 +50,7 @@ test "a non-scalar loss fails with NotScalar and leaves the tape" {
             bt.autograd.AutogradError.NodeOutOfRange { .. } => fail std.NotFound {}
             bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
             | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.RankTooLarge { .. }
             | bt.TensorError.SizeOverflow { .. } => fail std.NotFound {}
         }
         assert bad_shape == [2, 3]
@@ -70,7 +70,7 @@ test "a second backward fails with NotRecorded" {
             bt.autograd.AutogradError.NotScalar { .. } | bt.autograd.AutogradError.NodeOutOfRange { .. } => false
             bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
             | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.RankTooLarge { .. }
             | bt.TensorError.SizeOverflow { .. } => false
         }
         assert again
@@ -85,7 +85,7 @@ test "backward under NoGrad fails with NotRecorded" {
             bt.autograd.AutogradError.NotScalar { .. } | bt.autograd.AutogradError.NodeOutOfRange { .. } => false
             bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
             | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.RankTooLarge { .. }
             | bt.TensorError.SizeOverflow { .. } => false
         }
         assert failed
@@ -102,7 +102,7 @@ test "a node from a consumed tape fails with NodeOutOfRange" {
             bt.autograd.AutogradError.NotScalar { .. } | bt.autograd.AutogradError.NotRecorded => false
             bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
             | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.RankTooLarge { .. }
             | bt.TensorError.SizeOverflow { .. } => false
         }
         assert failed

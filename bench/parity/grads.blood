@@ -26,7 +26,7 @@ pub fn compare_grad_case(c: TraceCase, gold: Tolerance, fd: Tolerance, mut lines
         }
         bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
         | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-        | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+        | bt.TensorError.RankTooLarge { .. }
         | bt.TensorError.SizeOverflow { .. } => { return .Some("the operation failed") }
         bt.autograd.AutogradError.NotScalar { .. } | bt.autograd.AutogradError.NotRecorded
         | bt.autograd.AutogradError.NodeOutOfRange { .. } => { return .Some("backward failed") }
@@ -42,7 +42,7 @@ pub fn compare_grad_case(c: TraceCase, gold: Tolerance, fd: Tolerance, mut lines
         }
         bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
         | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-        | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+        | bt.TensorError.RankTooLarge { .. }
         | bt.TensorError.SizeOverflow { .. } => { .Some("the finite-difference check failed") }
     }
 }

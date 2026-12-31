@@ -104,7 +104,7 @@ priv fn compare_hidden(
         }
         bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
         | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-        | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+        | bt.TensorError.RankTooLarge { .. }
         | bt.TensorError.SizeOverflow { .. } => {
             fail_case(mut report, "${entry.model}/hidden", "the model failed")
             return
@@ -267,7 +267,7 @@ priv fn load_checkpoint(root: str, directory: str) -> bt.models.llama.Llama
             }
             bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
             | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.RankTooLarge { .. }
             | bt.TensorError.SizeOverflow { .. } => {
                 fail BadFixture { path: "$cache/model.safetensors", reason: "a weight does not match the model" }
             }

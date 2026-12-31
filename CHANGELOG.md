@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `Llama.prefill` runs blocks of 32 positions, and `KvCache.write` accepts a block. The logits keep their bits. On an Apple M4 Max with SmolLM2-135M-Instruct, prefill of 128 tokens went from 68 to 111 tokens per second.
 - R-4 closed: the Unicode 18.0.0 code-point sweep found no tokenizer id differences.
 
+### Removed
+
+- `TensorError.DTypeMismatch` and its code `tensor.dtype_mismatch`. No operation raised it: operations promote or convert.
+
 ### Fixed
 
 - `bloodtorch run` exits with code 0 when the reader of its output closes the pipe. The signal ended it with code 141.

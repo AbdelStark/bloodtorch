@@ -149,7 +149,6 @@ priv fn load_held(max_seq: u32) -> Result<Held, LoadFail> needs { bt.HubIO } {
         bt.TensorError.RankMismatch { op, want, got } => { tensor_fail = .Some(.RankMismatch { op, want, got }) }
         bt.TensorError.DimOutOfRange { op, dim, rank } => { tensor_fail = .Some(.DimOutOfRange { op, dim, rank }) }
         bt.TensorError.NumelMismatch { op, want, got } => { tensor_fail = .Some(.NumelMismatch { op, want, got }) }
-        bt.TensorError.DTypeMismatch { op, want, got } => { tensor_fail = .Some(.DTypeMismatch { op, want, got }) }
         bt.TensorError.RankTooLarge { got } => { tensor_fail = .Some(.RankTooLarge { got }) }
         bt.TensorError.SizeOverflow { op } => { tensor_fail = .Some(.SizeOverflow { op }) }
     }

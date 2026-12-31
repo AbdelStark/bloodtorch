@@ -127,7 +127,7 @@ priv fn load_llama() -> bt.models.llama.Llama
             }
             bt.TensorError.ShapeMismatch { .. } | bt.TensorError.RankMismatch { .. }
             | bt.TensorError.DimOutOfRange { .. } | bt.TensorError.NumelMismatch { .. }
-            | bt.TensorError.DTypeMismatch { .. } | bt.TensorError.RankTooLarge { .. }
+            | bt.TensorError.RankTooLarge { .. }
             | bt.TensorError.SizeOverflow { .. } => {
                 std.sys.Stdio.eprintln("a checkpoint weight does not match the model")
                 fail .Refused

@@ -73,7 +73,6 @@ pub trait AsView { fn as_view(t: Self) -> TensorView }
     RankMismatch { op: str, want: u64, got: u64 }
     DimOutOfRange { op: str, dim: i64, rank: u64 }
     NumelMismatch { op: str, want: u64, got: u64 }
-    DTypeMismatch { op: str, want: DType, got: DType }
     RankTooLarge { got: u64 }
     SizeOverflow { op: str }
 }
@@ -152,7 +151,8 @@ Arithmetic kernels accumulate in `f32` and round once when the result dtype is h
 
 | Failure | Response |
 |---|---|
-| Shape or dtype mismatch | Typed `TensorError` naming the operation and both shapes |
+| Shape mismatch | Typed `TensorError` naming the operation and both shapes |
+| Mixed dtypes | Not an error: the operation promotes or converts |
 | Use of a view after its owner moves | Compile error from the ownership checker |
 | Rank above 6 | `RankTooLarge` |
 | Out-of-bounds index through a defect | Runtime `bounds_check` trap; release builds keep the check |
