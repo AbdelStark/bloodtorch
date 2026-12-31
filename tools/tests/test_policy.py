@@ -190,7 +190,11 @@ class Rules(unittest.TestCase):
     def test_tst1_an_exception_ends_when_the_variant_is_raised(self):
         enum = "@derive(Eq) pub enum TensorError {\n    DTypeMismatch { op: str }\n}\n"
         raised = "priv fn f() -> () { fail .DTypeMismatch { op: 1 } }\n"
-        self.assert_accepted({"unraised": {"host/error.blood": enum}})
+        passed_on = "priv fn f() -> () { g() catch {\n TensorError.DTypeMismatch { op } => fail h(.DTypeMismatch { op })\n } }\n"
+        self.assert_accepted({
+            "unraised": {"host/error.blood": enum},
+            "passed on": {"lib/tensor/error.blood": "/// Why.\n" + enum, "cli/run.blood": passed_on},
+        })
         self.assert_reported({
             "raised": ({"lib/tensor/error.blood": "/// Why.\n" + enum + raised}, "DTypeMismatch is raised now"),
         })

@@ -1,0 +1,56 @@
+// Metrics of a run, and the lines of `--stats`.
+namespace bt.cli
+
+/// Milliseconds since `start`, or nothing if the clock went backwards.
+priv fn ms_since(start: u64) -> Option<f64> needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if now < start { return .None }
+    .Some((now - start).to_f64() / 1000000.0)
+}
+
+priv fn median(values: Vec<f64>) -> Option<f64> {
+    if values.is_empty() { return .None }
+    let sorted = values.clone()
+    sorted.sort()
+    let mid = sorted.len() / 2
+    .Some(if sorted.len() % 2 == 1 { sorted[mid] } else { (sorted[mid - 1] + sorted[mid]) / 2.0 })
+}
+
+priv fn log_metrics(done: DoneEvent) -> () needs { std.Log } {
+    if done.load_ms is .Some(ms) { log(.Info, "load ${short(ms)} ms") }
+    if done.prefill_ms is .Some(ms) { log(.Info, "prefill ${short(ms)} ms, ${done.prefill_tokens} tokens") }
+    if done.time_to_first_token_ms is .Some(ms) { log(.Info, "first token after ${short(ms)} ms") }
+    if done.decode_ms_per_token is .Some(ms) { log(.Info, "decode ${short(ms)} ms per token, median") }
+    if done.kv_bytes is .Some(n) { log(.Info, "cache $n bytes") }
+    if done.peak_rss_bytes is .Some(n) { log(.Info, "peak memory $n bytes") }
+}
+
+/// The time of each part of the model, added up over the layers.
+priv fn log_parts(spans: Vec<bt.host.SpanTotal>) -> () needs { std.Log } {
+    let parts: Vec<bt.host.SpanTotal> = []
+    for span in spans {
+        let name = any_layer(span.name)
+        let known = false
+        for i in 0..parts.len() {
+            if parts[i].name == name {
+                parts[i].calls += span.calls
+                parts[i].ns += span.ns
+                known = true
+            }
+        }
+        if !known { parts.push(bt.host.SpanTotal { name, calls: span.calls, ns: span.ns }) }
+    }
+    for part in parts {
+        log(.Info, "${part.name} ${short(part.ns.to_f64() / 1000000.0)} ms, ${part.calls} calls")
+    }
+}
+
+/// `layers.12.mlp` becomes `layers.*.mlp`.
+priv fn any_layer(name: str) -> str {
+    let parts = [part.clone() for part in name.split(".")]
+    if parts.len() > 1 { parts[1] = "*" }
+    std.text.join(parts, ".")
+}
+
+/// At most two decimals.
+priv fn short(x: f64) -> f64 { std.f64.round(x * 100.0) / 100.0 }

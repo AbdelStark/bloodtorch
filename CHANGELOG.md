@@ -12,10 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- `bloodtorch run` exits with code 0 when the reader of its output closes the pipe. The signal ended it with code 141.
 - Probe spans contain the work that they name, and `layers.{i}` contains its parts. The times per layer in the playground were close to 0, and missing for models with many layers.
 
 ### Added
 
+- `bloodtorch run --stats`, `--json` and `--trace`, `BLOODTORCH_LOG=debug`, and the JSON schema `events.v1`.
 - Mutation fuzzing of the header, index, configuration, and tokenizer JSON parsers, with a scheduled CI run.
 - Migration guide from PyTorch, with snippet pairs checked by `tools/snippets.py`.
 - Site gate that runs the playground in headless Chromium, Firefox, and WebKit.

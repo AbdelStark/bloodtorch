@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodtorch.events.v1",
+  "description": "One line of `bloodtorch run --json`. A run writes start, one token event per new token, and done. After a failure, error is the last line. Readers ignore unknown fields. See RFC-0012.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema",
+    "event"
+  ],
+  "properties": {
+    "schema": {
+      "const": "bloodtorch.events.v1"
+    },
+    "event": {
+      "enum": [
+        "start",
+        "token",
+        "done",
+        "error"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "description": "The prompt is encoded and generation begins.",
+      "properties": {
+        "event": {
+          "const": "start"
+        },
+        "model": {
+          "description": "The model as given on the command line.",
+          "type": "string"
+        },
+        "prompt_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seed": {
+          "description": "Up to 64 bits. Greedy decoding does not use it.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "sampling": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "greedy",
+                "top_p"
+              ]
+            },
+            "temperature": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "top_p": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            }
+          },
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "top_p"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "temperature",
+              "top_p"
+            ]
+          }
+        },
+        "max_new_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_seq": {
+          "description": "After the cap of the model.",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "model",
+        "prompt_tokens",
+        "seed",
+        "sampling",
+        "max_new_tokens",
+        "max_seq"
+      ]
+    },
+    {
+      "description": "One new token.",
+      "properties": {
+        "event": {
+          "const": "token"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "description": "The text that this token completes. Empty while a character is incomplete.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ]
+    },
+    {
+      "description": "Generation ended. A duration is absent if it could not be measured.",
+      "properties": {
+        "event": {
+          "const": "done"
+        },
+        "reason": {
+          "enum": [
+            "eos",
+            "max_tokens",
+            "context_full"
+          ]
+        },
+        "new_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "description": "The end of the text, when the last token stops inside a character.",
+          "type": "string",
+          "minLength": 1
+        },
+        "load_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "prefill_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "prefill_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "time_to_first_token_ms": {
+          "description": "Absent if there was no text.",
+          "type": "number",
+          "minimum": 0
+        },
+        "decode_ms_per_token": {
+          "description": "Median over the calls after the first that run the model. Absent if there were none.",
+          "type": "number",
+          "minimum": 0
+        },
+        "kv_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "peak_rss_bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "reason",
+        "new_tokens",
+        "prefill_tokens"
+      ]
+    },
+    {
+      "description": "The failure that ended the run.",
+      "properties": {
+        "event": {
+          "const": "error"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    }
+  ]
+}

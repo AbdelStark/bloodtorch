@@ -1,0 +1,61 @@
+namespace bt.host
+
+/// Calls and total time of the spans with one name.
+@derive(Show, Eq) pub struct SpanTotal {
+    /// The name of the probe point.
+    pub name: str
+    /// Spans that ended.
+    pub calls: u64
+    /// Total time. The time of a span contains the spans inside it.
+    pub ns: u64
+}
+
+/// Reads the spans that `ProbeTime` measured.
+pub service SpanTotals {
+    /// Returns the totals in the order in which the names first ended, and forgets them.
+    fn take() -> Vec<SpanTotal>
+}
+
+priv struct OpenSpan { name: str, start: u64 }
+
+priv struct Spans { open: Vec<OpenSpan>, totals: Vec<SpanTotal> }
+
+/// Measures spans with the monotonic clock, and keeps no tensors. A span that ends out of order is a
+/// defect and traps (OBS-3). A span during which the clock went backwards is left out.
+pub layer ProbeTime: bt.Probe, SpanTotals needs { std.sys.Clock } {
+    let state: Shared<Mutex<Spans>> = Shared.new_mutex<Spans>(Spans { open: [], totals: [] })
+
+    fn enabled() -> bool { false }
+
+    fn tensor(_name: str, _shape: [u64], _data: [f32]) -> () {}
+
+    fn begin(name: str) -> () {
+        let start = std.sys.Clock.now()
+        Shared.with_mutex<Spans, ()>(state, |mut s: Spans| { s.open.push(OpenSpan { name: name.clone(), start }) })
+    }
+
+    fn end(name: str) -> () {
+        let stop = std.sys.Clock.now()
+        Shared.with_mutex<Spans, ()>(state, |mut s: Spans| {
+            let last: Option<OpenSpan> = try s.open.pop()
+            let .Some(span) = last else { assert false; return }
+            assert span.name == name
+            if stop >= span.start { add_span(mut s.totals, name, stop - span.start) }
+        })
+    }
+
+    fn take() -> Vec<SpanTotal> {
+        Shared.with_mutex<Spans, Vec<SpanTotal>>(state, |mut s: Spans| { std.mem.replace(mut s.totals, []) })
+    }
+}
+
+priv fn add_span(mut totals: Vec<SpanTotal>, name: str, ns: u64) -> () {
+    for i in 0..totals.len() {
+        if totals[i].name == name {
+            totals[i].calls += 1
+            totals[i].ns += ns
+            return
+        }
+    }
+    totals.push(SpanTotal { name: name.clone(), calls: 1, ns })
+}

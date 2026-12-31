@@ -1,0 +1,64 @@
+// The file of `--trace`, a `bloodtorch.trace.v1` document.
+namespace bt.cli
+
+/// Takes the probe tensors after each call that runs the model.
+priv service Steps {
+    fn flush() -> () fails { std.sys.IoError }
+    /// Ends the document.
+    fn finish() -> () fails { std.sys.IoError }
+}
+
+/// No trace.
+priv layer NoTrace: Steps {
+    fn flush() -> () {}
+    fn finish() -> () {}
+}
+
+/// Writes one case per position, in order. A file stays empty until the model has run once, because a
+/// trace has at least one case.
+priv layer TraceFile(fd: std.os.Fd, head: str): Steps needs { std.sys.Fs, bt.ProbeLog } {
+    let positions: Shared<Mutex<u64>> = Shared.new_mutex<u64>(0)
+
+    fn flush() -> () fails { std.sys.IoError } {
+        for t in bt.ProbeLog.take() {
+            let out: Vec<u8> = []
+            // `embed` is the first probe point of a position.
+            if t.name == "embed" {
+                let at = Shared.with_mutex<u64, u64>(positions, |mut n: u64| { n += 1; n - 1 })
+                push_text(mut out, if at == 0 { head } else { "]}," })
+                push_text(mut out, "\n{\"op\":\"llama.step\",\"case\":\"position_$at\",\"attrs\":{\"position\":$at},\"inputs\":[],\"outputs\":[")
+            } else {
+                push_text(mut out, ",")
+            }
+            push_tensor(mut out, t)
+            std.sys.Fs.write_all(fd, out)?
+        }
+    }
+
+    fn finish() -> () fails { std.sys.IoError } {
+        if Shared.with_mutex<u64, u64>(positions, |mut n: u64| { n }) == 0 { return }
+        std.sys.Fs.write_all(fd, std.bytes.of_str("]}]}\n"))?
+    }
+}
+
+priv fn trace_head() -> str {
+    let cpu = match std.os.host_cpu() { .Aarch64 => "arm64", .X86_64 => "x86_64" }
+    let os = if std.os.target() == .MacOs { "darwin" } else { "linux" }
+    "{\"schema\":\"bloodtorch.trace.v1\",\"producer\":{\"name\":\"bloodtorch\",\"version\":\"$VERSION\",\"platform\":\"$os-$cpu\"},\"cases\":["
+}
+
+priv fn push_text(mut out: Vec<u8>, text: str) -> () {
+    for i in 0..text.len() { out.push(text.byte(i)) }
+}
+
+priv fn push_tensor(mut out: Vec<u8>, t: bt.Probed) -> () {
+    push_text(mut out, "\n{\"name\":\"${t.name}\",\"dtype\":\"f32\",\"shape\":${t.shape},\"bits\":[")
+    let digits = "0123456789abcdef"
+    for i in 0..t.data.len() {
+        push_text(mut out, if i > 0 { ",\"" } else { "\"" })
+        let bits = t.data[i].to_bits()
+        for k in 0..8 { out.push(digits.byte(((bits >> (28 - 4 * k).to_u32()) & 15).to_u64())) }
+        push_text(mut out, "\"")
+    }
+    push_text(mut out, "]}")
+}

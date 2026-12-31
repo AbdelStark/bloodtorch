@@ -1,0 +1,131 @@
+namespace bt.cli
+
+/// Why a run ends before generation is done.
+priv enum Stop {
+    /// The reader of standard output closed it. This is not an error.
+    OutputClosed
+    Failed(Failure)
+}
+
+/// The failure that ends a run.
+priv struct Failure {
+    /// Exit code of RFC-0012.
+    exit: u8
+    code: str
+    message: str
+}
+
+/// Writes diagnostics of level `least` and above to standard error. A closed standard error drops them.
+/// Paths below `home` start with `~` (OBS-5).
+priv layer Diagnostics(least: std.log.Level, home: str): std.Log needs { std.sys.Stdio } {
+    fn enabled(level: std.log.Level, _target: str) -> bool { level >= least }
+
+    fn emit(level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) -> () {
+        if level < least { return }
+        let line = match level {
+            .Error => "error"
+            .Warn => "warning"
+            .Info => "info"
+            .Debug => "debug"
+            .Trace => "trace"
+        }
+        for field in fields {
+            if field is .Str(key, value) { if key == "code" { line.push("[$value]") } }
+        }
+        write_err(abbreviate("$line: $msg", home))
+    }
+
+    fn begin_span(
+        _level: std.log.Level,
+        _target: str,
+        _parent: Option<std.log.SpanContext>,
+        _name: str,
+        _fields: [std.log.Field],
+    ) -> Option<std.log.SpanOpen> { .None }
+
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) -> () {
+        let _ = open.into_parts()
+    }
+}
+
+/// Replaces `home` with `~` wherever it is a whole path or the start of one.
+priv fn abbreviate(text: str, home: str) -> str {
+    if home.len() < 2 { return text.clone() }
+    let parts = text.split(home)
+    let out = parts[0].clone()
+    for i in 1..parts.len() {
+        let rest = parts[i]
+        let whole = rest.is_empty() || !is_name_byte(rest.byte(0))
+        out.push(if whole { "~" } else { home })
+        out.push(rest)
+    }
+    out
+}
+
+// Letters, digits, `-`, `_`, and every byte of a character outside ASCII.
+priv fn is_name_byte(b: u8) -> bool {
+    b == 45 || b == 95 || b >= 128 || (b >= 48 && b <= 57) || ((b | 32) >= 97 && (b | 32) <= 122)
+}
+
+/// Writes a line to standard error, and drops it if standard error is closed.
+priv fn write_err(line: str) -> () needs { std.sys.Stdio } {
+    let _: Option<()> = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str("$line\n").view_of())
+}
+
+priv fn log(level: std.log.Level, msg: str) -> () needs { std.Log } {
+    std.Log.emit(level, "bloodtorch", .None, msg, [])
+}
+
+/// Reports `stop` and returns the exit code.
+priv fn report(stop: Stop, json: bool, home: str) -> u8 needs { std.Log, std.sys.Stdio } {
+    let .Failed(f) = stop else { return 0 }
+    std.Log.emit(.Error, "bloodtorch", .None, f.message, [std.log.Field.Str("code", f.code)])
+    if json {
+        let event = ErrorEvent { schema: EVENTS, event: "error", code: f.code.clone(), message: abbreviate(f.message, home) }
+        // The run has failed already, so a failed write has nothing to add.
+        let _: Option<()> = try write_line(std.json.encode(event))
+    }
+    f.exit
+}
+
+priv fn io_failed(e: std.sys.IoError) -> Stop {
+    .Failed(Failure { exit: 1, code: "io", message: "${e.path}: ${e.kind}" })
+}
+
+priv fn load_failed(e: bt.hub.LoadError) -> Stop {
+    let exit: u8 = match e {
+        .NotFound { .. } | .Io { .. } | .ShortRead { .. } => 1
+        _ => 3
+    }
+    .Failed(Failure { exit, code: e.code(), message: e.message() })
+}
+
+priv fn tensor_failed(e: bt.TensorError) -> Stop {
+    .Failed(Failure { exit: 3, code: e.code(), message: e.message() })
+}
+
+priv fn generate_failed(e: bt.models.GenerateError) -> Stop {
+    .Failed(Failure { exit: 4, code: e.code(), message: e.message() })
+}
+
+priv fn cache_failed(e: bt.CacheError) -> Stop {
+    .Failed(Failure { exit: 4, code: e.code(), message: e.message() })
+}
+
+// The messages of the library name the token id, which diagnostics must not show (OBS-4).
+priv fn model_failed(e: bt.models.llama.ModelError) -> Stop {
+    let message = match e {
+        .TokenOutOfRange { vocab, .. } =>
+            "A token id is outside the vocabulary of $vocab.\n  Use the tokenizer of this checkpoint."
+        _ => e.message()
+    }
+    .Failed(Failure { exit: 4, code: e.code(), message })
+}
+
+priv fn tokenize_failed(e: bt.hub.TokenizeError) -> Stop {
+    let message = match e {
+        .UnknownId { .. } => "A token id is outside the tokenizer.\n  Use the tokenizer of this checkpoint."
+        _ => e.message()
+    }
+    .Failed(Failure { exit: 4, code: e.code(), message })
+}
