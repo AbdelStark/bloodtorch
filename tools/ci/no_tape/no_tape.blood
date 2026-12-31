@@ -1,0 +1,12 @@
+// The same work under both autograd layers. effects.py looks for the tape in the two programs.
+namespace no_tape
+
+priv fn work() -> () needs { bt.Device, bt.Autograd } fails { bt.TensorError } {
+    let m = bt.nn.Linear.new(4, 4, true)?
+    let x = bt.requires_grad(bt.ones([2, 4])?)
+    let _ = bt.nn.functional.softmax(bt.nn.functional.silu(m.forward(x)?)?, -1)?
+}
+
+pub fn no_grad() -> () fails { bt.TensorError } { provide { bt.Device.CpuHost, bt.Autograd.NoGrad } { work()? } }
+
+pub fn record() -> () fails { bt.TensorError } { provide { bt.Device.CpuHost, bt.Autograd.Record } { work()? } }

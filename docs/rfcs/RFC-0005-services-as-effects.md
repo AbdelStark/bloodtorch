@@ -141,10 +141,10 @@ Services and their core layers land before kernels. Host and wasm layers land wi
 ## Testing Strategy
 
 - Two runs under `Rng.Replay(s)` produce equal streams; the first eight values for seeds 0 and 1 are pinned.
-- With `NoGrad`, a forward pass leaves the tape empty and performs the same number of heap allocations as `forward_into` plus its output.
-- `blood profile --asm` on a `NoGrad` build of `functional.silu` contains no reference to the tape's record function.
+- With `NoGrad`, an operation leaves the tape empty and performs the same number of heap allocations as the same code without its recording block.
+- The symbols of a release program that calls layers and `functional` operations under `NoGrad` contain no function that builds or appends a tape entry. The same program under `Record` contains all of them.
 - `HubIO.Mem` tests cover a missing file, a read ending exactly at end of file, and a read one byte past it.
-- The effect-row table above is checked by a test that lists public signatures and compares their `needs` clauses with a committed table.
+- `tools/ci/effects.py` lists public signatures and compares their `needs` clauses with [the committed table](../effects.md).
 
 ## Open Questions
 

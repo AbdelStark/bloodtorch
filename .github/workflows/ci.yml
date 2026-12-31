@@ -77,6 +77,7 @@ jobs:
       - run: uv run --locked --directory tools python -m unittest discover tests
       - run: python3 tools/ci/policy.py
       - run: python3 tools/ci/compile_fail.py
+      - run: python3 tools/ci/effects.py
       - run: uv run --locked --directory tools python fixtures.py
       - run: uv run --locked --directory tools python generate.py ops --check
       - run: uv run --locked --directory tools python generate.py grads --check
