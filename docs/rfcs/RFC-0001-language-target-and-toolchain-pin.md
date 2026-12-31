@@ -102,7 +102,7 @@ The first implementation pull request creates `workspace.blood` with the pin. No
 
 ## Open Questions
 
-- **OQ-1.** When should the pin first move after v0.1 work starts? Owner: AbdelStark. Resolution: decide at the close of v0.1-M2, when the parity gates exist to judge an upgrade.
+- **OQ-1.** When should the pin first move after v0.1 work starts? Owner: AbdelStark. Resolved: after v0.1.0. The pin is Blood 0.0.28, which was still the newest release when M5 was completed on 2026-12-31, so there was nothing to move to.
 
 ## References
 

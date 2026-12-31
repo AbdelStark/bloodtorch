@@ -57,6 +57,17 @@ Reference checkpoints, pinned by revision:
 | SC-5 | Playground generates text in current Chromium, Firefox, and Safari | `site` gate, plus a manual check in Safari per release |
 | SC-6 | Benchmarks and documentation published from one gated commit | Deployment job |
 
+Evidence for v0.1.0. The [full run](https://github.com/AbdelStark/bloodtorch/actions/runs/53008452373) has all gates and the nightly jobs on commit `2e53ccf`.
+
+| Id | State | Evidence |
+|---|---|---|
+| SC-1 | Met | The `spec` gate builds without `sorry` and audits the axioms of [each theorem](../../spec/README.md#what-is-proved) |
+| SC-2 | Met | 199 operation, 60 Lean and 51 gradient cases on arm64 and x86-64, none pending. The same cases in WebAssembly since [#237](https://github.com/AbdelStark/bloodtorch/pull/237) |
+| SC-3 | Met | 500 texts with equal ids for both checkpoints on arm64, x86-64 and in WebAssembly |
+| SC-4 | Met | The `model` gate, with SmolLM2-135M-Instruct on each change and Qwen2.5-0.5B-Instruct on `main` and at night |
+| SC-5 | Open | The `site` gate passes in Chromium, Firefox and WebKit. The check in Safari by hand is not done yet |
+| SC-6 | Met | [The published module and snapshots are those of the gates](https://github.com/AbdelStark/bloodtorch/issues/100#issuecomment-8260190200) |
+
 ## Deviations from the PRD
 
 Each is a reinterpretation forced by the language or by data, not a reduction in outcome.
@@ -85,14 +96,14 @@ Each is a reinterpretation forced by the language or by data, not a reduction in
 | R-2 | `f32` rotary frequencies may differ from PyTorch in the last bit | Closed: `inv_freq` equals PyTorch for theta 1e5 and 1e6; `cos` and `sin` differ by at most 1.1920929e-7 (2 ULP) at positions 0, 1, 2,000, and 8,191 |
 | R-3 | Checkpoint-level tolerances are estimates | Closed: T-HIDDEN is 9.061320702197734e-5 and T-LOGIT is 2.9114570869098632e-5, twice the observed maxima ([RFC-0014](../rfcs/RFC-0014-golden-traces-and-differential-testing.md#tolerances)) |
 | R-4 | Regex and `std` use different Unicode versions | Closed: the sweep of 310341 assigned Unicode 18.0.0 scalars found no token-id differences ([RFC-0010](../rfcs/RFC-0010-tokenizer-and-chat-templates.md#drawbacks)) |
-| R-5 | A compiler release breaks or miscompiles the code | Exact pin; upgrades pass all gates alone |
-| R-6 | Upstream TLS is unaudited | Downloads are opt-in and digest-checked for reference models ([06](06-security.md)) |
+| R-5 | A compiler release breaks or miscompiles the code | Accepted for v0.1: exact pin; upgrades pass all gates alone |
+| R-6 | Upstream TLS is unaudited | Accepted for v0.1: downloads are opt-in and digest-checked for reference models ([06](06-security.md)) |
 
 ## Open questions
 
 | Id | Question | Owner | Resolved in |
 |---|---|---|---|
-| OQ-1 | When does the toolchain pin first move? | AbdelStark | Close of v0.1-M2 |
+| OQ-1 | When does the toolchain pin first move? | AbdelStark | Resolved: after v0.1.0 ([RFC-0001](../rfcs/RFC-0001-language-target-and-toolchain-pin.md#open-questions)) |
 | OQ-2 | Should a derive replace module delegation code? | AbdelStark | v0.2 planning |
 | OQ-3 | Final T-HIDDEN and T-LOGIT budgets | AbdelStark | Resolved: twice the observed maxima ([RFC-0014](../rfcs/RFC-0014-golden-traces-and-differential-testing.md#tolerances)) |
 | OQ-4 | Can headless WebKit gate the storage path? | AbdelStark | Resolved: yes ([RFC-0015](../rfcs/RFC-0015-wasm-abi-and-playground.md#open-questions)) |

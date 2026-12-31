@@ -23,6 +23,8 @@ The toolchain pin is part of a release. Changing it is a minor release until Blo
 
 M1 and M3 can proceed in parallel after the workspace exists. M4 needs M2 and M3.
 
+The pre-releases of M2 to M4 were not made. `v0.1.0-alpha.0` made the library available as a package, and `v0.1.0-alpha.1` is the dry run of the release workflow.
+
 ## Deprecation
 
 In 0.x, a renamed or removed item stays for one minor release with a documentation note naming its replacement, unless keeping it would preserve a correctness or security defect. The changelog lists it under "Deprecated", then under "Removed".
