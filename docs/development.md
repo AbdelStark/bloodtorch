@@ -101,6 +101,25 @@ To see what is published, open [`data/build.json`](https://abdelstark.github.io/
 
 To go back to an earlier state, revert the commit on `main`. To build the site with the snapshots of a run, download its `bench-*` artifacts to `runs/bench` and run `BENCH_ARTIFACTS=runs/bench node site/build.mjs --serve`.
 
+### Releasing
+
+[The release checklist](spec/09-release-and-versioning.md#release-checklist) comes first. Then push a tag on a commit of `main` whose `ci` run has passed:
+
+```sh
+git tag -a v0.1.0-alpha.1 -m v0.1.0-alpha.1 && git push origin v0.1.0-alpha.1
+```
+
+`.github/workflows/release.yml` does the rest, except the last step:
+
+1. `build` runs `tools/release.sh` on Linux and macOS and attests both archives. The script fails if the version of a package is not the one in the tag.
+2. `run` starts each archive on a machine without the toolchain and compares the answer to a prompt. On Linux it does so in a Debian 12 image, and again in an emulator of a processor without AVX2.
+3. `draft` takes `bloodtorch.wasm` and the snapshots from the `ci` run of that commit, writes `SHA256SUMS`, and drafts the release. It fails if that run has not passed or if `fixtures/pending.json` has entries.
+4. Read the draft on GitHub, write its text and publish it.
+
+A tag never moves. If a release is wrong, delete the draft, fix the problem and use the next version.
+
+To check a downloaded archive: `gh attestation verify <archive> --repo AbdelStark/bloodtorch`. To build one locally: `tools/release.sh 0.1.0-alpha.1`. A pull request that changes the script or the workflow runs steps 1 and 2 without attestation.
+
 ### Scheduled jobs
 
 Every night, and when someone starts the `ci` workflow by hand, three more jobs run on Linux x86-64. They do not block a pull request.
