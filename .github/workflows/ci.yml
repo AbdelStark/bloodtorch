@@ -298,12 +298,12 @@ jobs:
           fi
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - if: success()
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-${{ matrix.os }}
           path: runs/native.json
-          if-no-files-found: error
+          if-no-files-found: warn
 
   # Branch protection requires this job only. It fails when a gate failed, was cancelled, or was skipped.
   required:

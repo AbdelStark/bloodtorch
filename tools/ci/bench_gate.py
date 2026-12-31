@@ -101,7 +101,12 @@ def check_pb7(document: dict) -> None:
     peak = peak_memory(document)
     if peak > budget:
         kind = "linear memory" if wasm else "peak memory"
-        raise ValueError(f"PB-7: {kind} {int(peak)} exceeds {int(budget)}")
+        load = result_of(document, "memory", stage="load")
+        decode = result_of(document, "memory", stage="decode")
+        raise ValueError(
+            f"PB-7: {kind} {int(peak)} exceeds {int(budget)} "
+            f"(load {int(load['median'])}, decode {int(decode['median'])})"
+        )
 
 
 def check_pb9(document: dict, module: Path | None) -> None:
