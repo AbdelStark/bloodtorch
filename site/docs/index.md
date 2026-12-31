@@ -23,6 +23,6 @@ Take an unmodified Llama or Qwen2 checkpoint from Hugging Face, load it, and gen
 | Watch a mask being computed | [The demo](demo.md) |
 | Build the library | [Development](../../docs/development.md) |
 | Learn the types | [Tensors](tensors.md), [Modules](../../docs/guides/modules.md), [Loading](../../docs/guides/loading.md) |
-| Translate from PyTorch | [From PyTorch](from-pytorch.md) |
+| Translate from PyTorch | [Migration from PyTorch](../../docs/guides/migration.md) |
 | Know how far to trust the numbers | [Accuracy](accuracy.md) |
 | Look up an error | [Error codes](../../docs/error-codes.md) |

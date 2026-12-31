@@ -18,6 +18,7 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 | `python3 tools/fetch_models.py` | Download the pinned checkpoint files into `.cache/models` |
 | `uv run --directory tools python fixtures.py` | Validate every fixture against its schema and digest |
 | `uv run --directory tools python compare_traces.py <expected> <actual>` | Compare two directories of traces |
+| `uv run --directory tools python snippets.py` | Compile the migration-guide Blood snippets, run the Python ones, and compare printed results |
 | `uv run --directory tools python -m unittest discover tests` | Test the tools |
 
 [spec/README.md](../spec/README.md) explains how to regenerate the Lean traces.

@@ -23,7 +23,7 @@ export default {
     { title: 'Guides', pages: [
       ['site/docs/index.md', 'index'], ['docs/development.md', 'development'], ['site/docs/tensors.md', 'tensors'],
       ['docs/guides/modules.md', 'modules'], ['docs/guides/loading.md', 'loading'], ['docs/guides/playground.md', 'playground'],
-      ['site/docs/from-pytorch.md', 'from-pytorch'],
+      ['docs/guides/migration.md', 'migration'], ['site/docs/from-pytorch.md', 'from-pytorch'],
       ['site/docs/accuracy.md', 'accuracy'], ['site/docs/demo.md', 'demo'], ['site/docs/status.md', 'status'],
       ['CONTRIBUTING.md', 'contributing'], ['SECURITY.md', 'security'],
     ] },
