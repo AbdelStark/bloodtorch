@@ -1,0 +1,80 @@
+{
+  "schema": "bloodtorch.bench.v1",
+  "protocol": "v0.1",
+  "created": "2026-12-31T14:04:33.215497Z",
+  "source": {
+    "commit": "733b481553b6b9fd5db05ed45180a030ef83d2bb",
+    "dirty": false
+  },
+  "toolchain": {
+    "blood": "0.0.28",
+    "cpu_target": "default",
+    "flags": [
+      "--release"
+    ]
+  },
+  "target": "aarch64-apple-darwin",
+  "host": {
+    "cpu": "Apple M4 Max",
+    "cores": 16,
+    "memory_bytes": 51539607552,
+    "os": "Darwin 25.6.0",
+    "runner": "local",
+    "js_engine": null
+  },
+  "model": {
+    "repo": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "dtype": "bf16"
+  },
+  "results": [
+    {
+      "name": "prefill",
+      "params": {
+        "prompt_tokens": 32
+      },
+      "unit": "tokens/s",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 112.88700717536628,
+      "q1": 112.80398678336319,
+      "q3": 113.4340976694167,
+      "min": 112.51467978148088,
+      "max": 113.49781649708497
+    },
+    {
+      "name": "prefill",
+      "params": {
+        "prompt_tokens": 128
+      },
+      "unit": "tokens/s",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 110.62354809780031,
+      "q1": 110.45214946462528,
+      "q3": 110.71840283555504,
+      "min": 110.04906285558233,
+      "max": 110.73314533930788
+    },
+    {
+      "name": "prefill",
+      "params": {
+        "prompt_tokens": 512
+      },
+      "unit": "tokens/s",
+      "iterations": 5,
+      "warmup": 1,
+      "batch": 1,
+      "samples": 5,
+      "median": 97.52125461554242,
+      "q1": 97.51797237660584,
+      "q3": 97.53018305625213,
+      "min": 97.50233965719201,
+      "max": 97.61750682312149
+    }
+  ]
+}

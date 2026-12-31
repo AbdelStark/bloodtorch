@@ -26,6 +26,6 @@ That command rebuilds the site, checks that a missing generated input fails the 
 
 `demo/` holds a two-layer model made of the library's kernels and the snippet of the front page. The build needs Clang and `wasm-ld` with the same major version (`BLOOD_CC`, `BLOOD_WASM_LD`).
 
-The landing page takes proof status from `spec/axioms.txt` and the latest benchmark from `bench/snapshots/`. Each claim names its commit. The build fails if either input is missing.
+The landing page takes proof status from `spec/axioms.txt` and the latest `matmul` result from `bench/snapshots/`. Each claim names its commit. The build fails if either input is missing.
 
 `build.mjs`, `markdown.mjs`, `assets/base.css`, `assets/docs.css` and `js/docs.mjs` began as the same files in the five projects that the footer lists. This repository now renders Markdown with `md`.

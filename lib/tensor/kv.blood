@@ -11,7 +11,7 @@ namespace bt
 
 /// Keys and values for every layer, allocated once for `max_seq` positions.
 ///
-/// Layout is `[layer][head][position][head_dim]`. KV-1: `len + (pending > 0) <= max_seq`.
+/// Layout is `[layer][head][position][head_dim]`. KV-1: `len + block <= max_seq`.
 /// KV-2: an accessor returns only positions written since the last `truncate`. KV-3: a slice
 /// borrowed from the cache cannot outlive the next `write`, `commit`, `truncate`, or `close`.
 /// KV-4: layers write in order `0..layers`.
@@ -20,12 +20,15 @@ pub linear struct KvCache {
     priv values: Vec<f32>
     priv shape: KvShape
     priv len: u64
+    /// Layers that wrote the pending positions.
     priv pending: u64
+    /// Pending positions, 0 before the first layer writes.
+    priv block: u64
 }
 
 /// Why a cache operation failed.
 @derive(Copy, Eq, Show) pub enum CacheError {
-    /// `write` was called when `seq_len` already equals `max_seq`.
+    /// `write` was given more positions than are left before `max_seq`.
     Full { max_seq: u64 }
     /// The byte size overflows `u64`, or does not fit the address space.
     TooLarge
@@ -67,62 +70,71 @@ pub fn KvCache.open(shape: KvShape) -> KvCache fails { CacheError } {
         values: Vec.filled(elements, 0.0),
         shape,
         len: 0,
-        pending: 0
+        pending: 0,
+        block: 0
     }
 }
 
-/// Writes one position for one layer at index `len`. `k` and `v` are `kv_heads * head_dim` long.
+/// Writes a block of positions for one layer, from index `len` on. `k` and `v` hold one row of
+/// `kv_heads * head_dim` values for each position.
 ///
-/// Fails with `Full` when the cache already holds `max_seq` positions. Traps when `layer` is not
-/// the next layer (KV-4), or when `k` or `v` has the wrong length.
+/// Fails with `Full` when the block does not fit in `max_seq` positions. Traps when `layer` is not
+/// the next layer (KV-4), when `k` or `v` is empty or not whole rows, or when the layers of a block
+/// write different numbers of positions.
 pub fn KvCache.write(mut c: KvCache, layer: u64, k: [f32], v: [f32]) -> () fails { CacheError } {
-    if c.len == c.shape.max_seq { fail .Full { max_seq: c.shape.max_seq } }
-    assert layer == c.pending
     let width = c.shape.kv_heads * c.shape.head_dim
-    assert k.len() == width && v.len() == width
+    assert width > 0 && k.len() > 0 && k.len() % width == 0 && v.len() == k.len()
+    let block = k.len() / width
+    if block > c.shape.max_seq - c.len { fail .Full { max_seq: c.shape.max_seq } }
+    assert layer == c.pending && (layer == 0 || block == c.block)
     for head in 0..c.shape.kv_heads {
-        let start = cache_offset(c.shape, layer, head, c.len)
-        let src = head * c.shape.head_dim
-        for j in 0..c.shape.head_dim {
-            c.keys[start + j] = k[src + j]
-            c.values[start + j] = v[src + j]
+        for p in 0..block {
+            let start = cache_offset(c.shape, layer, head, c.len + p)
+            let src = p * width + head * c.shape.head_dim
+            for j in 0..c.shape.head_dim {
+                c.keys[start + j] = k[src + j]
+                c.values[start + j] = v[src + j]
+            }
         }
     }
+    c.block = block
     c.pending += 1
 }
 
-/// Publishes the pending position. Traps unless every layer wrote it.
+/// Publishes the pending positions. Traps unless every layer wrote them.
 pub fn KvCache.commit(mut c: KvCache) -> () requires c.pending == c.shape.layers {
-    c.len += 1
+    c.len += c.block
     c.pending = 0
+    c.block = 0
 }
 
 /// Discards positions at and beyond `len`, including a partial write.
 pub fn KvCache.truncate(mut c: KvCache, len: u64) -> () requires len <= c.len {
     c.len = len
     c.pending = 0
+    c.block = 0
 }
 
 /// Number of committed positions.
 pub fn KvCache.seq_len(c: KvCache) -> u64 { c.len }
 
-/// Keys of one head. Covers `len + 1` positions after that layer wrote the current position, else `len`.
+/// Keys of one head. Covers the pending positions too once that layer wrote them.
 ///
 /// Traps when `layer` or `head` is out of range. The slice cannot outlive the next mutation (KV-3).
 pub fn KvCache.keys(c: KvCache, layer: u64, head: u64) -> [f32] {
-    cache_row(c.keys, c.shape, c.len, c.pending, layer, head)
+    cache_row(c.keys, c.shape, c.len, if layer < c.pending { c.block } else { 0 }, layer, head)
 }
 
-/// Values of one head. Covers `len + 1` positions after that layer wrote the current position, else `len`.
+/// Values of one head. Covers the pending positions too once that layer wrote them.
 ///
 /// Traps when `layer` or `head` is out of range. The slice cannot outlive the next mutation (KV-3).
 pub fn KvCache.values(c: KvCache, layer: u64, head: u64) -> [f32] {
-    cache_row(c.values, c.shape, c.len, c.pending, layer, head)
+    cache_row(c.values, c.shape, c.len, if layer < c.pending { c.block } else { 0 }, layer, head)
 }
 
 /// Releases the cache. A cache that is dropped without `close` does not compile.
 pub fn KvCache.close(move c: KvCache) -> () {
-    let KvCache { keys: _, values: _, shape: _, len: _, pending: _ } = c
+    let KvCache { keys: _, values: _, shape: _, len: _, pending: _, block: _ } = c
 }
 
 priv fn cache_elements(shape: KvShape) -> Option<u64> {
@@ -148,9 +160,9 @@ priv fn cache_offset(shape: KvShape, layer: u64, head: u64, position: u64) -> u6
     ((layer * shape.kv_heads + head) * shape.max_seq + position) * shape.head_dim
 }
 
-priv fn cache_row(data: Vec<f32>, shape: KvShape, len: u64, pending: u64, layer: u64, head: u64) -> [f32] {
+priv fn cache_row(data: Vec<f32>, shape: KvShape, len: u64, block: u64, layer: u64, head: u64) -> [f32] {
     assert layer < shape.layers && head < shape.kv_heads
-    let visible = if layer < pending { len + 1 } else { len }
+    let visible = len + block
     let start = cache_offset(shape, layer, head, 0)
     let view = data.view_of()
     view[start..start + visible * shape.head_dim]

@@ -38,6 +38,7 @@ pub linear struct KvCache {
     priv shape: KvShape
     priv len: u64
     priv pending: u64
+    priv block: u64
 }
 
 @derive(Copy, Eq, Show) pub enum CacheError {
@@ -46,9 +47,10 @@ pub linear struct KvCache {
 }
 
 pub fn KvCache.open(shape: KvShape) -> KvCache fails { CacheError }
-/// Writes one position for one layer at index `len`. Data is kv_heads * head_dim long.
+/// Writes a block of positions for one layer, from index `len` on. Each position is a row of
+/// kv_heads * head_dim values. Every layer of a block writes the same number of positions.
 pub fn KvCache.write(mut c: KvCache, layer: u64, k: [f32], v: [f32]) -> () fails { CacheError }
-/// Publishes the pending position. Traps unless every layer wrote it.
+/// Publishes the pending positions. Traps unless every layer wrote them.
 pub fn KvCache.commit(mut c: KvCache) -> () requires c.pending == c.shape.layers
 /// Discards positions at and beyond `len`.
 pub fn KvCache.truncate(mut c: KvCache, len: u64) -> () requires len <= c.len
@@ -57,9 +59,9 @@ pub fn KvCache.bytes(shape: KvShape) -> Option<u64>
 pub fn KvCache.close(move c: KvCache) -> ()
 ```
 
-Layout is `[layer][head][position][head_dim]`, so the rows that one head's attention scans are contiguous. Accessors `keys(c, layer, head)` and `values(c, layer, head)` return `[f32]` covering `len + 1` positions once the layer has written the current position, and `len` before that.
+Layout is `[layer][head][position][head_dim]`, so the rows that one head's attention scans are contiguous. Accessors `keys(c, layer, head)` and `values(c, layer, head)` return `[f32]` covering `len` positions, and the pending block too once the layer has written it. A query inside a block must not read the rows after its own position: `bt.ops.attend` takes the number of visible rows.
 
-- **KV-1.** `len + (pending > 0) <= max_seq`.
+- **KV-1.** `len + block <= max_seq`, where `block` is the number of pending positions.
 - **KV-2.** No accessor returns an element at a position that has not been written since the last `truncate`.
 - **KV-3.** A slice borrowed from the cache cannot outlive the next `write`, `commit`, `truncate`, or `close`. The ownership checker enforces this, because those operations take the cache by `mut` or `move`.
 - **KV-4.** Layers write in order `0..layers`. `write` traps on another order.
@@ -76,7 +78,7 @@ Memory is `2 * layers * kv_heads * head_dim * max_seq * 4` bytes. For the refere
 ```blood
 namespace bt
 
-/// Fixed scratch buffers for one decode step, sized from the model configuration.
+/// Fixed scratch buffers for one block of positions, sized from the model configuration.
 pub linear struct BufferPool { priv slabs: Vec<Vec<f32>>, priv lent: u64, priv sizes: Vec<u64> }
 
 pub linear struct Scratch { priv buf: Vec<f32>, priv slot: u64 }
@@ -97,7 +99,7 @@ Access goes through a closure, `s.with_data { mut d => ... }`, because the langu
 
 ```text
 open cache, open pool
-  prefill: for each prompt position: layers write, commit
+  prefill: for each block of prompt positions: layers write, commit
   decode:  for each new token:       layers write, commit
 close pool, close cache   (also on failure, through defer)
 ```
@@ -107,10 +109,10 @@ close pool, close cache   (also on failure, through defer)
 | Failure | Response |
 |---|---|
 | Prompt plus requested tokens exceed `max_seq` | The generator checks before prefill and returns `ContextOverflow` |
-| `write` on a full cache | `Full` |
+| `write` of more positions than are left | `Full`, before any element is written |
 | Byte size overflows `u64`, or exceeds the wasm32 address space | `TooLarge` before allocating |
 | Allocation failure | Runtime trap. The wasm host discards the instance |
-| Error during a layer after some layers wrote | The position is never committed; `truncate(len)` clears `pending` |
+| Error during a layer after some layers wrote | The block is never committed; `truncate(len)` clears `pending` |
 
 ## Alternatives Considered
 

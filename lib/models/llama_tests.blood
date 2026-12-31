@@ -236,7 +236,10 @@ test "kv_shape and scratch_sizes follow the configuration" {
     let m = Llama.new(tiny_config(true, true)?)?
     let shape = m.kv_shape(16)
     assert shape.layers == 2 && shape.kv_heads == 2 && shape.head_dim == 4 && shape.max_seq == 16
-    assert m.scratch_sizes() == [16, 16, 8, 8, 16, 32, 32, 32, 4, 4, 32]
+    let rows = BLOCK
+    assert m.scratch_sizes() == [
+        rows * 16, rows * 16, rows * 8, rows * 8, rows * 16, rows * 32, rows * 32, rows * 32, 4, 4, 32
+    ]
 }
 
 priv fn patterned(shape: Vec<u64>, start: f32) -> bt.Tensor fails { bt.TensorError } {
@@ -466,6 +469,96 @@ test "prefill writes the last forward row" {
         m.prefill(ids, mut cache, mut pool, mut logits)?
         assert cache.seq_len() == 5
         assert bits_equal(logits.view_of(), row_of(want.view_of(), 4, 32))
+    }
+}
+
+test "LM-1: prefill in blocks equals forward bits, and so does the step after it" {
+    provide { bt.Device.CpuHost, bt.Autograd.NoGrad, bt.Probe.Off } {
+        for qwen in [false, true] {
+            let m = filled_shape(!qwen, qwen, 1, qwen, 80, 32)?
+            for block in [1u64, 7, 8, 32] {
+                for n in [1u64, 6, 7, 9, 31, 32, 33, 65] {
+                    let ids: Vec<u32> = []
+                    for t in 0..=n { ids.push(token_at(t)) }
+                    let want = bt.to_vec(m.forward(ids.view_of())?)
+                    let cache = bt.KvCache.open(m.kv_shape(80))?
+                    defer cache.close()
+                    let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+                    defer pool.close()
+                    let logits: Vec<f32> = Vec.filled(32, 0.0)
+                    prefill_blocks(m, ids[0..n], block, mut cache, mut pool, mut logits)?
+                    assert cache.seq_len() == n
+                    assert bits_equal(logits.view_of(), row_of(want.view_of(), n - 1, 32))
+                    // The step reads every cached row.
+                    let next: Option<Vec<f32>> = .Some(logits)
+                    m.step(ids[n], mut cache, mut pool, mut next)?
+                    assert bits_equal((next ?? []).view_of(), row_of(want.view_of(), n, 32))
+                }
+            }
+        }
+    }
+}
+
+test "a prompt that fills the cache in the middle of a block fails and keeps the blocks before it" {
+    provide { bt.Device.CpuHost, bt.Probe.Off } {
+        let m = filled_shape(true, false, 2, false, 80, 32)?
+        let cache = bt.KvCache.open(m.kv_shape(BLOCK + 3))?
+        defer cache.close()
+        let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+        defer pool.close()
+        let ids: Vec<u32> = []
+        for t in 0..BLOCK + 4 { ids.push(token_at(t)) }
+        let logits: Vec<f32> = Vec.filled(32, 0.0)
+        let failed: Option<()> = try { m.prefill(ids.view_of(), mut cache, mut pool, mut logits)? }
+        assert failed.is_none()
+        assert cache.seq_len() == BLOCK && logits.len() == 32
+        m.prefill(ids[BLOCK..BLOCK + 3], mut cache, mut pool, mut logits)?
+        assert cache.seq_len() == BLOCK + 3
+    }
+}
+
+test "prefill with tensor probes reports each position by itself" {
+    provide { bt.Device.CpuHost, bt.Probe.Collect } {
+        let m = filled_llama(true, false)?
+        let cache = bt.KvCache.open(m.kv_shape(8))?
+        defer cache.close()
+        let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+        defer pool.close()
+        let logits: Vec<f32> = Vec.filled(32, 0.0)
+        m.prefill([3, 1, 4], mut cache, mut pool, mut logits)?
+        let embeds: u64 = 0
+        for p in bt.ProbeLog.take() {
+            assert p.shape[0] == 1
+            if p.name == "embed" { embeds += 1 }
+        }
+        assert embeds == 3
+    }
+}
+
+@budget(max_heap_allocs: 0) priv fn prefill_quietly(
+    m: Llama,
+    ids: [u32],
+    mut cache: bt.KvCache,
+    mut pool: bt.BufferPool,
+    mut logits: Vec<f32>,
+) -> () needs { bt.Device, bt.Probe } fails { ModelError, bt.CacheError } {
+    m.prefill(ids, mut cache, mut pool, mut logits)?
+}
+
+test "prefill allocates nothing" {
+    provide { bt.Device.CpuHost, bt.Probe.Off } {
+        let m = filled_shape(false, true, 2, true, 80, 64)?
+        let cache = bt.KvCache.open(m.kv_shape(80))?
+        defer cache.close()
+        let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+        defer pool.close()
+        let logits: Vec<f32> = Vec.filled(64, 0.0)
+        let ids: Vec<u32> = []
+        for t in 0..40 { ids.push(token_at(t)) }
+        prefill_quietly(m, ids[0..3], mut cache, mut pool, mut logits)?
+        let allocs = std.perf.heap_allocs()
+        prefill_quietly(m, ids.view_of(), mut cache, mut pool, mut logits)?
+        assert std.perf.heap_allocs() == allocs
     }
 }
 

@@ -49,7 +49,7 @@ In prose: the loader first builds the model skeleton from the configuration, whi
 
 ```text
 prompt text -> ChatFormat.render -> Tokenizer.encode -> ids
-  -> Session.open: prefill, one position at a time, logits for the last
+  -> Session.open: prefill, in blocks of positions, logits for the last
   -> repeat Session.next: select token -> stop check -> Llama.step -> logits
   -> StreamDecoder.push -> text
 ```

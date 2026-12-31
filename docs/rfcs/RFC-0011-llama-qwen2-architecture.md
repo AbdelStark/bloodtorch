@@ -60,7 +60,9 @@ pub fn Llama.prefill(m: Llama, ids: [u32], mut cache: bt.KvCache, mut pool: bt.B
 pub fn Llama.forward(m: Llama, ids: [u32]) -> bt.Tensor needs { bt.Device, bt.Autograd, bt.Probe } fails { ModelError, bt.TensorError }
 ```
 
-### Computation for one position
+### Computation for a block of positions
+
+`step` runs a block of one position. `prefill` runs blocks of 32, so that each weight row is read and widened once for all of them. Every line below applies to each position of the block, and attention at position `t` reads the cached rows `0..=t`. By LM-1 the size of a block does not change a bit. When tensor probes are on, `prefill` uses blocks of one position, so that each tensor belongs to one position.
 
 ```text
 h = embed_tokens[id]
@@ -109,7 +111,7 @@ RISK: `f32` power functions may differ from PyTorch in the last bit, and the err
 ## Alternatives Considered
 
 - **Separate `Llama` and `Qwen2` structs.** Mirrors `transformers`. Rejected: the code would be identical except for three booleans.
-- **Block prefill using matrix-matrix products.** Processes several positions per pass and uses cache better. Deferred within M5: it must satisfy LM-1 and lands as a kernel optimization with its own issue. The first version is the simple loop.
+- **Prefill one position at a time.** The first version. Rejected after measurement: it reads all weights for each prompt token. `bench/snapshots/` holds both.
 - **Clone the embedding into `lm_head` when tied.** Uniform code. Rejected: costs 56.6 MB on the smaller checkpoint and 272 MB on the larger.
 
 ## Drawbacks
