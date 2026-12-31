@@ -40,13 +40,9 @@ jobs:
           sudo apt-get install -qy --no-install-recommends musl-dev
       - run: tools/release.sh "${VERSION#v}"
       # TEMPORARY CONTROL
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get install -qy --no-install-recommends qemu-user
-          blood build bt.cli.main --release --target x86_64-unknown-linux-musl -o runs/avx2
-          qemu-x86_64 -cpu Nehalem dist/*-musl/bloodtorch --version
-          mkdir -p .cache/models && python3 tools/fetch_models.py
-          if qemu-x86_64 -cpu Nehalem runs/avx2 run .cache/models/smollm2-135m-instruct --prompt "What is the capital of France?"; then echo "CONTROL: the AVX2 build ran" >&2; exit 1; else echo "CONTROL: the AVX2 build failed with $?"; fi
+      - run: |
+          mkdir -p runs/home
+          HOME=$PWD/runs/home dist/bloodtorch-*/bloodtorch run HuggingFaceTB/SmolLM2-135M-Instruct --download --prompt "What is the capital of France?"
       - if: github.event_name == 'push'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
