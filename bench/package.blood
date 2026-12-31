@@ -2,6 +2,7 @@ Package {
     name: "bloodtorch_bench"
     version: "0.1.0"
     caps: [.Fs, .Net, .Clock, .Random, .Env, .Stdio, .Process]
+    ffi: Ffi { symbols: ["bt_*"] }
     deps: [
         Dep { name: "bt", source: .Path { path: "../lib" } }
         Dep { name: "bloodtorch_host", source: .Path { path: "../host" }, caps: [.Clock, .Env, .Fs, .Net, .Random] }
