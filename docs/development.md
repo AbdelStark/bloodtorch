@@ -83,6 +83,24 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 
 The `required` job fails unless every active gate succeeded; a skipped gate counts as a failure. Branch protection of `main` requires this job, on a branch that is up to date, for everyone including administrators. `tools/ci/required.py` lists the active gates and those still to come.
 
+### Deployment
+
+A push to `main` publishes the [site](https://abdelstark.github.io/bloodtorch/) after every gate has passed. The steps are in `ci.yml`:
+
+1. `wasm` tests `bloodtorch.wasm`, records its SHA-256 and uploads it. `bench` and `wasm` upload their snapshots.
+2. `pages` builds the site from these files. It does not build the module again, and it fails if the module in the site has another SHA-256. It also runs for a pull request, which publishes nothing.
+3. `deploy` publishes that build. It alone has the permission to do so.
+
+Nothing is published in these cases:
+
+- A gate failed, or `pages` did.
+- `fixtures/pending.json` has entries. `deploy` is skipped and the run stays green, because `main` is in this state between the two pull requests of a [semantic change](../CONTRIBUTING.md).
+- The published commit is not an ancestor of this one. `deploy` fails. This happens when somebody starts an old run again.
+
+To see what is published, open [`data/build.json`](https://abdelstark.github.io/bloodtorch/data/build.json). It has the commit and the SHA-256 of each module. The footer of each page has the commit too.
+
+To go back to an earlier state, revert the commit on `main`. To build the site with the snapshots of a run, download its `bench-*` artifacts to `runs/bench` and run `BENCH_ARTIFACTS=runs/bench node site/build.mjs --serve`.
+
 ### Scheduled jobs
 
 Every night, and when someone starts the `ci` workflow by hand, three more jobs run on Linux x86-64. They do not block a pull request.

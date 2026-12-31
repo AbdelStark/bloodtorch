@@ -48,7 +48,7 @@ function section(name, snap, repo) {
       ? `| ${r.label} | Unavailable: ${r.skipped} | | |`
       : `| ${r.label || 'as in the protocol'} | ${digits(r.median)} ${r.unit} | ${range(r)} | ${r.samples} |`)].join('\n'),
     ...measured.filter((r) => r.p95).map((r) => `The 95th percentile is ${digits(r.p95)} ${r.unit}.`),
-    `[${snap.path.split('/').pop()}](../../${snap.path}), commit [${commit.slice(0, 7)}](${repo}/commit/${commit}), ${snap.created.slice(0, 10)}, ${snap.host.cpu}, ${snap.host.runner}, ${snap.host.js_engine ?? snap.host.os}.`,
+    `${snap.run ? `[CI run](${snap.run})` : `[${snap.path.split('/').pop()}](../../${snap.path})`}, commit [${commit.slice(0, 7)}](${repo}/commit/${commit}), ${snap.created.slice(0, 10)}, ${snap.host.cpu}, ${snap.host.runner}, ${snap.host.js_engine ?? snap.host.os}.`,
   ].filter(Boolean).join('\n\n')
 }
 

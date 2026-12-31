@@ -107,12 +107,16 @@ function proofClaim() {
 
 function loadSnapshots() {
   for (const name of ['matmul-vectorized', 'kernels-vectorized']) readGenerated(`bench/snapshots/${name}.json`)
-  return readdirSync(join(root, 'bench/snapshots')).filter((name) => name.endsWith('.json')).map((name) => {
-    const path = `bench/snapshots/${name}`
+  const paths = readdirSync(join(root, 'bench/snapshots')).filter((name) => name.endsWith('.json')).map((name) => `bench/snapshots/${name}`)
+  // In CI, a folder for each artifact of the same run.
+  const artifacts = process.env.BENCH_ARTIFACTS
+  const run = `${repo}/actions/runs/${process.env.GITHUB_RUN_ID}`
+  if (artifacts) for (const name of readdirSync(join(root, artifacts), { recursive: true })) if (name.endsWith('.json')) paths.push(`${artifacts}/${name}`)
+  return paths.map((path) => {
     try {
       const snap = JSON.parse(read(path))
       checkSnapshot(path, snap)
-      return { ...snap, path }
+      return { ...snap, path, run: path.startsWith('bench/snapshots/') ? undefined : run }
     } catch (error) {
       fail(error instanceof SyntaxError ? `${path} is not JSON` : error.message)
     }
@@ -123,7 +127,8 @@ const snapshots = loadSnapshots()
 function benchClaim() {
   let latest = null
   for (const snap of snapshots) {
-    if (snap.host.js_engine) continue
+    // The page names the reference machine, not a shared runner.
+    if (snap.host.js_engine || snap.run) continue
     // A snapshot can hold one benchmark only.
     const matmul = snap.results.find((row) => row.name === 'matmul' && row.params?.input_rows === 1)
     if (matmul && (!latest || snap.created > latest.created)) latest = { ...snap, matmul }
@@ -157,16 +162,17 @@ for (const [from, to] of [
 }
 cpSync(join(root, 'branding/icons/favicon.ico'), join(dist, 'favicon.ico'))
 
+if (!existsSync(join(root, 'wasm/bloodtorch.wasm'))) fail('wasm/bloodtorch.wasm is missing. Build the wasm module first')
+mkdirSync(join(dist, 'wasm'), { recursive: true })
+cpSync(join(root, 'wasm/bloodtorch.wasm'), join(dist, 'wasm/bloodtorch.wasm'))
+
 const modules = {}
-for (const path of site.modules ?? []) {
+for (const path of [...(site.modules ?? []), 'wasm/bloodtorch.wasm']) {
   const bytes = readFileSync(join(dist, path))
   modules[path] = { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
 }
 write('data/build.json', JSON.stringify({ project: site.name, commit, drawn, blood: toolchain, modules }, null, 2) + '\n')
 write('data/models.json', read('fixtures/models.json'))
-if (!existsSync(join(root, 'wasm/bloodtorch.wasm'))) fail('wasm/bloodtorch.wasm is missing. Build the wasm module first')
-mkdirSync(join(dist, 'wasm'), { recursive: true })
-cpSync(join(root, 'wasm/bloodtorch.wasm'), join(dist, 'wasm/bloodtorch.wasm'))
 
 // The pages of the documentation, in reading order. `source` is a path in the repository.
 const sections = site.docs.map(({ title, pages, folder, out }) => ({
