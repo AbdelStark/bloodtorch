@@ -178,6 +178,7 @@ UNRAISED = {
     "TensorError.DTypeMismatch",
 }
 ERROR_ENUM = re.compile(r"\bpub enum (\w*Error)\s*\{(.*?)^\}", re.DOTALL | re.MULTILINE)
+FAIL = re.compile(r"(.*?)\bfail\b(.*)")
 # Lines that name a variant without expecting it: alternatives, codes, a fake that fails, and arms that reject.
 NOT_EXPECTED = re.compile(r"(?<!\|)\|(?!\|)|\.code\(\)|\bfail\b|=> false|= false")
 
@@ -188,7 +189,7 @@ def check_error_variants(files: dict[str, str]):
     expected, raised = [], []
     for path, text in code.items():
         if not is_test(path):
-            raised += [line for line in text.splitlines() if re.search(r"\bfail\b", line)]
+            raised += [m for m in map(FAIL.match, text.splitlines()) if m]
         elif path != "lib/error_codes_tests.blood":
             expected += [line for line in text.splitlines() if not NOT_EXPECTED.search(line)]
     for path, text in code.items():
@@ -198,7 +199,8 @@ def check_error_variants(files: dict[str, str]):
             for variant in re.findall(r"\b[A-Z]\w*", re.sub(r"\{[^}]*\}", "", body)):
                 named = re.compile(rf"\.{variant}\b")
                 if f"{error}.{variant}" in UNRAISED:
-                    if any(map(named.search, raised)):
+                    # An arm that catches the variant and passes it on does not raise it.
+                    if any(named.search(m[2]) and not named.search(m[1]) for m in raised):
                         yield f"{path}: TST-1: {error}.{variant} is raised now, so remove it from UNRAISED and test it"
                 elif not any(map(named.search, expected)):
                     yield f"{path}: TST-1: no test triggers {error}.{variant}"

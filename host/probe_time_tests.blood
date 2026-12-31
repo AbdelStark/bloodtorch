@@ -1,0 +1,18 @@
+namespace bt.host
+
+test "ProbeTime adds up the spans of each name, and a span contains its parts" {
+    provide { std.sys.Clock.Test, ProbeTime } {
+        std.sys.Clock.Test.set_step(std.time.nanos(10))
+        for _ in 0..2 {
+            bt.Probe.begin("layer")
+            bt.Probe.begin("part")
+            bt.Probe.end("part")
+            bt.Probe.end("layer")
+        }
+        assert SpanTotals.take() == [
+            SpanTotal { name: "part", calls: 2, ns: 20 },
+            SpanTotal { name: "layer", calls: 2, ns: 60 },
+        ]
+        assert SpanTotals.take().is_empty()
+    }
+}

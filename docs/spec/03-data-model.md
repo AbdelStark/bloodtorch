@@ -104,9 +104,9 @@ The real file lists all four files each model needs.
 ### `bloodtorch.events.v1`
 
 ```json
-{"schema": "bloodtorch.events.v1", "event": "start", "model": "path", "prompt_tokens": 12, "seed": 7, "sampling": {"kind": "greedy"}}
+{"schema": "bloodtorch.events.v1", "event": "start", "model": "path", "prompt_tokens": 12, "seed": 7, "sampling": {"kind": "greedy"}, "max_new_tokens": 256, "max_seq": 2048}
 {"schema": "bloodtorch.events.v1", "event": "token", "id": 42, "text": "Hi"}
-{"schema": "bloodtorch.events.v1", "event": "done", "reason": "eos", "new_tokens": 1, "prefill_ms": 0.0, "decode_ms": 0.0}
+{"schema": "bloodtorch.events.v1", "event": "done", "reason": "eos", "new_tokens": 1, "prefill_tokens": 12, "prefill_ms": 0.0}
 {"schema": "bloodtorch.events.v1", "event": "error", "code": "load.missing_tensor", "message": "text"}
 ```
 

@@ -22,7 +22,7 @@ The library reports through two channels: values it returns, and the `Probe` ser
 | `load_ms` | ms | From the first `HubIO` call to a ready model and tokenizer |
 | `prefill_ms`, `prefill_tokens` | ms, count | From the start of `Session.open` until the first logits |
 | `time_to_first_token_ms` | ms | From process or request start until the first text |
-| `decode_ms_per_token` | ms | Each `Session.next` after the first |
+| `decode_ms_per_token` | ms | Median of the `Session.next` calls after the first that run the model. The call that reaches a limit only selects a token |
 | `kv_bytes` | bytes | `KvCache.bytes` |
 | `peak_rss_bytes` | bytes | From the operating system; native only |
 | `wasm_memory_bytes` | bytes | Linear memory size; browser only |
@@ -37,13 +37,15 @@ The CLI writes diagnostics to standard error through `std.Log`. Standard output 
 |---|---|
 | `error` | The failure that ends the run |
 | `warn` | Ignored generation defaults, unaudited download, unverified digest |
-| `info` | Shown with `--stats`: load summary, seed, timing |
+| `info` | Shown with `--stats`: metrics, and the time of each part of the model |
 | `debug` | Shown with `BLOODTORCH_LOG=debug`: files resolved, shards, tensor counts |
+
+A drawn seed is always written, without a level: the run cannot be repeated without it.
 
 ## Redaction
 
 - **OBS-4.** Prompts, generated text, and token ids never appear in diagnostics at any level. They appear only in standard output, in a file named by `--trace`, or on the page.
-- **OBS-5.** The home directory is replaced with `~` in displayed paths.
+- **OBS-5.** The home directory is replaced with `~` in displayed paths, and in the message of an `error` event.
 - **OBS-6.** Nothing is sent over the network except requests for model files. There is no telemetry in the CLI or on the site.
 
 `--trace` writes hidden states, from which a prompt could be reconstructed. The help text says so.
@@ -54,6 +56,7 @@ The CLI writes diagnostics to standard error through `std.Log`. Standard output 
 |---|---|
 | Trace file cannot be written | `io` error, exit 1, checked before the model loads |
 | Clock goes backwards or is unavailable | Duration recorded as absent, not zero |
+| Generation fails with `--trace` | The file is a valid document with every tensor from before the failure. It is empty if the model did not run |
 | Standard error closed | Diagnostics dropped; generation continues |
 
 ## Tests

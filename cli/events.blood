@@ -1,0 +1,59 @@
+// Documents of `bloodtorch.events.v1`, one per line of standard output with `--json`.
+namespace bt.cli
+
+priv const EVENTS: str = "bloodtorch.events.v1"
+
+@derive(std.Json) priv struct SamplingEvent {
+    kind: str
+    @std.Json(omit_empty) temperature: Option<f32>
+    @std.Json(omit_empty) top_p: Option<f32>
+}
+
+@derive(std.Json) priv struct StartEvent {
+    schema: str
+    event: str
+    model: str
+    prompt_tokens: u64
+    seed: u64
+    sampling: SamplingEvent
+    max_new_tokens: u64
+    max_seq: u64
+}
+
+@derive(std.Json) priv struct TokenEvent { schema: str, event: str, id: u32, text: str }
+
+/// The metrics of docs/spec/05-observability.md. A value that could not be measured is absent.
+@derive(std.Json) priv struct DoneEvent {
+    schema: str
+    event: str
+    reason: str
+    new_tokens: u64
+    /// The end of the text, when the last token stops inside a character.
+    @std.Json(omit_empty) text: Option<str>
+    @std.Json(omit_empty) load_ms: Option<f64>
+    prefill_tokens: u64
+    @std.Json(omit_empty) prefill_ms: Option<f64>
+    @std.Json(omit_empty) time_to_first_token_ms: Option<f64>
+    @std.Json(omit_empty) decode_ms_per_token: Option<f64>
+    @std.Json(omit_empty) kv_bytes: Option<u64>
+    @std.Json(omit_empty) peak_rss_bytes: Option<u64>
+}
+
+@derive(std.Json) priv struct ErrorEvent { schema: str, event: str, code: str, message: str }
+
+/// Writes `text` to standard output. A terminal gets no control characters.
+priv fn write_text_out(text: str) -> () needs { std.sys.Stdio } fails { Stop } {
+    if text.is_empty() { return }
+    let shown = for_stdout(text, std.sys.Stdio.is_tty(1))
+    // Without `no_sigpipe`, a closed pipe kills the process with a signal.
+    std.sys.Stdio.write_out_no_sigpipe(std.bytes.of_str(shown).view_of()) catch {
+        e => {
+            if e.kind == .BrokenPipe { fail .OutputClosed }
+            fail io_failed(e)
+        }
+    }
+}
+
+priv fn write_line(json: str) -> () needs { std.sys.Stdio } fails { Stop } {
+    write_text_out("$json\n")?
+}

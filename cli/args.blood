@@ -1,5 +1,7 @@
 namespace bt.cli
 
+priv const VERSION: str = "0.1.0"
+
 /// `bloodtorch run` and the only command in v0.1.
 @derive(cli.Command)
 @cli.Command(name: "bloodtorch", version: "0.1.0", about: "Generate text from a local Llama or Qwen2 checkpoint")
@@ -44,6 +46,15 @@ pub struct Run {
     /// Hub revision. Requires `--download`.
     @cli.Command(help: "hub revision; default main; requires --download")
     pub revision: Option<str>
+    /// Write metrics and the time of each part of the model to standard error.
+    @cli.Command(help: "timing summary on standard error")
+    pub stats: bool
+    /// Write the probe tensors of every position to this file.
+    @cli.Command(help: "write probe tensors to a file; the prompt can be reconstructed from them")
+    pub trace: Option<str>
+    /// Write one JSON object per event instead of text.
+    @cli.Command(help: "one JSON object per event on standard output")
+    pub json: bool
 }
 
 /// Why a parsed command line is still unusable.
