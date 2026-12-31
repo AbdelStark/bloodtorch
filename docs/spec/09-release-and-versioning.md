@@ -41,7 +41,9 @@ In 0.x, a renamed or removed item stays for one minor release with a documentati
 | `SHA256SUMS` | Digests of all of the above |
 | Benchmark snapshots | One per target |
 
-Archives are built by CI from the tag with build provenance attestation. Linux binaries use the `generic` CPU setting, so they run on any x86-64 processor.
+Archives are built by CI from the tag with build provenance attestation. The Linux binary uses the `generic` CPU setting and is linked statically with musl, so it runs on any x86-64 processor and does not depend on the C library of a distribution. The macOS binary needs macOS 15 on Apple Silicon. The module and the snapshots are the files that the gates tested on the same commit.
+
+The tag of a pre-release, such as `v0.1.0-alpha.1`, belongs to the version before the hyphen, which is the version in the packages.
 
 ## Release checklist
 
