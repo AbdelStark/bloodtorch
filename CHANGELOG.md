@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - T-HIDDEN is 9.061320702197734e-5 and T-LOGIT is 2.9114570869098632e-5, twice the observed checkpoint maxima.
 - R-4 closed: the Unicode 18.0.0 code-point sweep found no tokenizer id differences.
 
+### Fixed
+
+- Probe spans contain the work that they name, and `layers.{i}` contains its parts. The times per layer in the playground were close to 0, and missing for models with many layers.
+
 ### Added
 
 - Mutation fuzzing of the header, index, configuration, and tokenizer JSON parsers, with a scheduled CI run.

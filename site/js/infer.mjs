@@ -279,11 +279,15 @@ function lastError() {
 }
 
 function readTimings() {
-  const ptr = alloc(8192)
-  const n = instance.exports.bt_timings(handle, ptr, 8192)
-  const text = n >= 0 ? new TextDecoder().decode(view().subarray(ptr, ptr + n)) : ''
-  instance.exports.blood_free(ptr, 8192)
-  try { return JSON.parse(text) } catch { return null }
+  // The size grows with the layers of the model.
+  for (let cap = 256; ; cap *= 2) {
+    const ptr = alloc(cap)
+    const n = instance.exports.bt_timings(handle, ptr, cap)
+    const text = n >= 0 ? new TextDecoder().decode(view().subarray(ptr, ptr + n)) : ''
+    instance.exports.blood_free(ptr, cap)
+    if (n === -11) continue
+    try { return JSON.parse(text) } catch { return null }
+  }
 }
 
 function closeModel() {
