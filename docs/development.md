@@ -74,7 +74,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`. [RFC-0017](r
 | `isolation` | Linux x86-64, pull requests only | `python3 tools/ci/isolation.py origin/main HEAD` |
 | `policy` | Linux x86-64 | `python3 tools/ci/policy.py`, and in `tools/`: `uv run python -m unittest discover tests`, `uv run python fixtures.py`, `uv run python generate.py ops --check`, `uv run python generate.py grads --check`, `uv run python generate.py tiny --check`, `uv run python generate.py tokenizer --check`, and `uv run python generate.py llm --check` |
 | `wasm` | Linux x86-64 | `python3 tools/fetch_tokenizers.py && python3 tools/fetch_models.py && node wasm/test/parity.mjs && node wasm/test/abi.mjs && node --test site/test && node bench/wasm/test.mjs && node bench/wasm/run.mjs --out runs/wasm.json` |
-| `parity` | Linux x86-64, macOS arm64 | `python3 tools/fetch_tokenizers.py`, then `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, `tokenizer`, `llm --case tiny`, and `fingerprint` |
+| `parity` | Linux x86-64, macOS arm64 | `python3 tools/fetch_tokenizers.py`, then `blood run --release bt.bench.parity.main -- ops`, `grads`, `lean`, `tokenizer`, `tokenizer --case codepoints`, `llm --case tiny`, and `fingerprint` |
 | `model` | Linux x86-64 | `python3 tools/fetch_models.py`, then `blood run --release bt.bench.parity.main -- llm --case smollm2-135m-instruct`. On `main` and nightly, also `llm --case qwen2.5-0.5b-instruct` |
 | `bench` | Linux x86-64, macOS arm64 | `python3 tools/fetch_models.py`, then `blood run --release bt.bench.main -- run --out runs/native.json` and `uv run --locked --directory tools python ci/bench_gate.py check ../runs/native.json --native-allocs` |
 | `site` | Linux x86-64 | `npm ci --prefix site`, `site/node_modules/.bin/playwright install chromium firefox webkit`, `uv run --locked --directory tools python snippets.py`, then `node site/test/storage.browser.mjs`, `node site/test/playground.browser.mjs`, and `node site/test/engines.browser.mjs`. Nightly also runs `node site/test/engines.browser.mjs --reference` |
@@ -92,13 +92,14 @@ CI installs the toolchain through `.github/actions/setup-blood`, which accepts o
 
 ### Parity reports
 
-`bloodtorch-parity` runs every trace of a suite through the library and compares the outputs with PyTorch (`ops`), PyTorch gradients and central differences (`grads`), the Lean specification (`lean`), the tokenizer suite (`tokenizer`), or the tiny Llama and Qwen2 models and the pinned checkpoints (`llm`):
+`bloodtorch-parity` runs every trace of a suite through the library and compares the outputs with PyTorch (`ops`), PyTorch gradients and central differences (`grads`), the Lean specification (`lean`), the tokenizer suite (`tokenizer`), the assigned code-point sweep (`tokenizer --case codepoints`), or the tiny Llama and Qwen2 models and the pinned checkpoints (`llm`):
 
 ```sh
 blood run --release bt.bench.parity.main -- ops
 blood run --release bt.bench.parity.main -- grads
 blood run --release bt.bench.parity.main -- lean --case linear/2x16x3 --report runs/lean.txt
 blood run --release bt.bench.parity.main -- tokenizer
+blood run --release bt.bench.parity.main -- tokenizer --case codepoints
 blood run --release bt.bench.parity.main -- llm --case tiny
 blood run --release bt.bench.parity.main -- llm
 blood run --release bt.bench.parity.main -- fingerprint

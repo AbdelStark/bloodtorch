@@ -19,6 +19,9 @@ pub fn run_tokenizer(root: str, only: Option<str>) -> Report
     needs { std.sys.Fs }
     fails { BadFixture }
 {
+    if only is .Some(wanted) && wanted == "codepoints" {
+        return run_codepoints(root)?
+    }
     let suite = load_suite(root)?
     let smol = load_tokenizer(root, "HuggingFaceTB/SmolLM2-135M-Instruct", "smollm2-135m-instruct")?
     let qwen = load_tokenizer(root, "Qwen/Qwen2.5-0.5B-Instruct", "qwen2.5-0.5b-instruct")?

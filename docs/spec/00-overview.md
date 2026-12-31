@@ -84,7 +84,7 @@ Each is a reinterpretation forced by the language or by data, not a reduction in
 | R-1 | `x86_64` kernels may not equal arm64 in bits; only arm64 and wasm were measured | Closed: the kernel fingerprint is 6378266249168343634 on arm64, x86-64, and wasm32 |
 | R-2 | `f32` rotary frequencies may differ from PyTorch in the last bit | Closed: `inv_freq` equals PyTorch for theta 1e5 and 1e6; `cos` and `sin` differ by at most 1.1920929e-7 (2 ULP) at positions 0, 1, 2,000, and 8,191 |
 | R-3 | Checkpoint-level tolerances are estimates | Closed: T-HIDDEN is 9.061320702197734e-5 and T-LOGIT is 2.9114570869098632e-5, twice the observed maxima ([RFC-0014](../rfcs/RFC-0014-golden-traces-and-differential-testing.md#tolerances)) |
-| R-4 | Regex and `std` use different Unicode versions | Code-point sweep in v0.1-M3 ([RFC-0010](../rfcs/RFC-0010-tokenizer-and-chat-templates.md)) |
+| R-4 | Regex and `std` use different Unicode versions | Closed: the sweep of 310341 assigned Unicode 18.0.0 scalars found no token-id differences ([RFC-0010](../rfcs/RFC-0010-tokenizer-and-chat-templates.md#drawbacks)) |
 | R-5 | A compiler release breaks or miscompiles the code | Exact pin; upgrades pass all gates alone |
 | R-6 | Upstream TLS is unaudited | Downloads are opt-in and digest-checked for reference models ([06](06-security.md)) |
 

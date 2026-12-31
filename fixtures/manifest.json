@@ -240,16 +240,16 @@
       "command": "cd spec && lake exe emit --out ../fixtures/lean"
     },
     {
-      "path": "llm/qwen2.5-0.5b-instruct.safetensors",
-      "bytes": 22064824,
-      "sha256": "76d2657d2deb971d309b31d671f07a2e34de83ec3ba6307b92121fe38b355a3d",
+      "path": "llm/protocol.json",
+      "bytes": 12766,
+      "sha256": "3edcfc81cf2b2a09e03a29eec17c9b54237fb3088ad816d0d0ccddea3e0cf465",
       "producer": "transformers 5.27.1",
       "command": "uv run --directory tools python generate.py llm"
     },
     {
-      "path": "llm/protocol.json",
-      "bytes": 12766,
-      "sha256": "3edcfc81cf2b2a09e03a29eec17c9b54237fb3088ad816d0d0ccddea3e0cf465",
+      "path": "llm/qwen2.5-0.5b-instruct.safetensors",
+      "bytes": 22064824,
+      "sha256": "76d2657d2deb971d309b31d671f07a2e34de83ec3ba6307b92121fe38b355a3d",
       "producer": "transformers 5.27.1",
       "command": "uv run --directory tools python generate.py llm"
     },
@@ -406,6 +406,13 @@
       "sha256": "a481664de3256bee6fe3def6c3efd232554a0b8b9e60aff3b53c6db2b5f83715",
       "producer": "torch 2.16.0",
       "command": "uv run --directory tools python generate.py tiny"
+    },
+    {
+      "path": "tokenizer/codepoints.json",
+      "bytes": 40786,
+      "sha256": "8d0a575d476f68ff7ac75e9fe833599fb1d067538a33d2b7f556302017e4ec48",
+      "producer": "tokenizers 0.23.3",
+      "command": "uv run --directory tools python generate.py tokenizer"
     },
     {
       "path": "tokenizer/suite.json",

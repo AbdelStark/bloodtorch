@@ -367,7 +367,7 @@ def check(fixtures: Path) -> list[str]:
             problems.append("tokenizer/suite.json: regeneration on the recorded platform gives other bytes")
     else:
         problems += same_cases(committed, fresh)
-    extra = {p.name for p in (fixtures / "tokenizer").glob("*.json")} - {SUITE}
-    if extra:
+    extra = {p.name for p in (fixtures / "tokenizer").glob("*.json")} - {SUITE, "codepoints.json"}
+    if extra or not (fixtures / "tokenizer" / "codepoints.json").is_file():
         problems.append("tokenizer: the set of files differs")
     return problems

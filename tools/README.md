@@ -54,7 +54,7 @@ Python programs that produce and check the files under `fixtures/`, and the scri
 ## Regenerating the tokenizer suite
 
 1. The suite texts live in `tokenizer_suite.py`. Goldens come from `tokenizers` 0.23.3 for both pinned checkpoints. Chat cases are the strings `apply_chat_template` returns for the pinned `tokenizer_config.json` files.
-2. Run `generate.py tokenizer`. It downloads `tokenizer.json` and `tokenizer_config.json` into `.cache/models` if they are missing, and checks each digest against `fixtures/models.json`.
+2. Run `generate.py tokenizer`. It downloads `tokenizer.json` and `tokenizer_config.json` into `.cache/models` if they are missing, and checks each digest against `fixtures/models.json`. It also downloads Unicode 18.0.0 `UnicodeData.txt` and writes `fixtures/tokenizer/codepoints.json`.
 3. Review the difference. Each case is one object, so unrelated cases must not change.
 4. Keep at least 400 strings, and keep every listed category present.
 
