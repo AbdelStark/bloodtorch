@@ -17,20 +17,22 @@ One decode step of SmolLM2-135M-Instruct multiplies each of its 134.5 million pa
 
 ## Budgets
 
-| Id | Metric | Native reference | Browser on same machine | Gate |
-|---|---|---|---|---|
-| PB-1 | `linear`, `f32` weights 576 by 1536 | >= 20 GFLOP/s | >= 5 GFLOP/s | warning |
-| PB-2 | `linear`, `bf16` weights 576 by 1536 | >= 10 GFLOP/s | >= 2.5 GFLOP/s | warning |
-| PB-3 | Decode, median, 128-token prompt | <= 40 ms/token | <= 150 ms/token | warning |
-| PB-4 | Decode, 95th percentile | <= 1.5 times median | <= 2 times median | warning |
-| PB-5 | Prefill, 128 tokens | >= 30 tokens/s | >= 8 tokens/s | warning |
-| PB-6 | Load from a warm file cache | <= 1.5 s | <= 6 s | warning |
-| PB-7 | Peak memory | Weights + KV cache + 64 MiB | Weights + KV cache + 96 MiB linear memory | hard from M5 |
-| PB-8 | Heap allocations per decoded token after warmup | 0 | 0 | hard |
-| PB-9 | `bloodtorch.wasm`, gzip -9 | | <= 1.5 MiB | hard |
-| PB-10 | Encoding, 1 MB of English text | <= 1 s | <= 4 s | warning |
+| Id | Metric | Native reference | Measured | Browser on same machine | Measured | Gate |
+|---|---|---|---|---|---|---|
+| PB-1 | `linear`, `f32` weights 576 by 1536 | >= 20 GFLOP/s | 26.3 GFLOP/s | >= 5 GFLOP/s | 26.5 GFLOP/s | warning |
+| PB-2 | `linear`, `bf16` weights 576 by 1536 | >= 10 GFLOP/s | 15.1 GFLOP/s | >= 2.5 GFLOP/s | 12.8 GFLOP/s | warning |
+| PB-3 | Decode, median, 128-token prompt | <= 40 ms/token | 19.0 ms/token | <= 150 ms/token | 24.3 ms/token | warning |
+| PB-4 | Decode, 95th percentile | <= 1.5 times median | 1.01 times | <= 2 times median | 1.01 times | warning |
+| PB-5 | Prefill, 128 tokens | >= 30 tokens/s | 110 tokens/s | >= 8 tokens/s | 115 tokens/s | warning |
+| PB-6 | Load from a warm file cache | <= 1.5 s | 0.23 s | <= 6 s | 0.30 s | warning |
+| PB-7 | Peak memory | Weights + KV cache + 64 MiB | 336.8 MB of 383.4 MB | Weights + KV cache + 96 MiB linear memory | 345.5 MB of 416.9 MB | hard from M5 |
+| PB-8 | Heap allocations per decoded token after warmup | 0 | 0 | 0 | 0 | hard |
+| PB-9 | `bloodtorch.wasm`, gzip -9 | | | <= 1.5 MiB | 0.45 MiB | hard |
+| PB-10 | Encoding, 1 MB of English text | <= 1 s | 0.33 s | <= 4 s | 0.44 s | warning |
 
-The release build of `bloodtorch.wasm` is 1,259,842 bytes raw and 469,559 bytes after gzip -9, under the 1.5 MiB PB-9 budget. Section sizes of that build: type 2,136; import 70; function 1,307; table 5; memory 3; global 9; export 347; element 64; code 1,121,787; data 134,079. `node bench/wasm/run.mjs --only bundle` reprints the breakdown. If a later build exceeds the budget, dead tables are removed before the budget is reconsidered.
+The measured values are medians from `bench/snapshots/budget-native.json` and `budget-wasm.json`, recorded on 2026-12-31 on the reference machine with SmolLM2-135M-Instruct. PB-1 and PB-2 are the results for 1 input row. WebAssembly ran in Node 24.22, not in a browser. PB-7 is the larger peak of load and decode, and its limit. `bloodtorch-bench run --only load` measures PB-6 and `--only encode` PB-10, for both targets as [bench/README.md](../../bench/README.md#record) describes. PB-8 is checked by the test LM-3, and in WebAssembly by linear memory that does not grow.
+
+The release build of `bloodtorch.wasm` is 1,267,076 bytes raw and 472,362 bytes after gzip -9, under the 1.5 MiB PB-9 budget. Section sizes of that build: type 2,191; import 70; function 1,322; table 5; memory 3; global 9; export 363; element 64; code 1,128,855; data 134,159. `node bench/wasm/run.mjs --only bundle` reprints the breakdown. If a later build exceeds the budget, dead tables are removed before the budget is reconsidered.
 
 For context, the tolerance of the browser user is the binding constraint: 150 ms per token is about seven tokens per second.
 
