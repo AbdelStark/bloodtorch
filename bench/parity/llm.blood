@@ -3,7 +3,7 @@ namespace bt.bench.parity
 pub fn compare_llm_case(c: TraceCase, tolerance: Tolerance, mut lines: Vec<str>) -> Option<str>
     needs { bt.Device, bt.Autograd }
 {
-    let probed = try { run_tiny(c)? } catch {
+    let probed = try { if c.attrs.get_view("model_type").is_some() { run_tiny(c)? } else { run_lean(c)? } } catch {
         std.Malformed { .. } | std.Overflow { .. } | std.NotFound { .. } => {
             return .Some("an input or attribute is missing or malformed")
         }
@@ -69,11 +69,55 @@ priv fn run_tiny(c: TraceCase) -> Vec<bt.Probed>
         if tied && t.name == "lm_head.weight" { continue }
         m.assign(t.name.clone(), bt.from_storage(trace_storage(t)?, t.shape)?)?
     }
-    let ids = token_ids(c)?
+    probe(m, token_ids(c)?)?
+}
+
+priv fn probe(m: bt.models.llama.Llama, ids: Vec<u32>) -> Vec<bt.Probed>
+    needs { bt.Device, bt.Autograd }
+    fails { bt.TensorError, bt.models.llama.ModelError }
+{
     provide { bt.Probe.Collect } {
         m.forward(ids.view_of())?
         bt.ProbeLog.take()
     }
+}
+
+// Lean names no sizes, so they come from the weights. Its single layer runs as a model of one layer whose
+// embedding table is the input: token `i` is row `i`.
+priv fn run_lean(c: TraceCase) -> Vec<bt.Probed>
+    needs { bt.Device, bt.Autograd }
+    fails {
+        bt.TensorError, bt.nn.ParamError, bt.models.llama.ModelError, std.Malformed, std.Overflow, std.NotFound
+    }
+{
+    let single = c.op == "decoder_layer"
+    let table = bt.shape(input(c, if single { "hidden" } else { "model.embed_tokens.weight" })?)
+    let gate = if single { "mlp.gate_proj.weight" } else { "model.layers.0.mlp.gate_proj.weight" }
+    let layers: u64 = 0
+    for t in c.inputs { if t.name.ends_with("mlp.gate_proj.weight") { layers += 1 } }
+    let heads = whole(c, "num_attention_heads")?
+    let m = bt.models.llama.Llama.new(bt.hub.ModelConfig {
+        arch: .Llama, vocab_size: table[0], hidden_size: table[1], intermediate_size: bt.shape(input(c, gate)?)[0],
+        num_layers: layers, num_heads: heads, num_kv_heads: whole(c, "num_key_value_heads")?,
+        head_dim: table[1] / heads, max_positions: 32, rms_norm_eps: number(c, "rms_norm_eps")?,
+        rope_theta: number(c, "rope_theta")?, tie_word_embeddings: single, qkv_bias: false, o_bias: false,
+        mlp_bias: false, eos_token_ids: [],
+    })?
+    for t in c.inputs {
+        let name = if !single { t.name.clone() } else if t.name == "hidden" { "model.embed_tokens.weight" } else {
+            "model.layers.0.${t.name}"
+        }
+        m.assign(name, input(c, t.name)?)?
+    }
+    if !single { return probe(m, token_ids(c)?)? }
+    let kept: Vec<bt.Probed> = []
+    for p in probe(m, [i.to_u32() for i in 0..table[0]])? {
+        if p.name.starts_with("layers.0") {
+            let rest = p.name.strip_prefix("layers.0")?
+            kept.push(bt.Probed { name: "layer$rest", shape: p.shape.clone(), data: p.data.clone() })
+        }
+    }
+    kept
 }
 
 priv fn config_text(c: TraceCase) -> str fails { std.NotFound } {
@@ -93,7 +137,7 @@ priv fn config_text(c: TraceCase) -> str fails { std.NotFound } {
     "{\"model_type\":\"$kind\",\"vocab_size\":$vocab,\"hidden_size\":$hidden,\"intermediate_size\":$intermediate,\"num_hidden_layers\":$layers,\"num_attention_heads\":$heads,\"num_key_value_heads\":$kv,\"max_position_embeddings\":$max_pos,\"rms_norm_eps\":$eps,\"hidden_act\":\"silu\",\"rope_theta\":$theta,\"tie_word_embeddings\":$tied,\"attention_bias\":$qkv,\"mlp_bias\":$mlp,\"eos_token_id\":2}"
 }
 
-priv fn token_ids(c: TraceCase) -> Vec<u32> fails { std.NotFound } {
+pub fn token_ids(c: TraceCase) -> Vec<u32> fails { std.NotFound } {
     let values = attribute(c, "ids")?
     let ids: Vec<u32> = []
     for i in 0..values.len() {

@@ -30,7 +30,7 @@ pub fn run_suite(root: str, suite: str, only: Option<str>) -> Report
         let exact = c.op.starts_with("to_") || c.op == "broadcast_shape"
         let problem = if suite == "grads" {
             compare_grad_case(c, grads, finite, mut report.lines)
-        } else if suite == "llm" {
+        } else if suite == "llm" || c.op == "decoder_layer" || c.op == "model" {
             compare_llm_case(c, kernels, mut report.lines)
         } else {
             compare_case(c, if exact { conversions } else { kernels }, mut report.lines)
