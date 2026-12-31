@@ -3,6 +3,21 @@ namespace bt.wasm
 /// The kernel fingerprint of NUM-3 and NUM-6.
 @export("bt_fingerprint") pub fn bt_fingerprint() -> u64 { bt.ops.fingerprint() }
 
+/// Runs `linear` `runs` times for the benchmark, or its reference kernel once if `runs` is 0. The weights
+/// are `half` as `bf16`, or `wide` if `half` is empty. Returns 0, or -3 if the lengths do not fit.
+@export("bt_run_linear") pub fn bt_run_linear(x: [f32], wide: [f32], half: [u16], mut out: [f32], k: u32, runs: u32) -> i32 {
+    let k = k.to_u64()
+    let weights: bt.ops.Row = if half.is_empty() { .F32(wide) } else { .Bf16(half) }
+    if k == 0 || x.len() % k != 0 || weights.len() % k != 0 { return -3 }
+    if out.len() != (x.len() / k) * (weights.len() / k) { return -3 }
+    provide { bt.Device.WasmHost } {
+        let tmp: Vec<f32> = Vec.filled(bt.Device.plan().weight_tile * k, 0.0)
+        if runs == 0 { bt.ops.reference.linear(x, weights, .None, mut out, mut tmp, k) }
+        for _i in 0..runs { bt.ops.linear(x, weights, .None, mut out, mut tmp, k) }
+    }
+    0
+}
+
 /// Runs one `bloodtorch.trace.v1` case. Writes rank, shape, and dtype into `meta`, and the widened
 /// values into `out`. Returns the element count, or a negative status.
 @export("bt_run_case") pub fn bt_run_case(text: [u8], mut meta: [u32], mut out: [f32]) -> i32 {

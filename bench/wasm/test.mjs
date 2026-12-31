@@ -47,7 +47,7 @@ function validateSnapshot(document) {
   if (document.target !== "wasm32-unknown-unknown") problems.push("target");
   if (typeof document.host?.js_engine !== "string" || document.host.js_engine.length === 0) problems.push("js_engine");
   if (!Array.isArray(document.results) || document.results.length === 0) problems.push("results");
-  const names = new Set(["prefill", "decode", "matmul", "kernels", "memory", "bundle"]);
+  const names = new Set(["prefill", "decode", "matmul", "kernels", "memory", "load", "encode", "bundle"]);
   for (const result of document.results ?? []) {
     if (!names.has(result.name)) problems.push(`name ${result.name}`);
     if (result.skipped) continue;
@@ -87,7 +87,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-wasm-bench-"));
 const first = path.join(dir, "first.json");
 const second = path.join(dir, "second.json");
 
-const usage = run(["--only", "matmul"]);
+const usage = run(["--only", "kernels"]);
 if (usage.status !== 2) fail(`usage exit ${usage.status}`);
 
 const ran = run(["--out", first]);
@@ -99,11 +99,11 @@ if (problems.length > 0) fail(`snapshot is invalid: ${problems.join(", ")}`);
 schemaCheck(first);
 
 const names = snapshot.results.map((result) => result.name);
-for (const name of ["prefill", "decode", "memory", "bundle"]) {
+for (const name of ["prefill", "decode", "memory", "load", "encode", "matmul", "bundle"]) {
   if (!names.includes(name)) fail(`snapshot is missing ${name}`);
 }
 const decode = snapshot.results.find((result) => result.name === "decode");
-if (decode.samples !== 315) fail(`decode samples ${decode.samples}`);
+if (decode.samples !== 310) fail(`decode samples ${decode.samples}`);
 const bundle = snapshot.results.filter((result) => result.name === "bundle");
 if (bundle.length !== 2) fail("bundle needs raw and gzip results");
 if (snapshot.model?.repo !== "HuggingFaceTB/SmolLM2-135M-Instruct") fail("snapshot model");

@@ -1,0 +1,58 @@
+namespace bt.bench
+
+priv const LOAD_WARMUP: u64 = 1
+priv const LOAD_ITERATIONS: u64 = 5
+// Protocol v0.1, RFC-0016: the Apache license, repeated. The encoder keeps nothing between words.
+priv const ENGLISH_PATH: str = "LICENSE-APACHE"
+priv const ENGLISH_BYTES: u64 = 1_000_000
+
+/// A ready model and tokenizer from files, in ms. The warmup run fills the file cache.
+pub fn bench_load() -> BenchResult
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+    fails { BenchFail, std.sys.IoError, std.Malformed }
+{
+    let times: Vec<f64> = []
+    for i in 0..LOAD_WARMUP + LOAD_ITERATIONS {
+        let start = std.sys.Clock.now()
+        let _model = load_llama()?
+        let _tokenizer = load_tokenizer()?
+        let elapsed = std.sys.Clock.now() - start
+        if i >= LOAD_WARMUP { times.push(elapsed.to_f64() / 1.0e6) }
+    }
+    result("load", Params {}, "ms", LOAD_WARMUP, 1, move times)
+}
+
+/// `Tokenizer.encode` of 1 MB of English text, in ms.
+pub fn bench_encode() -> BenchResult
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+    fails { BenchFail, std.sys.IoError, std.Malformed }
+{
+    let tokenizer = load_tokenizer()?
+    let text = repeated(std.sys.Fs.read_text(ENGLISH_PATH)?, ENGLISH_BYTES)
+    let times: Vec<f64> = []
+    for i in 0..LOAD_WARMUP + LOAD_ITERATIONS {
+        let start = std.sys.Clock.now()
+        let ids = tokenizer.encode(text) catch { _ => { refuse("the text cannot be encoded")?; fail .Refused } }
+        let elapsed = std.sys.Clock.now() - start
+        let back = tokenizer.decode(ids, false) catch { _ => { refuse("the ids cannot be decoded")?; fail .Refused } }
+        if back != text { refuse("the encoded text does not decode to itself")? }
+        if i >= LOAD_WARMUP { times.push(elapsed.to_f64() / 1.0e6) }
+    }
+    result("encode", Params { length: .Some(ENGLISH_BYTES) }, "ms", LOAD_WARMUP, 1, move times)
+}
+
+/// The first `bytes` bytes of `text` written again and again. `text` is ASCII.
+pub fn repeated(text: str, bytes: u64) -> str requires text.len() > 0 {
+    let out = ""
+    while out.len() + text.len() <= bytes { out.push(text) }
+    out.push(text[0..bytes - out.len()])
+    out
+}
+
+priv fn load_tokenizer() -> bt.hub.Tokenizer
+    needs { std.sys.Fs, std.sys.Stdio }
+    fails { BenchFail, std.sys.IoError, std.Malformed }
+{
+    let text = std.sys.Fs.read_text("$MODEL_DIR/tokenizer.json")?
+    bt.hub.Tokenizer.from_json(text) catch { _ => { refuse("the pinned tokenizer could not be loaded")?; fail .Refused } }
+}

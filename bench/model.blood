@@ -30,30 +30,23 @@ priv const PREFILL_MIN_NS: u64 = 1_000_000
 @derive(std.Json) priv struct PinnedModel { repo: str, revision: str, license: str, files: Vec<PinnedFile> }
 @derive(std.Json) priv struct PinnedModels { schema: str, models: Vec<PinnedModel> }
 
-pub struct ModelRun {
-    pub results: Vec<BenchResult>
-    pub model: ModelInfo
-}
-
 pub fn needs_model(only: Option<str>) -> bool {
-    if only is .Some(name) { return name == "prefill" || name == "decode" || name == "memory" }
+    if only is .Some(name) { return " prefill decode memory load encode ".contains(" $name ") }
     true
 }
 
-pub fn bench_model(only: Option<str>) -> ModelRun
+/// Prefill, decode, and memory.
+pub fn bench_model(only: Option<str>) -> Vec<BenchResult>
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, bt.Device, bt.Probe, bt.Rng }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, BenchFail }
 {
-    let protocol = load_protocol()?
-    let info = load_model_info()?
-    if !std.sys.Fs.exists("$MODEL_DIR/config.json")? {
-        refuse("the pinned SmolLM2 checkpoint is missing; run python3 tools/fetch_models.py")?
-    }
-    let model = load_llama()?
-    let results: Vec<BenchResult> = []
     let want_prefill = (only ?? "prefill") == "prefill"
     let want_decode = (only ?? "decode") == "decode"
     let want_memory = (only ?? "memory") == "memory"
+    let results: Vec<BenchResult> = []
+    if !(want_prefill || want_decode || want_memory) { return results }
+    let protocol = load_protocol()?
+    let model = load_llama()?
     if want_memory { results.push(peak_result("load")) }
     if want_prefill {
         for prompt in protocol.prefill {
@@ -68,7 +61,7 @@ pub fn bench_model(only: Option<str>) -> ModelRun
         results.push(peak_result("decode"))
         results.push(kv_result(model, protocol.max_seq))
     }
-    ModelRun { results, model: info }
+    results
 }
 
 priv fn refuse(message: str) -> () needs { std.sys.Stdio } fails { BenchFail } {
@@ -94,10 +87,14 @@ priv fn load_protocol() -> Protocol
     protocol
 }
 
-priv fn load_model_info() -> ModelInfo
+/// The pinned model that every model benchmark uses. Refuses if it was not downloaded.
+pub fn model_info() -> ModelInfo
     needs { std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, BenchFail }
 {
+    if !std.sys.Fs.exists("$MODEL_DIR/config.json")? {
+        refuse("the pinned SmolLM2 checkpoint is missing; run python3 tools/fetch_models.py")?
+    }
     let pinned = std.json.decode<PinnedModels>(std.sys.Fs.read_text(MODELS_PATH)?)?
     for model in pinned.models {
         if model.repo == SMOL_REPO {
@@ -248,7 +245,8 @@ priv fn decode_run(
                     out.push(id)
                     if first {
                         first = false
-                    } else if timed {
+                    } else if timed && out.len() < new_tokens {
+                        // The last call selects a token and does not run the model.
                         if elapsed == 0 { refuse("a decode step took no measurable time")? }
                         times.push(elapsed.to_f64() / 1.0e6)
                     }

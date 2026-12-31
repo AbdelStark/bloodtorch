@@ -7,7 +7,7 @@
 
 ## Summary
 
-One program measures prefill, decode, kernels, memory, and bundle size under a fixed protocol and writes a versioned JSON snapshot that records the machine. Correctness and bundle size are gates. Timing differences on shared runners are warnings.
+One program measures prefill, decode, kernels, memory, loading, encoding, and bundle size under a fixed protocol and writes a versioned JSON snapshot that records the machine. Correctness and bundle size are gates. Timing differences on shared runners are warnings.
 
 ## Motivation
 
@@ -34,13 +34,15 @@ PRD FR 9 requires "versioned JSON with fixed prompt lengths, warmup steps, and i
 | `matmul` | 576 by 1536 weights in `f32` and `bf16`, 1 and 32 input rows; 20 warmups, 100 iterations |
 | `kernels` | Each other kernel on one row with the sizes of the model below, 128 + 64 cached rows for `attend`; 20 warmups, 100 iterations |
 | `memory` | Peak resident memory after load and after decode; KV-cache bytes |
+| `load` | Model and tokenizer from files, as `load_ms` in [the metrics](../spec/05-observability.md#metrics); 1 warmup, which fills the file cache, 5 iterations |
+| `encode` | 1,000,000 bytes of English text, `LICENSE-APACHE` repeated; 1 warmup, 5 iterations |
 | `bundle` | Raw and gzip -9 size of `bloodtorch.wasm` |
 
 Prompts are fixed token-id lists in `fixtures/llm/`, so tokenizer changes do not affect them. Model: SmolLM2-135M-Instruct at the pinned revision. Greedy, `max_seq` 1,024, autograd off, probe off. The decode run's ids are compared with the golden; a mismatch discards the result and exits 1.
 
 GFLOP/s counts one multiplication and one addition per inner-product term: `2 * m * k * n / seconds / 1e9`.
 
-Statistics are median, first and third quartile, minimum, maximum, and for decode the 95th percentile, computed by linear interpolation between order statistics. The first decoded token belongs to prefill latency and is excluded from decode.
+Statistics are median, first and third quartile, minimum, maximum, and for decode the 95th percentile, computed by linear interpolation between order statistics. The first decoded token belongs to prefill latency and is excluded from decode. So is the last, because that call only selects a token.
 
 ### Snapshot
 
@@ -86,7 +88,7 @@ bloodtorch-bench compare <base> <head>
 
 ### WebAssembly
 
-A Node script runs the same protocol through the ABI of [RFC-0015](RFC-0015-wasm-abi-and-playground.md) and writes the same schema with `js_engine` set. Resident memory is replaced by the size of linear memory.
+A Node script runs the same protocol through the ABI of [RFC-0015](RFC-0015-wasm-abi-and-playground.md) and writes the same schema with `js_engine` set. Resident memory is replaced by the size of linear memory. `kernels` is native only.
 
 ### Publication
 

@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- `bloodtorch-bench` measures `load` and `encode`, also in WebAssembly, and `matmul` in WebAssembly through the export `bt_run_linear`. The schema `bench.v1` has the two new names. `decode` no longer counts the last call, which only selects a token.
 - `bloodtorch run --download` and `--revision` fetch a model from the Hugging Face hub, resume, and check pinned digests. `LoadError.DigestMismatch` with code `load.digest_mismatch`.
 - `bloodtorch run --stats`, `--json` and `--trace`, `BLOODTORCH_LOG=debug`, and the JSON schema `events.v1`.
 - Mutation fuzzing of the header, index, configuration, and tokenizer JSON parsers, with a scheduled CI run.

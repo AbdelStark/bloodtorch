@@ -60,7 +60,7 @@
     }
   },
   "$defs": {
-    "name": { "enum": ["prefill", "decode", "matmul", "kernels", "memory", "bundle"] },
+    "name": { "enum": ["prefill", "decode", "matmul", "kernels", "memory", "load", "encode", "bundle"] },
     "params": {
       "type": "object",
       "additionalProperties": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "string", "minLength": 1 }] }

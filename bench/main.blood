@@ -1,6 +1,6 @@
 namespace bt.bench
 
-priv const USAGE: str = "usage: bloodtorch-bench run [--only prefill|decode|matmul|kernels|memory] [--out <file>]
+priv const USAGE: str = "usage: bloodtorch-bench run [--only prefill|decode|memory|load|encode|matmul|kernels] [--out <file>]
        bloodtorch-bench compare <base> <head>"
 
 /// Exits with 0 on success, 1 when a run fails or `compare` refuses, and 2 for wrong arguments.
@@ -45,9 +45,11 @@ priv fn run(options: [str]) -> u8
     let results: Vec<BenchResult> = []
     let model: Option<ModelInfo> = .None
     if needs_model(only) {
-        let ran = bench_model(only)?
-        results.append_move(ran.results)
-        model = .Some(ran.model)
+        model = .Some(model_info()?)
+        results.append_move(bench_model(only)?)
+        // After `bench_model`, so that its peak memory is that of one model.
+        if (only ?? "load") == "load" { results.push(bench_load()?) }
+        if (only ?? "encode") == "encode" { results.push(bench_encode()?) }
     }
     if (only ?? "matmul") == "matmul" { results.append_move(bench_matmul()) }
     if (only ?? "kernels") == "kernels" { results.append_move(bench_kernels()) }
@@ -58,7 +60,7 @@ priv fn run(options: [str]) -> u8
 }
 
 priv fn known(name: str) -> bool {
-    name == "prefill" || name == "decode" || name == "matmul" || name == "kernels" || name == "memory"
+    name == "matmul" || name == "kernels" || needs_model(.Some(name.clone()))
 }
 
 priv fn compare_files(base_path: str, head_path: str) -> u8
