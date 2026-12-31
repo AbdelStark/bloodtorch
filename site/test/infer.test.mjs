@@ -94,6 +94,8 @@ test('protocol generates tokens from the tiny model', async () => {
     assert.equal(tokens.length, 8)
     assert.equal(done.seed, '1')
     assert.equal(done.timings?.schema, 'bloodtorch.timings.v1')
+    // More than the first buffer of the worker holds.
+    assert.equal(done.timings.layers.length, 11)
     const again = startWorker()
     try {
       const againReady = await loadTiny(again, dir)

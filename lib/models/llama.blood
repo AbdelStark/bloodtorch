@@ -216,7 +216,7 @@ pub fn Llama.kv_shape(m: Llama, max_seq: u64) -> bt.KvShape {
 ///
 /// Probe points are `embed`, `layers.{i}.input_layernorm`, `layers.{i}.self_attn`, `layers.{i}.mlp`,
 /// `layers.{i}`, `norm`, and `logits`. Each emits a tensor when `Probe.enabled()`, and a `begin`/`end`
-/// pair for timing.
+/// pair around its work for timing. `layers.{i}` contains the pairs of its parts.
 ///
 /// A token id at or above `vocab_size` fails with `TokenOutOfRange`. A sequence longer than
 /// `max_positions` fails with `PositionOutOfRange`. A NaN or infinite logit fails with
@@ -230,25 +230,55 @@ pub fn Llama.forward(m: Llama, ids: [u32]) -> bt.Tensor
     let heads = m.config.num_heads
     let kv_heads = m.config.num_kv_heads
     let head_dim = m.config.head_dim
-    let h = f32_activations(move m.model.embed_tokens.forward(ids)?)?
-    emit("embed", h)
+    let h = {
+        bt.Probe.begin("embed")
+        defer bt.Probe.end("embed")
+        let h = f32_activations(move m.model.embed_tokens.forward(ids)?)?
+        report("embed", h)
+        h
+    }
     for i in 0..m.model.layers.len() {
         let layer = m.model.layers[i]
-        let a = layer.input_layernorm.forward(h)?
-        emit("layers.$i.input_layernorm", a)
-        let attn = attention(layer.self_attn, m.rope, a, seq, heads, kv_heads, head_dim)?
-        emit("layers.$i.self_attn", attn)
+        let names = m.probes[i]
+        bt.Probe.begin(names.hidden)
+        defer bt.Probe.end(names.hidden)
+        let a = {
+            bt.Probe.begin(names.input_layernorm)
+            defer bt.Probe.end(names.input_layernorm)
+            let a = layer.input_layernorm.forward(h)?
+            report(names.input_layernorm, a)
+            a
+        }
+        let attn = {
+            bt.Probe.begin(names.self_attn)
+            defer bt.Probe.end(names.self_attn)
+            let attn = attention(layer.self_attn, m.rope, a, seq, heads, kv_heads, head_dim)?
+            report(names.self_attn, attn)
+            attn
+        }
         h = bt.add(h, attn)?
         let b = layer.post_attention_layernorm.forward(h)?
-        let mlp = swiglu(layer.mlp, b)?
-        emit("layers.$i.mlp", mlp)
+        let mlp = {
+            bt.Probe.begin(names.mlp)
+            defer bt.Probe.end(names.mlp)
+            let mlp = swiglu(layer.mlp, b)?
+            report(names.mlp, mlp)
+            mlp
+        }
         h = bt.add(h, mlp)?
-        emit("layers.$i", h)
+        report(names.hidden, h)
     }
-    let normed = m.model.norm.forward(h)?
-    emit("norm", normed)
+    let normed = {
+        bt.Probe.begin("norm")
+        defer bt.Probe.end("norm")
+        let normed = m.model.norm.forward(h)?
+        report("norm", normed)
+        normed
+    }
+    bt.Probe.begin("logits")
+    defer bt.Probe.end("logits")
     let logits = project(m, normed)?
-    emit("logits", logits)
+    report("logits", logits)
     check_finite(logits)?
     logits
 }
@@ -261,7 +291,8 @@ pub fn Llama.forward(m: Llama, ids: [u32]) -> bt.Tensor
 /// infinite logit fails with `NonFiniteLogits`. A full cache fails with `CacheError.Full`.
 ///
 /// Probe points match `forward` for this position. Each emits a tensor when `Probe.enabled()`, and a
-/// `begin`/`end` pair for timing. `norm` and `logits` run only when `logits` is present.
+/// `begin`/`end` pair around its work for timing. `layers.{i}` contains the pairs of its parts.
+/// `norm` and `logits` run only when `logits` is present.
 ///
 /// On failure after a layer has written, the pending position is discarded so the cache can be closed
 /// or reused. `pool` must come from `Llama.scratch_sizes`. When `logits` is present it holds
@@ -783,8 +814,10 @@ priv fn run_position(
     needs { bt.Device, bt.Probe }
     fails { ModelError, bt.CacheError }
 {
+    bt.Probe.begin("embed")
     m.model.embed_tokens.forward_into(id, mut hidden)
-    emit_row("embed", hidden, [1, hidden.len()])
+    report_row("embed", hidden)
+    bt.Probe.end("embed")
     m.rope.at(position, mut cos, mut sin)
     let heads = m.config.num_heads
     let kv_heads = m.config.num_kv_heads
@@ -795,36 +828,52 @@ priv fn run_position(
     let mid = m.config.intermediate_size
     for i in 0..m.model.layers.len() {
         let layer = m.model.layers[i]
+        let names = m.probes[i]
+        bt.Probe.begin(names.hidden)
+        defer bt.Probe.end(names.hidden)
+        bt.Probe.begin(names.input_layernorm)
         layer.input_layernorm.forward_into(hidden, mut mixed[0..width])
-        emit_row(m.probes[i].input_layernorm, mixed[0..width], [1, width])
-        layer.self_attn.q_proj.forward_into(mixed[0..width], mut query[0..q_width], mut gate)
-        layer.self_attn.k_proj.forward_into(mixed[0..width], mut key, mut gate)
-        layer.self_attn.v_proj.forward_into(mixed[0..width], mut value, mut gate)
-        bt.ops.rope(mut query[0..q_width], cos, sin, head_dim)
-        bt.ops.rope(mut key, cos, sin, head_dim)
-        cache.write(i, key, value)?
-        attend_heads(cache, i, query[0..q_width], mut attended, mut scratch, heads, group, head_dim)
-        layer.self_attn.o_proj.forward_into(attended, mut mixed[0..width], mut gate)
-        emit_row(m.probes[i].self_attn, mixed[0..width], [1, width])
+        report_row(names.input_layernorm, mixed[0..width])
+        bt.Probe.end(names.input_layernorm)
+        {
+            // The write can fail, and the span must end then too (OBS-3).
+            bt.Probe.begin(names.self_attn)
+            defer bt.Probe.end(names.self_attn)
+            layer.self_attn.q_proj.forward_into(mixed[0..width], mut query[0..q_width], mut gate)
+            layer.self_attn.k_proj.forward_into(mixed[0..width], mut key, mut gate)
+            layer.self_attn.v_proj.forward_into(mixed[0..width], mut value, mut gate)
+            bt.ops.rope(mut query[0..q_width], cos, sin, head_dim)
+            bt.ops.rope(mut key, cos, sin, head_dim)
+            cache.write(i, key, value)?
+            attend_heads(cache, i, query[0..q_width], mut attended, mut scratch, heads, group, head_dim)
+            layer.self_attn.o_proj.forward_into(attended, mut mixed[0..width], mut gate)
+            report_row(names.self_attn, mixed[0..width])
+        }
         add_into(mut hidden, mixed[0..width])
         layer.post_attention_layernorm.forward_into(hidden, mut mixed[0..width])
+        bt.Probe.begin(names.mlp)
         layer.mlp.gate_proj.forward_into(mixed[0..width], mut gate[0..mid], mut query)
         layer.mlp.up_proj.forward_into(mixed[0..width], mut up, mut query)
         bt.ops.silu(gate[0..mid], mut mixed[0..mid])
         mul_into(mixed[0..mid], up, mut gate[0..mid])
         layer.mlp.down_proj.forward_into(gate[0..mid], mut mixed[0..width], mut up)
-        emit_row(m.probes[i].mlp, mixed[0..width], [1, width])
+        report_row(names.mlp, mixed[0..width])
+        bt.Probe.end(names.mlp)
         add_into(mut hidden, mixed[0..width])
-        emit_row(m.probes[i].hidden, hidden, [1, width])
+        report_row(names.hidden, hidden)
     }
     cache.commit()
     if logits is .None { return }
     let vocab = m.config.vocab_size
+    bt.Probe.begin("norm")
     m.model.norm.forward_into(hidden, mut mixed[0..width])
-    emit_row("norm", mixed[0..width], [1, width])
+    report_row("norm", mixed[0..width])
+    bt.Probe.end("norm")
+    bt.Probe.begin("logits")
+    defer bt.Probe.end("logits")
     head_into(m, mixed[0..width], mut scratch[0..vocab], mut hidden)
     check_finite_row(scratch[0..vocab], position)?
-    emit_row("logits", scratch[0..vocab], [1, vocab])
+    report_row("logits", scratch[0..vocab])
     match move logits {
         .Some(row) => {
             copy_row(scratch[0..vocab], mut row)
@@ -872,10 +921,8 @@ priv fn attend_heads(
     }
 }
 
-priv fn emit_row(name: str, data: [f32], shape: [u64]) -> () needs { bt.Probe } {
-    bt.Probe.begin(name)
-    if bt.Probe.enabled() { bt.Probe.tensor(name, shape, data) }
-    bt.Probe.end(name)
+priv fn report_row(name: str, data: [f32]) -> () needs { bt.Probe } {
+    if bt.Probe.enabled() { bt.Probe.tensor(name, [1, data.len()], data) }
 }
 
 priv fn add_into(mut dst: [f32], src: [f32]) -> () {
@@ -915,10 +962,8 @@ priv fn f32_activations(move t: bt.Tensor) -> bt.Tensor fails { bt.TensorError }
     bt.from_storage(.F32(bt.to_vec(t)), bt.shape(t))?
 }
 
-priv fn emit(name: str, t: bt.Tensor) -> () needs { bt.Probe } {
-    bt.Probe.begin(name)
+priv fn report(name: str, t: bt.Tensor) -> () needs { bt.Probe } {
     if bt.Probe.enabled() { bt.Probe.tensor(name, bt.shape(t), bt.to_vec(t)) }
-    bt.Probe.end(name)
 }
 
 priv fn attention(

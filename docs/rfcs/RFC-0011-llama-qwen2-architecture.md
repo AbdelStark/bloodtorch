@@ -95,7 +95,7 @@ RISK: `f32` power functions may differ from PyTorch in the last bit, and the err
 
 ### Probe points
 
-`embed`, `layers.{i}.input_layernorm`, `layers.{i}.self_attn`, `layers.{i}.mlp`, `layers.{i}`, `norm`, and `logits`. Each emits a tensor when `Probe.enabled()`, and a `begin`/`end` pair for timing.
+`embed`, `layers.{i}.input_layernorm`, `layers.{i}.self_attn`, `layers.{i}.mlp`, `layers.{i}`, `norm`, and `logits`. Each emits a tensor when `Probe.enabled()`, and a `begin`/`end` pair around its work for timing. The pair of `layers.{i}` contains the pairs of its parts.
 
 ### Failure modes
 

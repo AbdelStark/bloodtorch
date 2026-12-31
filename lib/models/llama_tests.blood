@@ -553,6 +553,66 @@ test "step emits every probe point" {
     }
 }
 
+priv service Trail { fn text() -> str }
+
+/// Writes down spans, and the `Device.plan` call that every `linear` makes, in order.
+priv layer Follow: bt.Probe, bt.Device, Trail {
+    let log: Shared<Mutex<str>> = Shared.new_mutex<str>("")
+    fn enabled() -> bool { false }
+    fn tensor(_name: str, _shape: [u64], _data: [f32]) -> () {}
+    fn begin(name: str) -> () { Shared.with_mutex<str, ()>(log, |mut t: str| { t.push("<$name ") }) }
+    fn end(name: str) -> () { Shared.with_mutex<str, ()>(log, |mut t: str| { t.push("$name> ") }) }
+    fn kind() -> bt.DeviceKind { .Cpu }
+    fn plan() -> bt.KernelPlan {
+        Shared.with_mutex<str, ()>(log, |mut t: str| { t.push("linear ") })
+        bt.KernelPlan { weight_tile: 4 }
+    }
+    fn text() -> str { Shared.with_mutex<str, str>(log, |mut t: str| { std.mem.replace(mut t, "") }) }
+}
+
+priv fn layer_trail(i: u64, attn: str, mlp: str) -> str {
+    let l = "layers.$i"
+    "<$l <$l.input_layernorm $l.input_layernorm> <$l.self_attn $attn$l.self_attn> <$l.mlp $mlp$l.mlp> $l> "
+}
+
+test "OBS-3: a span contains its work and ends on every path of forward" {
+    provide { Follow, bt.Autograd.NoGrad } {
+        let m = filled_llama(true, false)?
+        let four = "linear linear linear linear "
+        let three = "linear linear linear "
+        let want = "<embed embed> ${layer_trail(0, four, three)}${layer_trail(1, four, three)}<norm norm> <logits linear logits> "
+        m.forward([1])?
+        assert Trail.text() == want
+        m.assign("model.embed_tokens.weight", bt.full([32, 16], std.f32.INFINITY)?)?
+        let refused: Option<bt.Tensor> = try m.forward([1])
+        assert refused.is_none()
+        assert Trail.text() == want
+    }
+}
+
+test "OBS-3: spans end on every path of step" {
+    provide { Follow } {
+        let m = filled_llama(true, false)?
+        let cache = bt.KvCache.open(m.kv_shape(2))?
+        defer cache.close()
+        let pool = bt.BufferPool.open(m.scratch_sizes().view_of())
+        defer pool.close()
+        let logits: Option<Vec<f32>> = .Some(Vec.filled(32, 0.0))
+        let want = "<embed embed> ${layer_trail(0, "", "")}${layer_trail(1, "", "")}<norm norm> <logits logits> "
+        m.step(1, mut cache, mut pool, mut logits)?
+        assert Trail.text() == want
+        let weight = std.mem.replace(mut m.model.embed_tokens.weight, bt.full([32, 16], std.f32.INFINITY)?)
+        let bad: Option<()> = try m.step(1, mut cache, mut pool, mut logits)
+        assert bad.is_none()
+        assert Trail.text() == want
+        m.model.embed_tokens.weight = weight
+        // The cache is full: its write fails inside the attention of the first layer.
+        let full: Option<()> = try m.step(1, mut cache, mut pool, mut logits)
+        assert full.is_none()
+        assert Trail.text() == "<embed embed> <layers.0 <layers.0.input_layernorm layers.0.input_layernorm> <layers.0.self_attn layers.0.self_attn> layers.0> "
+    }
+}
+
 test "ModelError codes are stable" {
     assert ModelError.TokenOutOfRange { id: 9, vocab: 8 }.code() == "model.token_out_of_range"
     assert ModelError.PositionOutOfRange { position: 4, max: 4 }.code() == "model.position_out_of_range"
