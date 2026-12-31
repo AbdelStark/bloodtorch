@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - The library package is called `bt`, like its namespace, and no longer `bloodtorch`. Blood refuses a fetched package that declares names outside its own, so the library could not be used from another repository. A manifest that depends on it now says `Dep { name: "bt" }`.
 - T-HIDDEN is 9.061320702197734e-5 and T-LOGIT is 2.9114570869098632e-5, twice the observed checkpoint maxima.
+- R-4 closed: the Unicode 18.0.0 code-point sweep found no tokenizer id differences.
 
 ### Added
 
@@ -16,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - OQ-4 resolved: headless WebKit gates the playground storage path.
 - Website with a landing page, a live attention mask and guides, published from `main`.
 - Blood workspace with packages `bt`, `bloodtorch_host`, `bloodtorch_wasm`, `bloodtorch_cli`, and `bloodtorch_bench`, pinned to Blood 0.0.28.
-- JSON schemas `trace.v1`, `fixtures.v1`, `tolerances.v1`, `models.v1`, `tokenizer.v1`, and `llm.v1`.
+- JSON schemas `trace.v1`, `fixtures.v1`, `tolerances.v1`, `models.v1`, `tokenizer.v1`, `tokenizer-codepoints.v1`, and `llm.v1`.
 - `bt.nn.Module`, `ParamSpec`, `ParamError`, `child_parameters`, `strip_field`, and `Linear`.
 - Stable error codes, message rendering, and `docs/error-codes.md`.
 - Pinned reference checkpoints, committed safetensors headers, and `fixtures/models.json`.
@@ -48,6 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `bt.hub.nfc` for Unicode NFC normalization.
 - `bt.hub.Tokenizer` for `tokenizer.json`, added tokens, `encode`, `decode`, `token_to_id`, and `StreamDecoder`.
 - Tokenizer suite goldens for SmolLM2 and Qwen2.5, and `bloodtorch-parity tokenizer`.
+- Code-point sweep of assigned Unicode 18.0.0 scalars, `bloodtorch-parity tokenizer --case codepoints`.
 - `bt.hub.ChatFormat` for SmolLM2 and Qwen2.5 ChatML, selected by template digest.
 - Exact tokenizer parity in the native `parity` gate and in the Node `wasm` gate.
 - Checkpoint greedy ids, admission gaps, and hidden-state goldens for SmolLM2 and Qwen2.5.

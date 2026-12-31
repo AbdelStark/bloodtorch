@@ -16,6 +16,7 @@ import torch.nn.functional as F
 from transformers import LlamaConfig, LlamaForCausalLM, Qwen2Config, Qwen2ForCausalLM
 from transformers.models.llama.modeling_llama import LlamaRotaryEmbedding, apply_rotary_pos_emb
 
+import codepoints
 import compare_traces
 import llm_suite
 import tokenizer_suite
@@ -789,7 +790,7 @@ def check_tiny_from_inputs(directory: Path) -> list[str]:
 def check(suite: str, fixtures: Path) -> list[str]:
     """Differences between the committed traces of a suite and newly generated ones."""
     if suite == "tokenizer":
-        return tokenizer_suite.check(fixtures)
+        return tokenizer_suite.check(fixtures) + codepoints.check(fixtures)
     if suite == "llm":
         return llm_suite.check(fixtures)
     old = fixtures / suite
@@ -837,7 +838,9 @@ def main() -> int:
         command = f"uv run --directory tools python generate.py {args.suite}"
         if args.suite == "tokenizer":
             tokenizer_suite.write(args.fixtures / "tokenizer")
+            codepoints.write(args.fixtures / "tokenizer")
             problems += tokenizer_suite.problems_in(load(args.fixtures / "tokenizer" / tokenizer_suite.SUITE))
+            problems += codepoints.problems_in(load(args.fixtures / "tokenizer" / codepoints.SWEEP))
             if not problems:
                 record(args.fixtures, "tokenizer", "tokenizers 0.23.3", command)
         elif args.suite == "llm":

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodtorch.tokenizer-codepoints.v1",
+  "description": "Assigned Unicode scalars and tokenizer id digests for the RFC-0010 code-point sweep.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "producer",
+    "unicode",
+    "unicode_data_sha256",
+    "assigned",
+    "ranges",
+    "reference_sha256",
+    "blood_sha256",
+    "differences"
+  ],
+  "properties": {
+    "schema": { "const": "bloodtorch.tokenizer-codepoints.v1" },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "platform"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "platform": { "type": "string", "minLength": 1 }
+      }
+    },
+    "unicode": { "type": "string", "minLength": 1 },
+    "unicode_data_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "assigned": { "type": "integer", "minimum": 1 },
+    "ranges": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["start", "stop"],
+        "properties": {
+          "start": { "type": "integer", "minimum": 0, "maximum": 1114111 },
+          "stop": { "type": "integer", "minimum": 0, "maximum": 1114111 }
+        }
+      }
+    },
+    "reference_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "blood_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "differences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cp", "context", "model", "blood", "reference", "cause", "decision"],
+        "properties": {
+          "cp": { "type": "integer", "minimum": 0, "maximum": 1114111 },
+          "context": { "enum": ["alone", "letters"] },
+          "model": { "type": "string", "minLength": 1 },
+          "blood": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+          "reference": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+          "cause": { "type": "string", "minLength": 1 },
+          "decision": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

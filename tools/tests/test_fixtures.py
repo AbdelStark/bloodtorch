@@ -115,6 +115,17 @@ VALID = {
             for model in ("smollm2-135m-instruct", "qwen2.5-0.5b-instruct")
         ],
     },
+    "tokenizer-codepoints": {
+        "schema": "bloodtorch.tokenizer-codepoints.v1",
+        "producer": {"name": "tokenizers", "version": "0.23.3", "platform": "unicode-18.0.0"},
+        "unicode": "18.0.0",
+        "unicode_data_sha256": DIGEST,
+        "assigned": 1,
+        "ranges": [{"start": 65, "stop": 65}],
+        "reference_sha256": DIGEST,
+        "blood_sha256": DIGEST,
+        "differences": [],
+    },
     "tokenizer": {
         "schema": "bloodtorch.tokenizer.v1",
         "producer": {"name": "tokenizers", "version": "0.23.3", "platform": "linux-x86_64"},

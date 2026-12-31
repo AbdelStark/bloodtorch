@@ -1,0 +1,103 @@
+namespace bt.bench.parity
+
+@derive(std.Json) priv struct CpRange { start: u64, stop: u64 }
+@derive(std.Json) priv struct CpProducer { name: str, version: str, platform: str }
+@derive(std.Json) priv struct CpDifference {
+    cp: u64
+    context: str
+    model: str
+    blood: Vec<u32>
+    reference: Vec<u32>
+    cause: str
+    decision: str
+}
+@derive(std.Json) priv struct Codepoints {
+    schema: str
+    producer: CpProducer
+    unicode: str
+    unicode_data_sha256: str
+    assigned: u64
+    ranges: Vec<CpRange>
+    reference_sha256: str
+    blood_sha256: str
+    differences: Vec<CpDifference>
+}
+
+priv fn run_codepoints(root: str) -> Report needs { std.sys.Fs } fails { BadFixture } {
+    let sweep = load_codepoints(root)?
+    let smol = load_tokenizer(root, "HuggingFaceTB/SmolLM2-135M-Instruct", "smollm2-135m-instruct")?
+    let qwen = load_tokenizer(root, "Qwen/Qwen2.5-0.5B-Instruct", "qwen2.5-0.5b-instruct")?
+    let hasher = std.crypto.Sha256.new()
+    let assigned: u64 = 0
+    let previous: u64 = 0
+    for span in sweep.ranges {
+        if span.stop < span.start || span.stop > 1114111 || (assigned > 0 && span.start <= previous) {
+            fail BadFixture { path: "tokenizer/codepoints.json", reason: "assigned range is out of order" }
+        }
+        if span.start <= 57343 && span.stop >= 55296 {
+            fail BadFixture { path: "tokenizer/codepoints.json", reason: "assigned range includes a surrogate" }
+        }
+        for cp in span.start..=span.stop {
+            hash_point(smol, qwen, cp, mut hasher)?
+            assigned += 1
+        }
+        previous = span.stop
+    }
+    let digest = std.enc.hex_str(hasher.finish())
+    let report = Report { lines: [], passed: 0, failed: 0, pending: 0 }
+    if assigned != sweep.assigned {
+        report.failed = 1
+        report.lines.push("FAIL    codepoints: assigned ${assigned} scalars, fixture lists ${sweep.assigned}")
+        return report
+    }
+    if digest != sweep.blood_sha256 || digest != sweep.reference_sha256 || sweep.differences.len() != 0 {
+        report.failed = 1
+        report.lines.push("FAIL    codepoints: digest $digest differs from the committed sweep")
+        return report
+    }
+    report.passed = 1
+    report.lines.push("codepoints: $assigned assigned scalars, digest $digest")
+    report
+}
+
+priv fn load_codepoints(root: str) -> Codepoints needs { std.sys.Fs } fails { BadFixture } {
+    let text = listed_text(root, "tokenizer/codepoints.json")?
+    let sweep = try { std.json.decode<Codepoints>(text)? } catch {
+        std.json.Bad { .. } => fail BadFixture { path: "tokenizer/codepoints.json", reason: "not a valid bloodtorch.tokenizer-codepoints.v1 document" }
+    }
+    if sweep.schema != "bloodtorch.tokenizer-codepoints.v1" || sweep.unicode != "18.0.0" {
+        fail BadFixture { path: "tokenizer/codepoints.json", reason: "not a valid bloodtorch.tokenizer-codepoints.v1 document" }
+    }
+    sweep
+}
+
+priv fn hash_point(
+    smol: bt.hub.Tokenizer,
+    qwen: bt.hub.Tokenizer,
+    cp: u64,
+    mut hasher: std.crypto.Sha256
+) -> () fails { BadFixture } {
+    let alone = std.text.from_scalar(cp.to_u32())
+    let letters = "a"
+    letters.push(alone)
+    letters.push("b")
+    hash_ids(smol, alone, mut hasher)?
+    hash_ids(qwen, alone, mut hasher)?
+    hash_ids(smol, letters, mut hasher)?
+    hash_ids(qwen, letters, mut hasher)?
+}
+
+priv fn hash_ids(tokenizer: bt.hub.Tokenizer, text: str, mut hasher: std.crypto.Sha256) -> () fails { BadFixture } {
+    let ids = try { bt.hub.Tokenizer.encode(tokenizer, text)? } catch {
+        bt.hub.TokenizeError.PatternBudget { at } => {
+            fail BadFixture { path: "tokenizer/codepoints.json", reason: "pattern budget exhausted at $at" }
+        }
+        bt.hub.TokenizeError.UnknownId { id } => {
+            fail BadFixture { path: "tokenizer/codepoints.json", reason: "unknown id $id" }
+        }
+    }
+    let packed = std.bytes.Bytes.new()
+    packed.push_u32_le(ids.len().to_u32())
+    for id in ids { packed.push_u32_le(id) }
+    hasher.update(packed.view_of())
+}
