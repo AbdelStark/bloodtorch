@@ -77,7 +77,7 @@ fn demo() -> bt.Tensor fails { bt.TensorError } {
 |---|---|---|
 | Stable | Command line, JSON schemas, wasm ABI | Changes only with a new schema or ABI version |
 | Evolving | Everything else in `bt` | May change in a minor release, with a changelog entry and migration note |
-| Internal | `priv` items, `bt.ops.reference`, `fixtures/` layout | None |
+| Internal | `priv` items, `pub` items whose comment starts with "Internal.", `bt.ops.reference`, `fixtures/` layout | None |
 
 The deprecation process is in [09](09-release-and-versioning.md#deprecation).
 

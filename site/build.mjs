@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { apiReference } from './api.mjs'
 import { code, escape, unescape } from './markdown.mjs'
 import site from './site.mjs'
 
@@ -131,6 +132,15 @@ function benchClaim() {
 <p><code>matmul</code> of one row of <code>f32</code>: median ${matmul.median.toFixed(2)} ${escape(matmul.unit)}. These numbers describe that machine and that commit. They are not a comparison with another library.</p>`
 }
 
+function apiPage() {
+  try {
+    const map = execFileSync('blood', ['map', 'lib', '--sig', '--docs', '--json'], { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 26 })
+    return apiReference(JSON.parse(map).sigs)
+  } catch (error) {
+    fail(`the API reference was not generated: ${error.message}`)
+  }
+}
+
 ensureRenderer()
 rmSync(dist, { recursive: true, force: true })
 mkdirSync(join(dist, 'assets'), { recursive: true })
@@ -181,7 +191,8 @@ function linker(page) {
 }
 
 for (const page of pages) {
-  Object.assign(page, renderMarkdown(read(page.source), { link: linker(page), highlight: !site.plain }))
+  const source = read(page.source) + (page.source === 'site/docs/api.md' ? `\n${apiPage()}\n` : '')
+  Object.assign(page, renderMarkdown(source, { link: linker(page), highlight: !site.plain }))
   if (!page.title) fail(`${page.source} has no first-level heading`)
   page.label = page.path === 'docs/index.html' ? 'Introduction' : page.title.replace(/^(RFC-\d+):\s*/, (_, id) => `${id.slice(4)} `).replace(/^(\d\d)[.\s—:-]*\s+/, '$1 ')
 }

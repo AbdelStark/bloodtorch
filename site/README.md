@@ -14,12 +14,13 @@ The first command builds what the front page runs. The second builds the playgro
 node site/test.mjs
 ```
 
-That command rebuilds the site, checks that a missing generated input fails the build, and checks that the proof section says the theorems are about the Lean model. `uv run --locked --directory tools python snippets.py` compiles every Blood snippet in the migration guide and runs the Python snippet beside it. `node --test site/test` checks the inference worker. `npm ci --prefix site` installs Playwright. `node site/test/storage.browser.mjs` checks download and local files in headless Chrome. `node site/test/playground.browser.mjs` checks the playground page. `node site/test/engines.browser.mjs` checks the tiny model in Chromium, Firefox, and WebKit.
+That command rebuilds the site, checks that a missing generated input fails the build, and checks that the proof section says the theorems are about the Lean model. `uv run --locked --directory tools python snippets.py` compiles every Blood snippet in the migration guide and runs the Python snippet beside it. `node --test site/test` checks the inference worker and the API reference. `npm ci --prefix site` installs Playwright. `node site/test/storage.browser.mjs` checks download and local files in headless Chrome. `node site/test/playground.browser.mjs` checks the playground page. `node site/test/engines.browser.mjs` checks the tiny model in Chromium, Firefox, and WebKit.
 
 | Path | Content |
 |---|---|
 | `site.mjs` | The pages, the menu and the warning on every page |
 | `pages/` | The landing page and the playground |
+| `api.mjs` | The API reference, made from `blood map lib --sig --docs`. The build fails if a public item has no documentation comment. Internal items are left out |
 | `docs/` | Guides. The rest of the documentation comes from `docs/` and the other files that `site.mjs` lists |
 | `render/` | The Markdown renderer |
 | `assets/`, `js/` | Styles and scripts. Colours, fonts and logos come from `branding/` |
