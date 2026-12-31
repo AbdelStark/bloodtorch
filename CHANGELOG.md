@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - The library package is called `bt`, like its namespace, and no longer `bloodtorch`. Blood refuses a fetched package that declares names outside its own, so the library could not be used from another repository. A manifest that depends on it now says `Dep { name: "bt" }`.
 - T-HIDDEN is 9.061320702197734e-5 and T-LOGIT is 2.9114570869098632e-5, twice the observed checkpoint maxima.
+- `Llama.prefill` runs blocks of 32 positions, and `KvCache.write` accepts a block. The logits keep their bits. On an Apple M4 Max with SmolLM2-135M-Instruct, prefill of 128 tokens went from @@B@@ to @@A@@ tokens per second.
 - R-4 closed: the Unicode 18.0.0 code-point sweep found no tokenizer id differences.
 
 ### Fixed
