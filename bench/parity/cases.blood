@@ -6,6 +6,11 @@ pub fn run_case(c: TraceCase) -> Option<Vec<bt.Tensor>>
     needs { bt.Device, bt.Autograd }
     fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound }
 {
+    if c.op == "rotary_embedding" {
+        let d = number(c, "head_dim")?.to_u64()
+        let (cos, sin) = rotary(d, number(c, "theta")?, number(c, "position")?.to_u64())?
+        return .Some([bt.tensor(move cos, [d])?, bt.tensor(move sin, [d])?])
+    }
     .Some([match c.op {
         "add" => bt.add(input(c, "a")?, input(c, "b")?)?
         "sub" => bt.sub(input(c, "a")?, input(c, "b")?)?
@@ -21,6 +26,14 @@ pub fn run_case(c: TraceCase) -> Option<Vec<bt.Tensor>>
             let tanh = attribute(c, "approximate")?.as_str() == .Some("tanh")
             bt.nn.functional.gelu(input(c, "x")?, if tanh { .Tanh } else { .None })?
         }
+        "embedding" => {
+            let table = bt.nn.Embedding { weight: input(c, "weight")? }
+            table.forward(token_ids(c)?)?
+        }
+        "rotary_frequencies" => {
+            let d = number(c, "head_dim")?.to_u64()
+            bt.tensor(frequencies(d, number(c, "theta")?)?, [d / 2])?
+        }
         "broadcast_shape" => broadcast_table(c)?
         "to_f32" => convert(c, .F32)?
         "to_f16" => convert(c, .F16)?
@@ -30,7 +43,7 @@ pub fn run_case(c: TraceCase) -> Option<Vec<bt.Tensor>>
     }])
 }
 
-// Operations that exist only as kernels until their layers land.
+// Operations that the traces describe as kernels.
 priv fn kernel(c: TraceCase) -> bt.Tensor fails { bt.TensorError, std.Malformed, std.Overflow, std.NotFound } {
     let out: Vec<f32> = Vec.filled(c.outputs[0].bits.len(), 0.0)
     match c.op {
@@ -51,7 +64,7 @@ priv fn kernel(c: TraceCase) -> bt.Tensor fails { bt.TensorError, std.Malformed,
         "rope" => {
             let x = shape(c, "x")?
             let d = x[x.len() - 1]
-            let (cos, sin) = angles(number(c, "theta")?.to_f32(), number(c, "position")?.to_f32(), d)
+            let (cos, sin) = rotary(d, number(c, "theta")?, number(c, "position")?.to_u64())?
             out = values(c, "x")?
             bt.ops.rope(mut out, cos, sin, d)
         }
@@ -61,17 +74,19 @@ priv fn kernel(c: TraceCase) -> bt.Tensor fails { bt.TensorError, std.Malformed,
     bt.tensor(move out, c.outputs[0].shape)?
 }
 
-// cos and sin of RFC-0011, computed here because RotaryEmbedding does not exist yet (#46).
-priv fn angles(theta: f32, position: f32, head_dim: u64) -> (Vec<f32>, Vec<f32>) {
-    let cos: Vec<f32> = []
-    let sin: Vec<f32> = []
-    for i in 0..head_dim {
-        let exponent = (2 * (i % (head_dim / 2))).to_f32() / head_dim.to_f32()
-        let angle = position * (1.0f32 / std.f32.pow(theta, exponent))
-        cos.push(std.f32.cos(angle))
-        sin.push(std.f32.sin(angle))
-    }
+// The table of RFC-0011 for one position.
+priv fn rotary(head_dim: u64, theta: f64, position: u64) -> (Vec<f32>, Vec<f32>) fails { std.Malformed } {
+    if head_dim % 2 != 0 { fail std.Malformed { at: 0 } }
+    let cos: Vec<f32> = Vec.filled(head_dim, 0.0)
+    let sin: Vec<f32> = Vec.filled(head_dim, 0.0)
+    bt.nn.RotaryEmbedding.new(head_dim, theta).at(position, mut cos, mut sin)
     (cos, sin)
+}
+
+// The frequencies are private to the module. At position 1 the angle is the frequency.
+priv fn frequencies(head_dim: u64, theta: f64) -> Vec<f32> fails { std.Malformed } {
+    let (cos, sin) = rotary(head_dim, theta, 1)?
+    [std.f32.atan2(sin[i], cos[i]) for i in 0..head_dim / 2]
 }
 
 // Causal attention over rows that hold heads side by side. Query heads share key and value heads.

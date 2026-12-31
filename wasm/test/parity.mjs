@@ -312,11 +312,19 @@ function runCase(instance, c) {
   return result;
 }
 
+// The module returns the first output that a case lists, so each one is asked for alone.
 function compareCase(instance, c, kernels, conversions) {
+  for (const output of c.outputs) {
+    const problem = compareOutput(instance, { ...c, outputs: [output] }, kernels, conversions);
+    if (problem) return problem;
+  }
+  return null;
+}
+
+function compareOutput(instance, c, kernels, conversions) {
   const got = runCase(instance, c);
   if (got.problem) return got.problem;
   if (got.status < 0) return got.status === -2 ? "not implemented" : `status ${got.status}`;
-  if (c.outputs.length !== 1) return `it has ${c.outputs.length} outputs instead of 1`;
 
   const expected = c.outputs[0];
   if (got.shape.join(",") !== expected.shape.join(",") || got.dtype !== DTYPE[expected.dtype]) {
