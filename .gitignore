@@ -8,6 +8,8 @@ __pycache__/
 htmlcov/
 dist/
 site/dist/
+site/node_modules/
+node_modules/
 site/demo/out/
 site/render/out/
 .cache/

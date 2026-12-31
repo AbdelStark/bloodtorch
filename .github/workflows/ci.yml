@@ -159,8 +159,6 @@ jobs:
           grep '^fingerprint ' runs/wasm.txt > runs/fingerprint.txt
           node wasm/test/abi.mjs
           node --test site/test
-          node site/test/storage.browser.mjs
-          node site/test/playground.browser.mjs
           node bench/wasm/test.mjs
         env:
           BLOOD_CC: clang
@@ -308,7 +306,7 @@ jobs:
   # Branch protection requires this job only. It fails when a gate failed, was cancelled, or was skipped.
   required:
     if: always()
-    needs: [isolation, policy, spec, core, wasm, parity, model, bench]
+    needs: [isolation, policy, spec, core, wasm, parity, model, bench, site]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -324,7 +322,58 @@ jobs:
           path: fingerprints
       - run: python3 tools/ci/fingerprint.py fingerprints
 
-  # Not yet the `site` gate of RFC-0017, which also needs the browser tests. Builds the site on pull requests too, and checks its links.
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+      - uses: ./.github/actions/setup-blood
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends clang-18 lld-18
+      - run: npm ci --prefix site
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ hashFiles('site/package-lock.json') }}
+      - run: site/node_modules/.bin/playwright install --with-deps chromium firefox webkit
+      - run: uv run --locked --directory tools python snippets.py
+      - id: models
+        if: github.event_name == 'schedule'
+        run: |
+          mkdir -p .cache/models
+          echo "key=$(python3 tools/ci/model_cache.py)" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'schedule'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/models
+          key: ${{ steps.models.outputs.key }}
+      - if: github.event_name == 'schedule'
+        run: python3 tools/fetch_models.py
+      - run: |
+          node site/test/storage.browser.mjs
+          node site/test/playground.browser.mjs
+          node site/test/engines.browser.mjs
+        env:
+          BLOOD_CC: /usr/bin/clang-18
+          BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld
+          BLOOD_WASM_LD_REAL: /usr/bin/wasm-ld-18
+      - if: github.event_name == 'schedule'
+        run: node site/test/engines.browser.mjs --reference
+        env:
+          BLOOD_CC: /usr/bin/clang-18
+          BLOOD_WASM_LD: ${{ github.workspace }}/wasm/wasm-ld
+          BLOOD_WASM_LD_REAL: /usr/bin/wasm-ld-18
+
+  # Builds the published site on pull requests and checks its links. The `site` gate runs the browser tests.
   pages:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -95,5 +95,5 @@ Each is a reinterpretation forced by the language or by data, not a reduction in
 | OQ-1 | When does the toolchain pin first move? | AbdelStark | Close of v0.1-M2 |
 | OQ-2 | Should a derive replace module delegation code? | AbdelStark | v0.2 planning |
 | OQ-3 | Final T-HIDDEN and T-LOGIT budgets | AbdelStark | Resolved: twice the observed maxima ([RFC-0014](../rfcs/RFC-0014-golden-traces-and-differential-testing.md#tolerances)) |
-| OQ-4 | Can headless WebKit gate the storage path? | AbdelStark | v0.1-M5 browser tests |
+| OQ-4 | Can headless WebKit gate the storage path? | AbdelStark | Resolved: yes ([RFC-0015](../rfcs/RFC-0015-wasm-abi-and-playground.md#open-questions)) |
 | OQ-5 | Does branch protection apply to the owner? | AbdelStark | Resolved: yes ([RFC-0017](../rfcs/RFC-0017-ci-gates-isolation-and-site.md#open-questions)) |
