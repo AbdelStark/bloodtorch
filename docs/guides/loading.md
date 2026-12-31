@@ -2,6 +2,49 @@
 
 `bt.hub.load_into` fills a module from a checkpoint directory. The source is a `bt.HubIO` layer. Every file is untrusted: headers, the shard index, and tensor bytes are checked before a tensor is stored.
 
+## From memory
+
+A test or a browser can hold the files in memory. This program writes a checkpoint with one tensor and loads it into a layer:
+
+```blood
+namespace demo
+
+// A safetensors file: the length of the header in 8 bytes, the header, then the values.
+priv fn checkpoint() -> Vec<u8> {
+    let header = r#"{"weight":{"dtype":"F32","shape":[1,2],"data_offsets":[0,8]}}"#
+    let file: Vec<u8> = []
+    push_le(mut file, header.len(), 8)
+    for b in std.bytes.of_str(header) { file.push(b) }
+    for value in [2.0f32, 3.0] { push_le(mut file, value.to_bits().to_u64(), 4) }
+    file
+}
+
+// The lowest byte comes first.
+priv fn push_le(mut out: Vec<u8>, value: u64, bytes: u64) {
+    for i in 0..bytes { out.push(((value >> (8 * i)) & 0xff).to_u8()) }
+}
+
+pub fn main() -> u8 {
+    let files: Map<str, Vec<u8>> = Map.new()
+    files.insert("model.safetensors", checkpoint())
+    try {
+        let layer = bt.nn.Linear.new(2, 1, false)?
+        provide { bt.HubIO.Mem(move files) } { bt.hub.load_into(mut layer, [])? }
+        provide { std.sys.Host, bt.Device.CpuHost, bt.Autograd.NoGrad } {
+            let y = layer.forward(bt.tensor([10.0, 1.0], [1, 2])?)?
+            std.sys.Stdio.write_out("${bt.to_vec(y)}\n")?
+        }
+        0
+    } catch { _ => 1 }
+}
+```
+
+```text
+[23.0]
+```
+
+A program that reads a directory provides `bt.host.HubDir` instead of `bt.HubIO.Mem`, and nothing else changes. [Services](services.md) explains layers.
+
 ## Where models are found
 
 `bt.host.resolve_model` accepts a directory that contains `config.json`, or `org/name` when a snapshot exists in the Hugging Face cache. The cache root is `$HF_HOME/hub`, or `$HOME/.cache/huggingface/hub` when `HF_HOME` is unset. If `refs/main` is present, that revision is used; otherwise a cache entry with exactly one snapshot is used.

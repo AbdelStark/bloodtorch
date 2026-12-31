@@ -13,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "docs/guides/migration.md"
 README = ROOT / "README.md"
-# A program, and the output that the text shows below it.
-PROGRAM = re.compile(r"^```blood\nnamespace (\w+)\n(.*?)^```(?:\n+```text\n(.*?)^```)?", re.MULTILINE | re.DOTALL)
+# A blood snippet, and the output that the text shows below it.
+SNIPPET = re.compile(r"^```blood\n(.*?)^```(?:\n+```text\n(.*?)^```)?", re.MULTILINE | re.DOTALL)
 FENCE = re.compile(r"^```(python|blood)\n(.*?)^```", re.MULTILINE | re.DOTALL)
 SIGNATURE = re.compile(r"^pub fn ([\w.]+)(?:<[^>]*>)?\((.*)\)")
 
@@ -182,18 +182,38 @@ def check_guide(path: Path) -> None:
             print(f"pair {index} ok")
 
 
-def check_programs(path: Path) -> None:
-    """Runs each program of a page as it is written, and compares the output that the page shows."""
-    found = PROGRAM.findall(path.read_text())
-    if not found:
-        fail(f"{path} has no program")
+def programs(page: str) -> list[tuple[str, str]]:
+    """The programs of a page and the output it shows. Snippets without a namespace form one program."""
+    found, parts = [], []
+    for source, shown in SNIPPET.findall(page):
+        if source.startswith("namespace "):
+            found.append((re.sub(r"^namespace \w+", "namespace snippet", source), shown))
+        elif not source.startswith("Package {"):
+            parts.append(re.sub(r"^fn ", "priv fn ", source, flags=re.MULTILINE))
+    if parts:
+        found.append(("namespace snippet\n" + "\n".join(parts), ""))
+    return [(s if "pub fn main(" in s else s + "\npub fn main() -> () {}\n", shown) for s, shown in found]
+
+
+def check_pages(paths: list[Path]) -> None:
+    """Compiles every blood snippet, runs its tests and its program, and compares the output with the page."""
     with tempfile.TemporaryDirectory() as tmp:
-        snippet = write_workspace(Path(tmp))
-        for name, source, shown in found:
-            printed = run_blood(Path(tmp), snippet, f"namespace snippet\n{source}")
-            if shown and printed != shown:
-                fail(f"{path}: {name} printed\n{printed}and the page shows\n{shown}")
-            print(f"{name} ok")
+        workspace = Path(tmp)
+        snippet = write_workspace(workspace)
+        for path in paths:
+            name = path.relative_to(ROOT)
+            for source, shown in programs(path.read_text()):
+                printed = run_blood(workspace, snippet, source)
+                if shown and printed != shown:
+                    fail(f"{name} shows\n{shown}and the program prints\n{printed}")
+                if "\ntest " in source:
+                    ran = subprocess.run(
+                        ["blood", "test", "snippet", "--release", "--offline"],
+                        cwd=workspace, check=False, capture_output=True, text=True,
+                    )
+                    if ran.returncode != 0:
+                        fail(f"{name}: {ran.stdout}{ran.stderr}")
+                print(f"{name} ok")
 
 
 def main() -> None:
@@ -204,8 +224,9 @@ def main() -> None:
     if not path.is_file():
         fail(f"{path} is missing")
     check_guide(path)
-    check_programs(README)
-    print(f"snippets: {path} and {README} ok")
+    guides = [*(ROOT / "docs/guides").glob("*.md"), *(ROOT / "site/docs").glob("*.md")]
+    check_pages([README, *sorted(set(guides) - {GUIDE})])
+    print("snippets: ok")
 
 
 if __name__ == "__main__":
